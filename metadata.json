@@ -1,0 +1,5 @@
+{
+  "name": "SocialSurveys",
+  "description": "Earn currency by doing surveys, compete in the arena, and interact with the community.",
+  "requestFramePermissions": ["geolocation"]
+}

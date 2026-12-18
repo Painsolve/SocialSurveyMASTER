@@ -1,0 +1,116 @@
+import path from 'node:path';
+import express from 'express';
+import dotenv from 'dotenv';
+import { db } from './server/db.ts';
+import { getAppEnv, isLiveEnv } from './server/env.ts';
+import { initializeStartupDatabaseState } from './server/mirror.ts';
+import { startArenaAutoSweepWorker } from './server/arena.ts';
+import { attachRequestContext, sendError } from './server/middleware/tenant.ts';
+import { coreAdminRouter } from './server/routes/coreAdmin.ts';
+import { platformCoreRouter } from './server/routes/platformCore.ts';
+import { platformSSRouter } from './server/routes/platformSS.ts';
+
+dotenv.config();
+
+async function startServer() {
+  const app = express();
+  const port = Number(process.env.PORT ?? 3000);
+
+  app.set('trust proxy', 1);
+  app.use(
+    express.json({
+      limit: '1mb',
+      verify: (req, _res, buf) => {
+        (req as express.Request & { rawBody?: string }).rawBody = buf.toString('utf8');
+      },
+    })
+  );
+
+  // Scoped CORS allowlist (never wildcard on authenticated routes)
+  app.use((req, res, next) => {
+    const origin = req.headers.origin;
+    if (origin) {
+      const appUrl = process.env.APP_URL?.trim();
+      const platformRows = db.prepare(`SELECT web_origins FROM platforms WHERE is_active = 1`).all() as Array<{ web_origins: string }>;
+      const allowedOrigins = new Set<string>();
+      if (appUrl) allowedOrigins.add(appUrl);
+      for (const row of platformRows) {
+        try {
+          const list = JSON.parse(row.web_origins) as string[];
+          list.forEach((o) => allowedOrigins.add(o));
+        } catch {
+          // ignore invalid JSON
+        }
+      }
+
+      const isLocal = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
+      const isRunApp = /^https:\/\/[a-z0-9-]+\.run\.app$/i.test(origin);
+      const originPermitted = isLiveEnv()
+        ? allowedOrigins.has(origin)
+        : allowedOrigins.has(origin) || isLocal || isRunApp;
+
+      if (originPermitted) {
+        res.setHeader('Access-Control-Allow-Origin', origin);
+        res.setHeader('Vary', 'Origin');
+        res.setHeader('Access-Control-Allow-Credentials', 'true');
+        res.setHeader(
+          'Access-Control-Allow-Headers',
+          'Content-Type, Authorization, X-Platform-Id, X-Platform-Key-Id, X-Platform-Timestamp, X-Platform-Nonce, X-Platform-Signature, X-Device-Fingerprint, X-Timezone, X-Turnstile-Token'
+        );
+        res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+      }
+    }
+
+    if (req.method === 'OPTIONS') {
+      return res.status(204).end();
+    }
+    return next();
+  });
+
+  app.use(attachRequestContext);
+
+  // Mount Core + Platform APIs
+  app.use(coreAdminRouter);
+  app.use(platformCoreRouter);
+  app.use(platformSSRouter);
+
+  // Unknown API route handler
+  app.use('/v1', (req, res) => {
+    return sendError(res, req as any, 404, 'ENDPOINT_NOT_FOUND', `No API route matches ${req.method} ${req.originalUrl}`);
+  });
+
+  // Ensure unexpected errors on /v1/* always return JSON instead of Express HTML
+  app.use('/v1', (err: unknown, req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    console.error('Unhandled /v1 API error:', err);
+    if (res.headersSent) return;
+    return sendError(res, req as any, 500, 'INTERNAL_ERROR', 'An unexpected server error occurred.');
+  });
+
+  // Serve Vite dev middleware or built SPA in production
+  if (process.env.NODE_ENV !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(process.cwd(), 'dist');
+    app.use(express.static(distDir));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.join(distDir, 'index.html'));
+    });
+  }
+
+  await initializeStartupDatabaseState();
+  startArenaAutoSweepWorker();
+
+  app.listen(port, '0.0.0.0', () => {
+    console.log(`Core & Platform API server [APP_ENV=${getAppEnv()}] listening on http://0.0.0.0:${port}`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error('Failed to start server:', err);
+  process.exit(1);
+});

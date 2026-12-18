@@ -1,0 +1,382 @@
+import crypto from 'node:crypto';
+import type { NextFunction, Request, Response } from 'express';
+import { db } from '../db.ts';
+import {
+  computeGatewayHmac,
+  decryptPlatformSecret,
+  extractClientTelemetry,
+  timingSafeSecretEquals,
+  verifyJwt,
+  verifyTurnstileToken,
+} from '../security.ts';
+import type { PlatformAccessMode, StaffClaims, StaffRole, UserClaims } from '../types.ts';
+
+export interface PlatformRow {
+  id: string;
+  name: string;
+  api_host: string;
+  web_origins: string;
+  currency_symbol: string;
+  cpx_app_id: number | null;
+  enabled_modules: string;
+  access_mode: PlatformAccessMode;
+  require_turnstile: number;
+  rate_limit_rpm: number;
+  is_active: number;
+}
+
+export interface RequestWithContext extends Request {
+  requestId?: string;
+  rawBody?: string;
+  scope?: 'core' | 'admin' | 'platform';
+  platformId?: string;
+  platform?: PlatformRow;
+  platformKeyId?: string;
+  userClaims?: UserClaims;
+  staffClaims?: StaffClaims;
+}
+
+export function sendOk(res: Response, req: RequestWithContext, data: unknown, status = 200) {
+  return res.status(status).json({
+    ok: true,
+    data,
+    meta: {
+      platformId: req.platformId ?? null,
+      scope: req.scope ?? 'core',
+      requestId: req.requestId ?? crypto.randomUUID(),
+      timestamp: new Date().toISOString(),
+    },
+  });
+}
+
+export function sendError(
+  res: Response,
+  req: RequestWithContext,
+  status: number,
+  code: string,
+  message: string,
+  details?: Record<string, unknown>
+) {
+  return res.status(status).json({
+    ok: false,
+    error: {
+      code,
+      message,
+      ...(details ? { details } : {}),
+    },
+    meta: {
+      platformId: req.platformId ?? null,
+      requestId: req.requestId ?? crypto.randomUUID(),
+    },
+  });
+}
+
+export function attachRequestContext(req: RequestWithContext, res: Response, next: NextFunction) {
+  req.requestId = `req_${crypto.randomUUID().slice(0, 12)}`;
+
+  const rawHost = (req.headers['x-forwarded-host'] || req.headers.host || '').toString().split(':')[0].toLowerCase();
+  const platforms = db.prepare(`SELECT * FROM platforms WHERE is_active = 1`).all() as unknown as PlatformRow[];
+
+  // 1. Dedicated Admin API host (admin.api.<domain>)
+  if (rawHost.startsWith('admin.api.')) {
+    req.scope = 'admin';
+    return next();
+  }
+
+  // 2. Core cross-platform host (api.<domain>)
+  if (rawHost.startsWith('api.')) {
+    req.scope = 'core';
+    return next();
+  }
+
+  // 3. Exact registered platform host (e.g. ss.api.socialsurvey.co.uk) or <platform>.api.<domain>
+  const matchedByHost = platforms.find((p) => p.api_host.toLowerCase() === rawHost);
+  const hostPrefix = rawHost.includes('.api.') ? rawHost.split('.')[0] : '';
+  const matchedByPrefix = hostPrefix ? platforms.find((p) => p.id === hostPrefix) : undefined;
+  const hostPlatform = matchedByHost ?? matchedByPrefix;
+
+  if (hostPlatform) {
+    // Prevent admin/staff/system endpoints from being accessed on user platform subdomains
+    if (req.path.startsWith('/v1/admin') || req.path.startsWith('/v1/staff') || req.path.startsWith('/v1/system')) {
+      return sendError(res, req, 404, 'ADMIN_HOST_REQUIRED', 'System and admin endpoints cannot be accessed via platform hosts.');
+    }
+    req.scope = 'platform';
+    req.platformId = hostPlatform.id;
+    req.platform = hostPlatform;
+    return next();
+  }
+
+  // 4. Single-host preview/dev fallback (localhost / *.run.app): route by path or X-Platform-Id
+  if (req.path.startsWith('/v1/staff') || req.path.startsWith('/v1/admin')) {
+    req.scope = 'admin';
+    return next();
+  }
+  if (req.path === '/v1/health' || req.path.startsWith('/v1/system')) {
+    req.scope = 'core';
+    return next();
+  }
+
+  const headerPlatform = (req.headers['x-platform-id'] as string | undefined)?.trim().toLowerCase();
+  const queryPlatform = typeof req.query.platform === 'string' ? req.query.platform.trim().toLowerCase() : undefined;
+  const candidateId = headerPlatform || queryPlatform || 'ss';
+  const matched = platforms.find((p) => p.id === candidateId);
+
+  if (matched) {
+    req.scope = 'platform';
+    req.platformId = matched.id;
+    req.platform = matched;
+  } else {
+    req.scope = 'core';
+  }
+
+  return next();
+}
+
+export function requirePlatformContext(req: RequestWithContext, res: Response, next: NextFunction) {
+  if (!req.platformId || !req.platform) {
+    return sendError(res, req, 404, 'PLATFORM_NOT_FOUND', 'Unknown or inactive platform host.');
+  }
+  return next();
+}
+
+export function requirePlatformClient(req: RequestWithContext, res: Response, next: NextFunction) {
+  if (!req.platformId || !req.platform) {
+    return sendError(res, req, 404, 'PLATFORM_NOT_FOUND', 'Platform context is required.');
+  }
+
+  const keyPrefix = String(req.headers['x-platform-key-id'] ?? '').trim();
+  const tsHeader = String(req.headers['x-platform-timestamp'] ?? '').trim();
+  const nonceHeader = String(req.headers['x-platform-nonce'] ?? '').trim();
+  const sigHeader = String(req.headers['x-platform-signature'] ?? '').trim();
+
+  const hasAnyGatewayHeader = Boolean(keyPrefix || tsHeader || nonceHeader || sigHeader);
+
+  if (req.platform.access_mode === 'strict_gateway' && !hasAnyGatewayHeader) {
+    return sendError(
+      res,
+      req,
+      403,
+      'PLATFORM_AUTH_REQUIRED',
+      'Direct API calls are disabled for this platform. Requests must be signed by an authorized platform gateway.'
+    );
+  }
+
+  if (hasAnyGatewayHeader) {
+    if (!keyPrefix || !tsHeader || !nonceHeader || !sigHeader) {
+      return sendError(
+        res,
+        req,
+        403,
+        'INVALID_PLATFORM_HEADERS',
+        'Incomplete platform gateway signature headers.'
+      );
+    }
+
+    const tsNum = Number(tsHeader);
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (!Number.isFinite(tsNum) || Math.abs(nowSec - tsNum) > 30) {
+      return sendError(
+        res,
+        req,
+        403,
+        'PLATFORM_SIGNATURE_EXPIRED',
+        'Platform gateway timestamp is outside the 30-second window.'
+      );
+    }
+
+    const keyRow = db
+      .prepare(`
+        SELECT id, secret_encrypted, status, expires_at
+        FROM platform_api_keys
+        WHERE platform_id = ? AND key_prefix = ?
+      `)
+      .get(req.platformId, keyPrefix) as
+      | { id: string; secret_encrypted: string; status: string; expires_at: string | null }
+      | undefined;
+
+    if (!keyRow || keyRow.status === 'revoked') {
+      return sendError(res, req, 403, 'PLATFORM_KEY_INVALID', 'Platform API key is unknown or revoked.');
+    }
+
+    if (keyRow.expires_at && new Date(keyRow.expires_at).getTime() <= Date.now()) {
+      return sendError(res, req, 403, 'PLATFORM_KEY_EXPIRED', 'Platform API key has expired.');
+    }
+
+    const secret = decryptPlatformSecret(keyRow.secret_encrypted);
+    if (!secret) {
+      return sendError(res, req, 500, 'PLATFORM_KEY_DECRYPT_ERROR', 'Platform credential verification error.');
+    }
+
+    const expectedSig = computeGatewayHmac({
+      secret,
+      method: req.method,
+      pathWithQuery: req.originalUrl,
+      timestamp: tsHeader,
+      nonce: nonceHeader,
+      rawBody: req.rawBody ?? '',
+    });
+
+    if (!timingSafeSecretEquals(sigHeader.toLowerCase(), expectedSig.toLowerCase())) {
+      return sendError(res, req, 403, 'PLATFORM_SIGNATURE_INVALID', 'Invalid platform HMAC signature.');
+    }
+
+    // Replay protection check
+    const nowIso = new Date().toISOString();
+    db.prepare(`DELETE FROM request_nonces WHERE expires_at <= ?`).run(nowIso);
+    try {
+      db.prepare(`INSERT INTO request_nonces (key_id, nonce, expires_at) VALUES (?, ?, ?)`).run(
+        keyRow.id,
+        nonceHeader.slice(0, 128),
+        new Date(Date.now() + 60_000).toISOString()
+      );
+    } catch {
+      return sendError(res, req, 403, 'PLATFORM_NONCE_REPLAYED', 'Gateway request nonce has already been used.');
+    }
+
+    db.prepare(`UPDATE platform_api_keys SET last_used_at = ? WHERE id = ?`).run(nowIso, keyRow.id);
+    req.platformKeyId = keyRow.id;
+  }
+
+  return next();
+}
+
+// Sliding-window in-memory rate limiter keyed by platformId + IP hash + bucket
+const rateLimitStore = new Map<string, number[]>();
+
+export function rateLimitPlatform(bucket: string, maxRequestsPerMinute?: number) {
+  return (req: RequestWithContext, res: Response, next: NextFunction) => {
+    const telemetry = extractClientTelemetry(req);
+    const limit = maxRequestsPerMinute ?? Math.max(10, Number(req.platform?.rate_limit_rpm ?? 120));
+    const key = `${req.platformId ?? 'core'}:${bucket}:${telemetry.ipHash || 'anon'}`;
+    const now = Date.now();
+    const cutoff = now - 60_000;
+
+    const existing = rateLimitStore.get(key) ?? [];
+    const recent = existing.filter((ts) => ts > cutoff);
+
+    if (recent.length >= limit) {
+      return sendError(
+        res,
+        req,
+        429,
+        'RATE_LIMITED',
+        'Too many requests. Please wait a moment before trying again.',
+        { retryAfterSeconds: 60 }
+      );
+    }
+
+    recent.push(now);
+    rateLimitStore.set(key, recent);
+
+    if (rateLimitStore.size > 5000) {
+      for (const [k, list] of rateLimitStore.entries()) {
+        if (list.every((ts) => ts <= cutoff)) {
+          rateLimitStore.delete(k);
+        }
+      }
+    }
+
+    return next();
+  };
+}
+
+export async function requireTurnstileIfEnabled(req: RequestWithContext, res: Response, next: NextFunction) {
+  if (!req.platform || req.platform.require_turnstile !== 1) {
+    return next();
+  }
+
+  const bodyObj = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+  const token =
+    (typeof req.headers['x-turnstile-token'] === 'string' ? req.headers['x-turnstile-token'] : undefined) ??
+    (typeof bodyObj.turnstileToken === 'string' ? bodyObj.turnstileToken : undefined);
+  const telemetry = extractClientTelemetry(req);
+  const check = await verifyTurnstileToken(token, telemetry.ipAddress);
+
+  if (!check.ok) {
+    return sendError(res, req, 403, 'TURNSTILE_FAILED', check.reason || 'Human verification failed.');
+  }
+  return next();
+}
+
+export function requireUserAuth(req: RequestWithContext, res: Response, next: NextFunction) {
+  if (!req.platformId) {
+    return sendError(res, req, 404, 'PLATFORM_NOT_FOUND', 'Platform context is required.');
+  }
+
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    return sendError(res, req, 401, 'UNAUTHORIZED', 'Missing Bearer access token.');
+  }
+
+  const token = authHeader.slice('Bearer '.length).trim();
+  const claims = verifyJwt<UserClaims>(token);
+  if (!claims || claims.type !== 'user') {
+    return sendError(res, req, 401, 'INVALID_TOKEN', 'Invalid or expired user token.');
+  }
+
+  // Strict tenant isolation: token issued on `ss` cannot authenticate on `pp`
+  if (claims.platformId !== req.platformId) {
+    return sendError(res, req, 403, 'PLATFORM_MISMATCH', 'Token does not belong to this platform.');
+  }
+
+  const user = db
+    .prepare(`SELECT status FROM platform_users WHERE id = ? AND platform_id = ?`)
+    .get(claims.sub, req.platformId) as { status: string } | undefined;
+
+  if (!user || user.status !== 'active') {
+    return sendError(res, req, 401, 'ACCOUNT_INACTIVE', 'Account is suspended or does not exist.');
+  }
+
+  req.userClaims = claims;
+  return next();
+}
+
+export function requireStaffAuth(allowedRoles?: StaffRole[], platformParamName?: string) {
+  return (req: RequestWithContext, res: Response, next: NextFunction) => {
+    const authHeader = req.headers.authorization;
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      return sendError(res, req, 401, 'UNAUTHORIZED', 'Missing staff Bearer token.');
+    }
+
+    const token = authHeader.slice('Bearer '.length).trim();
+    const claims = verifyJwt<StaffClaims>(token);
+    if (!claims || claims.type !== 'staff') {
+      return sendError(res, req, 401, 'INVALID_STAFF_TOKEN', 'Invalid or expired staff token.');
+    }
+
+    const staff = db
+      .prepare(`SELECT role, assigned_platforms, is_active FROM staff_users WHERE id = ?`)
+      .get(claims.sub) as { role: StaffRole; assigned_platforms: string; is_active: number } | undefined;
+
+    if (!staff || staff.is_active !== 1) {
+      return sendError(res, req, 403, 'STAFF_INACTIVE', 'Staff account is inactive.');
+    }
+
+    if (allowedRoles && !allowedRoles.includes(staff.role)) {
+      return sendError(res, req, 403, 'FORBIDDEN_ROLE', 'Insufficient role permissions for this action.');
+    }
+
+    let assignedPlatforms: string[] = [];
+    try {
+      assignedPlatforms = JSON.parse(staff.assigned_platforms) as string[];
+    } catch {
+      assignedPlatforms = [];
+    }
+
+    if (platformParamName && staff.role !== 'super_admin') {
+      const targetPlatformId = req.params[platformParamName];
+      if (targetPlatformId && !assignedPlatforms.includes(targetPlatformId)) {
+        return sendError(res, req, 403, 'FORBIDDEN_PLATFORM', 'You are not assigned to manage this platform.');
+      }
+    }
+
+    req.staffClaims = {
+      ...claims,
+      role: staff.role,
+      assignedPlatforms,
+    };
+
+    return next();
+  };
+}
+

@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>SocialSurveys</title>
+    <meta name="description" content="Earn currency by doing surveys, compete in the arena, and interact with the community." />
+    <meta property="og:title" content="SocialSurveys" />
+    <meta property="og:description" content="Earn currency by doing surveys, compete in the arena, and interact with the community." />
+    <link rel="manifest" href="/manifest.json" />
+    <meta name="theme-color" content="#eb008b" />
+    <link rel="apple-touch-icon" href="https://picsum.photos/192" />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+    <script>
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', () => {
+          navigator.serviceWorker.register('/sw.js').then(reg => {
+            console.log('SW registered:', reg);
+          }).catch(err => {
+            console.log('SW registration failed:', err);
+          });
+        });
+      }
+    </script>
+    <script>
+      // Hijack CPX Research links to open in our Iframe Modal
+      const hijackCpxLinks = () => {
+        const surveyContainer = document.getElementById('survey-container');
+        if (!surveyContainer) return;
+
+        const links = surveyContainer.querySelectorAll('a');
+        links.forEach(link => {
+          if (link.dataset.hijacked) return;
+          
+          link.addEventListener('click', (e) => {
+            e.preventDefault();
+            const url = link.href;
+            if (window.openSurveyInApp) {
+              window.openSurveyInApp(url);
+            } else {
+              window.open(url, '_blank');
+            }
+          });
+          link.dataset.hijacked = "true";
+        });
+      };
+
+      const observer = new MutationObserver((mutations) => {
+        hijackCpxLinks();
+        
+        // Original formatting logic from your file
+        document.querySelectorAll('.cpx_uqnxd_92').forEach(el => {
+          if (!el.dataset.cleaned) {
+            let val = parseFloat(el.innerText);
+            if (!isNaN(val)) { 
+              el.dataset.baseValue = val; 
+              el.innerText = "P" + Math.round(val); 
+              el.dataset.cleaned = "true"; 
+            }
+          }
+        });
+        
+        document.querySelectorAll('.cpx_uqnxd_71').forEach(el => {
+          if (!el.dataset.formatted) {
+            let ratingVal = parseInt(el.innerText.replace(/[()]/g, ''));
+            el.innerText = ratingVal > 0 ? "REVIEWS: " + ratingVal : "NEW";
+            el.style.fontSize = "0.6rem";
+            el.dataset.formatted = "true";
+          }
+        });
+        document.querySelectorAll('.cpx_uqnxd_70 svg, .cpx_uqnxd_68 svg').forEach(svg => svg.remove());
+      });
+
+      // Wait for the container to exist (since it's rendered by React)
+      const startObserving = () => {
+        const surveyContainer = document.getElementById('survey-container');
+        if (surveyContainer) {
+          observer.observe(surveyContainer, { childList: true, subtree: true });
+          hijackCpxLinks();
+        } else {
+          setTimeout(startObserving, 500);
+        }
+      };
+
+      startObserving();
+
+      window.config = {
+        general_config: { app_id: 32138, ext_user_id: "user_1402" },
+        script_config: [{ div_id: "survey-container", theme_style: 1 }],
+        style_config: { 
+          text_color: "#ffffff", 
+          survey_box: { 
+            topbar_background_color: "transparent", 
+            box_background_color: "transparent", 
+            rounded_borders: true, 
+            items_per_row: 3, 
+            width: "100%" 
+          } 
+        }
+      };
+    </script>
+    <script src="https://cdn.cpx-research.com/assets/js/script_tag_v2.0.js"></script>
+  </body>
+</html>
+

@@ -1,0 +1,1286 @@
+export type PlatformId = string;
+
+export type StaffRole = 'super_admin' | 'platform_admin' | 'maintainer' | 'support';
+
+export type DisplayType = 'display' | 'disabled' | 'hidden';
+
+export interface FeatureSettings {
+  type: DisplayType;
+  unlockRequirement?: string;
+}
+
+export type DisplaySettingsMap = Record<string, FeatureSettings>;
+
+export interface BoostScheduleRule {
+  enabled: boolean;
+  dayOfWeek?: number; // 0 = Sun, 1 = Mon, ... 6 = Sat (or null/undefined for always)
+  pct: number;
+  label: string;
+  minLevel?: number;
+}
+
+export interface PlatformRatesConfig {
+  defaultBoostPct: number;
+  boostSchedule?: BoostScheduleRule | null;
+  referralPct: number;
+  payoutMinimums: {
+    paypal: number;
+    bank: number;
+    crypto: number;
+  };
+}
+
+export interface ConfigValues {
+  features: DisplaySettingsMap;
+  rates: PlatformRatesConfig;
+}
+
+export interface UserOverridesPayload {
+  boostPct?: number | null;
+  displaySettings?: DisplaySettingsMap;
+  payoutMinOverride?: Partial<{
+    paypal: number;
+    bank: number;
+    crypto: number;
+  }>;
+  reason?: string;
+  expiresAt?: string | null;
+}
+
+export interface ResolvedBoost {
+  pct: number;
+  label: string;
+  source: 'global' | 'platform' | 'platform_schedule' | 'user_override';
+  globalDefaultPct: number;
+  platformDefaultPct: number;
+}
+
+export interface ResolvedUserConfig {
+  boost: ResolvedBoost;
+  displaySettings: DisplaySettingsMap;
+  rates: {
+    referralPct: number;
+    payoutMinimums: {
+      paypal: number;
+      bank: number;
+      crypto: number;
+    };
+  };
+}
+
+export interface AnnotatedConfigField<T> {
+  value: T;
+  source: 'global' | 'platform' | 'platform_schedule' | 'user_override';
+  globalValue: T;
+  platformValue?: T;
+  overrideValue?: T;
+}
+
+export interface StaffClaims {
+  sub: string;
+  email: string;
+  displayName: string;
+  role: StaffRole;
+  assignedPlatforms: string[];
+  type: 'staff';
+  exp: number;
+}
+
+export interface UserClaims {
+  sub: string;
+  platformId: string;
+  username: string;
+  type: 'user';
+  exp: number;
+}
+
+export type PerkType = 'assignment' | 'milestone' | 'loyalty' | 'simple' | 'gift';
+
+export type PerkIconKey = 'target' | 'calendar' | 'zap' | 'gift' | 'trophy';
+
+export type PerkCriterionMetric =
+  | 'total_earned'
+  | 'surveys_completed'
+  | 'survey_screenouts'
+  | 'perks_claimed'
+  | 'referrals_count'
+  | 'membership_days'
+  | 'user_level'
+  | 'chat_messages'
+  | 'profile_completeness'
+  | 'arena_matches_played'
+  | 'arena_matches_settled'
+  | 'arena_unique_formats'
+  | 'arena_wins'
+  | 'arena_podium_finishes'
+  | 'arena_prizes_won_p'
+  | 'arena_xp_won'
+  | 'arena_best_score'
+  | 'arena_peak_multiplier'
+  | 'arena_max_chain'
+  | 'arena_tiles_cleared'
+  | 'arena_move_accuracy_pct';
+
+export type PerkCriterionScope = 'since_perk_start' | 'lifetime';
+
+export interface PerkCriterionDefinition {
+  type: 'money' | 'time' | 'action' | 'count';
+  metric: PerkCriterionMetric;
+  scope?: PerkCriterionScope;
+  target: number;
+  label: string;
+  unit?: string;
+  requireCleanReplay?: boolean;
+}
+
+export interface PerkCriterionEvaluated extends PerkCriterionDefinition {
+  current: number;
+  completed: boolean;
+}
+
+export interface LoyaltyConfig {
+  targetDays: number;
+  mode: 'consecutive_streak' | 'total_active_days';
+  label: string;
+}
+
+export interface PerkOptionDefinition {
+  id: string;
+  label: string;
+  value: string;
+}
+
+export interface PerkEligibilityRules {
+  minLevel?: number;
+}
+
+export type PlatformAccessMode = 'strict_gateway' | 'browser_origin_fallback';
+
+export type RiskStatus = 'clear' | 'watchlist' | 'high_risk' | 'blocked';
+
+export type SecurityEventType =
+  | 'register'
+  | 'login_success'
+  | 'login_failed'
+  | 'survey_complete'
+  | 'perk_claim'
+  | 'payout_request'
+  | 'profile_update'
+  | 'battle_action';
+
+export type FraudSignalSource = 'auth' | 'survey' | 'referral' | 'payout' | 'battle';
+
+export type FraudSignalSeverity = 'low' | 'medium' | 'high' | 'critical';
+
+export interface StructuredDemographics {
+  countryCode: string;
+  postalPrefix: string;
+  birthYear: number | null;
+  gender: string;
+  language: string;
+  educationLevel: string;
+  employmentStatus: string;
+  industry: string;
+  householdIncomeBand: string;
+  householdSize: number | null;
+  hasChildren: boolean | null;
+  interests: string[];
+  // Backward-compatible aliases
+  income: string;
+  hobbies: string[];
+  profileUpdatedAt: string | null;
+}
+
+export interface SurveyTargetingRules {
+  countries?: string[];
+  minAge?: number;
+  maxAge?: number;
+  genders?: string[];
+  employmentStatuses?: string[];
+  minProfileCompleteness?: number;
+  maxRiskScore?: number;
+  preferredInterests?: string[];
+}
+
+export type LevelFeatureLockedMode = 'disabled' | 'hidden';
+export type LevelRewardType = 'currency' | 'xp' | 'perk';
+export type LevelRewardGrantMode = 'auto_grant' | 'manual_claim';
+
+export interface LevelFeatureUnlockRule {
+  featureKey: string;
+  lockedMode: LevelFeatureLockedMode;
+  label?: string;
+}
+
+export interface LevelRewardDefinition {
+  id: string;
+  type: LevelRewardType;
+  amount: number;
+  perkId?: string;
+  title: string;
+  grantMode: LevelRewardGrantMode;
+}
+
+export interface LevelRateBonuses {
+  boostPctBonus?: number;
+  referralPctBonus?: number;
+  payoutMinDiscountPct?: number;
+}
+
+export interface PlatformLevelConfig {
+  platformId: string;
+  isEnabled: boolean;
+  curveBaseXp: number;
+  curveGrowthFactor: number;
+  updatedAt?: string;
+}
+
+export interface LevelDefinition {
+  id: string;
+  platformId: string;
+  levelNumber: number;
+  title: string;
+  xpRequiredOverride: number | null;
+  featureUnlocks: LevelFeatureUnlockRule[];
+  rewards: LevelRewardDefinition[];
+  rateBonuses: LevelRateBonuses;
+}
+
+export interface UserLevelProgress {
+  level: number;
+  tierTitle: string;
+  totalXp: number;
+  currentLevelXp: number;
+  nextLevelXp: number;
+  xpIntoLevel: number;
+  xpNeededForNext: number;
+  progressPct: number;
+  levelsEnabled: boolean;
+}
+
+export type InternalSurveyScope = 'global' | 'platform' | 'user';
+export type InternalSurveyQuestionType = 'screener' | 'regular' | 'quality_check';
+export type InternalSurveyAnswerFormat = 'single_choice' | 'text';
+export type InternalSurveyOutcome = 'completed' | 'screened_out' | 'failed_quality';
+
+export interface InternalSurveyQuestionInput {
+  id?: string;
+  questionText: string;
+  questionType: InternalSurveyQuestionType;
+  answerFormat: InternalSurveyAnswerFormat;
+  options: string[];
+  expectedAnswers: string[];
+  qualityWeight?: number;
+}
+
+export interface InternalSurveyUserQuestion {
+  id: string;
+  sortOrder: number;
+  questionText: string;
+  phase: 'screener' | 'main';
+  answerFormat: InternalSurveyAnswerFormat;
+  options: string[];
+}
+
+export interface InternalSurveySummary {
+  id: string;
+  scope: InternalSurveyScope;
+  title: string;
+  description: string;
+  rewardP: number;
+  baseRewardP?: number;
+  boostPct?: number;
+  rewardXp: number;
+  estimatedMinutes: number;
+  quota: number | null;
+  completionsCount: number;
+  remainingQuota: number | null;
+  expiresAt: string | null;
+  questionCount: number;
+  hasScreener: boolean;
+  isOnboarding?: boolean;
+  createdAt: string;
+}
+
+export interface InternalSurveyDetail extends InternalSurveySummary {
+  questions: InternalSurveyUserQuestion[];
+}
+
+export interface InternalSurveyStepCheckResult {
+  terminated: boolean;
+  outcome?: InternalSurveyOutcome;
+  message?: string;
+  creditedReward?: number;
+  creditedExp?: number;
+  balance?: number;
+  xp?: number;
+  level?: number;
+}
+
+export interface AdminInternalSurveyQuestion {
+  id: string;
+  sortOrder: number;
+  questionText: string;
+  questionType: InternalSurveyQuestionType;
+  answerFormat: InternalSurveyAnswerFormat;
+  options: string[];
+  expectedAnswers: string[];
+  qualityWeight: number;
+}
+
+export interface AdminInternalSurvey {
+  id: string;
+  platformId: string | null;
+  scope: InternalSurveyScope;
+  targetUserId: string | null;
+  targetUsername?: string | null;
+  targetEmail?: string | null;
+  title: string;
+  description: string;
+  rewardP: number;
+  rewardXp: number;
+  screenoutRewardP: number;
+  screenoutRewardXp: number;
+  screenoutMinPct: number;
+  estimatedMinutes: number;
+  quota: number | null;
+  completionsCount: number;
+  qualityThreshold: number;
+  screenedOutCount: number;
+  failedQualityCount: number;
+  expiresAt: string | null;
+  isActive: boolean;
+  isOnboarding?: boolean;
+  onboardingProfileMapping?: Record<string, string>;
+  createdBy: string | null;
+  createdAt: string;
+  questions: AdminInternalSurveyQuestion[];
+}
+
+export interface AdminInternalSurveyResponseEntry {
+  id: string;
+  userId: string;
+  platformId: string;
+  username: string;
+  email: string;
+  outcome: InternalSurveyOutcome;
+  qualityScore: number;
+  rewardCredited: number;
+  xpCredited: number;
+  answers: Record<string, string>;
+  createdAt: string;
+}
+
+export interface AdminInternalSurveyResponses {
+  survey: AdminInternalSurvey;
+  questionBreakdown: Array<{
+    questionId: string;
+    questionText: string;
+    questionType: InternalSurveyQuestionType;
+    answerFormat: InternalSurveyAnswerFormat;
+    qualityWeight: number;
+    totalAnswers: number;
+    choiceCounts: Array<{ option: string; count: number }>;
+  }>;
+  responses: AdminInternalSurveyResponseEntry[];
+}
+
+export type TreasuryWarningBasis = 'available_balance' | 'master_balance';
+
+export type TreasuryHealthStatus = 'healthy' | 'getting_low' | 'low' | 'empty';
+
+export type PoolThresholdStatus = 'off' | 'healthy' | 'getting_low' | 'low' | 'empty';
+
+export interface PoolThresholdRule {
+  enabled: boolean;
+  gettingLowThresholdP: number;
+  lowThresholdP: number;
+}
+
+export interface PoolThresholdState extends PoolThresholdRule {
+  pool: FinancePoolKey;
+  balanceP: number;
+  status: PoolThresholdStatus;
+}
+
+export type FinancePoolKey =
+  | 'reserve'
+  | 'users'
+  | 'cashout'
+  | 'arena_held'
+  | 'third_party'
+  | 'surveys'
+  | 'booster'
+  | 'perks'
+  | 'arena'
+  | 'referrals';
+
+export type FinancePoolsBalance = Record<FinancePoolKey, number>;
+
+export type FinanceEntryType =
+  | 'third_party_revenue'
+  | 'third_party_settlement'
+  | 'internal_survey_payout'
+  | 'internal_survey_screenout'
+  | 'promo_survey_payout'
+  | 'perk_payout'
+  | 'level_reward_payout'
+  | 'referral_payout'
+  | 'arena_entry_hold'
+  | 'arena_entry_refund'
+  | 'arena_escrow_release'
+  | 'arena_payout'
+  | 'arena_rake'
+  | 'payout_queued'
+  | 'payout_refunded'
+  | 'cashout_settled'
+  | 'treasury_deposit'
+  | 'treasury_ops_expense'
+  | 'treasury_master_set'
+  | 'pool_transfer'
+  | 'user_liability_adjust';
+
+export type FinanceCategory =
+  | 'cpx_survey'
+  | 'third_party_settlement'
+  | 'internal_survey'
+  | 'catalog_survey'
+  | 'perk'
+  | 'level_reward'
+  | 'referral'
+  | 'arena'
+  | 'payout'
+  | 'pool_transfer'
+  | 'capital_deposit'
+  | 'r_and_d'
+  | 'wages'
+  | 'infrastructure'
+  | 'marketing'
+  | 'reconciliation'
+  | 'other';
+
+export interface PlatformFinanceEntry {
+  id: string;
+  platformId: string;
+  entryType: FinanceEntryType;
+  category: FinanceCategory;
+  masterDeltaP: number;
+  userDeltaP: number;
+  platformEarnedP: number;
+  masterBalanceAfterP: number;
+  poolDeltas: Partial<Record<FinancePoolKey, number>>;
+  userId: string | null;
+  username: string | null;
+  referenceType: string | null;
+  referenceId: string | null;
+  note: string;
+  staffId: string | null;
+  staffName: string | null;
+  metadata: Record<string, unknown>;
+  createdAt: string;
+}
+
+export interface PlatformFinanceSummary {
+  platformId: string;
+  currencySymbol: string;
+  pPerGbp: number;
+  pPerEur: number;
+  pPerUsd: number;
+  masterBalanceP: number;
+  pools: FinancePoolsBalance;
+  poolThresholds: Record<FinancePoolKey, PoolThresholdState>;
+  pending3pReceivableP: number;
+  totalUserBalanceLiabilityP: number;
+  pendingPayoutsLiabilityP: number;
+  arenaHeldLiabilityP: number;
+  totalUserLiabilityP: number;
+  availableBalanceP: number;
+  monitoredBalanceP: number;
+  warningBasis: TreasuryWarningBasis;
+  gettingLowThresholdP: number;
+  lowThresholdP: number;
+  healthStatus: TreasuryHealthStatus;
+  totals: {
+    thirdPartyPlatformEarnedP: number;
+    thirdPartyUserCreditedP: number;
+    thirdPartySettledP: number;
+    internalSurveySpentP: number;
+    boosterSpentP: number;
+    perkLevelReferralSpentP: number;
+    arenaSpentP: number;
+    cashoutSettledP: number;
+    opsExpensesP: number;
+    capitalDepositedP: number;
+  };
+  updatedBy: string | null;
+  updatedAt: string;
+  recentEntries: PlatformFinanceEntry[];
+}
+
+export type AnalyticsTimeframe = '7d' | '30d' | '90d' | 'all';
+
+export interface SurveyChannelStats {
+  attempts: number;
+  completed: number;
+  screenedOut: number;
+  failedQuality: number;
+  completionRatePct: number;
+  screenOutRatePct: number;
+  userEarnedP: number;
+  platformEarnedP?: number;
+  xpEarned: number;
+}
+
+export interface SurveyFunnelStats {
+  totalAttempts: number;
+  completed: number;
+  screenedOut: number;
+  failedQuality: number;
+  completionRatePct: number;
+  screenOutRatePct: number;
+  bySource: {
+    simulatedCatalog: SurveyChannelStats;
+    internal: SurveyChannelStats;
+    thirdPartyCpx: SurveyChannelStats;
+  };
+}
+
+export interface ArenaFormatBreakdownRow {
+  format: string;
+  label: string;
+  entries: number;
+  settled: number;
+  wins: number;
+  winRatePct: number;
+  totalEntryFeesP: number;
+  totalPrizesP: number;
+  totalXpWon: number;
+  avgScore: number | null;
+}
+
+export interface ArenaControlModeStats {
+  mode: string;
+  runs: number;
+  avgScore: number;
+  bestScore: number;
+  avgMultiplier: number;
+  moveAccuracyPct: number;
+}
+
+export interface TileBlitzTelemetrySummary {
+  runsAnalyzed: number;
+  bestScore: number;
+  avgScore: number;
+  medianScore: number;
+  p90Score: number;
+  bestMultiplier: number;
+  avgMultiplier: number;
+  maxChain: number;
+  moveAccuracyPct: number;
+  totalClearedTiles: number;
+  avgClearedTiles: number;
+  avgReshuffles: number;
+  avgElapsedSec: number;
+  completedRuns: number;
+  earlyExits: number;
+  expiredRuns: number;
+  byControlMode: ArenaControlModeStats[];
+}
+
+export interface ArenaDailyTrendPoint {
+  date: string;
+  entries: number;
+  settled: number;
+  spentP: number;
+  wonP: number;
+  xpWon: number;
+  rakeP: number;
+  subsidyP: number;
+}
+
+export interface ArenaAnalyticsSlot {
+  status: 'ready_pending_launch' | 'active';
+  matchesPlayed: number;
+  wins: number;
+  losses: number;
+  draws: number;
+  totalWageredP: number;
+  totalPayoutP: number;
+  netP: number;
+  entriesRefunded?: number;
+  settledMatches?: number;
+  uniquePlayers?: number;
+  winRatePct?: number;
+  totalXpWon?: number;
+  rakeCollectedP?: number;
+  subsidyUsedP?: number;
+  netMarginP?: number;
+  avgFillRatePct?: number;
+  refundRatePct?: number;
+  heldReplaysCount?: number;
+  flaggedReplayCount?: number;
+  flaggedReplayRatePct?: number;
+  scoreMismatchCount?: number;
+  avgRank?: number | null;
+  bestRank?: number | null;
+  avgScore?: number | null;
+  bestScore?: number | null;
+  byFormat?: ArenaFormatBreakdownRow[];
+  tileBlitz?: TileBlitzTelemetrySummary;
+  dailySeries?: ArenaDailyTrendPoint[];
+}
+
+export interface ArenaHallOfFameEntry {
+  rank: number;
+  userId: string;
+  username: string;
+  level: number;
+  matchesPlayed: number;
+  wins: number;
+  winRatePct: number;
+  totalPrizesWonP: number;
+  totalXpWon: number;
+  bestScore: number | null;
+  bestMultiplier: number | null;
+  isUser: boolean;
+}
+
+export interface ArenaHallOfFameResponse {
+  currencySymbol: string;
+  entries: ArenaHallOfFameEntry[];
+  userRank: {
+    global: string;
+    matchesPlayed: number;
+    wins: number;
+    totalPrizesWonP: number;
+    totalXpWon: number;
+    bestScore: number | null;
+  };
+}
+
+export interface UserAnalyticsDailyPoint {
+  date: string;
+  surveysCompleted: number;
+  screenedOut: number;
+  earnedP: number;
+  xpEarned: number;
+}
+
+export interface UserAnalyticsSnapshot {
+  platformId: string;
+  currencySymbol: string;
+  timeframe: AnalyticsTimeframe;
+  sinceIso: string | null;
+  summary: {
+    lifetimeEarnedP: number;
+    periodEarnedP: number;
+    currentBalanceP: number;
+    totalWithdrawnP: number;
+    pendingPayoutP: number;
+    totalXp: number;
+    periodXp: number;
+    level: number;
+    avgEarnedPerSurveyP: number;
+  };
+  surveys: SurveyFunnelStats;
+  earningsBySource: {
+    simulatedSurveysP: number;
+    internalSurveysP: number;
+    thirdPartyCpxP: number;
+    perksP: number;
+    levelRewardsP: number;
+    referralsP: number;
+    adjustmentsP: number;
+  };
+  engagement: {
+    activeCheckinDays: number;
+    currentStreakDays: number;
+    longestStreakDays: number;
+    perksClaimed: number;
+    referralsCount: number;
+    profileCompletenessPct: number;
+    memberSince: string;
+  };
+  dailySeries: UserAnalyticsDailyPoint[];
+  arena: ArenaAnalyticsSlot;
+}
+
+export interface AdminAnalyticsDailyPoint {
+  date: string;
+  totalAttempts: number;
+  completed: number;
+  screenedOut: number;
+  failedQuality: number;
+  activeUsers: number;
+  userEarnedP: number;
+  platformEarnedP: number;
+}
+
+export interface PlatformSurveyBreakdownRow {
+  id: string;
+  title: string;
+  source: 'internal' | 'simulated_catalog';
+  scope?: string;
+  attempts: number;
+  completed: number;
+  screenedOut: number;
+  failedQuality: number;
+  completionRatePct: number;
+  userPaidP: number;
+  avgQualityScore: number | null;
+  isActive: boolean;
+}
+
+export interface PlatformAnalyticsSnapshot {
+  platformId: string;
+  platformName: string;
+  currencySymbol: string;
+  pPerGbp: number;
+  timeframe: AnalyticsTimeframe;
+  sinceIso: string | null;
+  summary: {
+    totalUsers: number;
+    activeUsersInRange: number;
+    newUsersInRange: number;
+    dau: number;
+    wau: number;
+    mau: number;
+    avgProfileCompletenessPct: number;
+    totalUserEarnedP: number;
+    totalPlatformEarnedP: number;
+    totalPayoutsPaidP: number;
+    pendingPayoutsP: number;
+  };
+  surveys: SurveyFunnelStats;
+  treasury: {
+    masterBalanceP: number;
+    availableBalanceP: number;
+    totalUserLiabilityP: number;
+    healthStatus: TreasuryHealthStatus;
+  };
+  topSurveys: PlatformSurveyBreakdownRow[];
+  dailySeries: AdminAnalyticsDailyPoint[];
+  arena: ArenaAnalyticsSlot;
+}
+
+export interface GlobalPlatformComparisonRow {
+  platformId: string;
+  platformName: string;
+  currencySymbol: string;
+  isActive: boolean;
+  totalUsers: number;
+  activeUsersInRange: number;
+  totalAttempts: number;
+  completed: number;
+  screenedOut: number;
+  failedQuality: number;
+  completionRatePct: number;
+  userEarnedP: number;
+  platformEarnedP: number;
+  masterBalanceP: number;
+  availableBalanceP: number;
+  healthStatus: TreasuryHealthStatus;
+}
+
+export interface GlobalAnalyticsSnapshot {
+  timeframe: AnalyticsTimeframe;
+  sinceIso: string | null;
+  pPerGbp: number;
+  summary: {
+    totalPlatforms: number;
+    activePlatforms: number;
+    totalUsers: number;
+    activeUsersInRange: number;
+    newUsersInRange: number;
+    dau: number;
+    wau: number;
+    mau: number;
+    totalUserEarnedP: number;
+    totalPlatformEarnedP: number;
+    totalMasterBalanceP: number;
+    totalAvailableBalanceP: number;
+    totalUserLiabilityP: number;
+    totalPayoutsPaidP: number;
+    pendingPayoutsP: number;
+  };
+  surveys: SurveyFunnelStats;
+  platforms: GlobalPlatformComparisonRow[];
+  dailySeries: AdminAnalyticsDailyPoint[];
+  arena: ArenaAnalyticsSlot;
+}
+
+export type ArenaEngineType = 'tile_blitz' | 'grid_recall' | 'circuit_rush' | 'combo_duel';
+
+export type ArenaModeFormat =
+  | 'duel_1v1_live'
+  | 'duel_1v1_async'
+  | 'lobby_fixed'
+  | 'lobby_flexible'
+  | 'async_leaderboard'
+  | 'live_elimination'
+  | 'solo_pve_ladder';
+
+export type ArenaEarlyCapBehavior = 'settle_immediately' | 'wait_for_deadline';
+export type ArenaUnderMinimumPolicy = 'auto_refund_cancel' | 'sponsor_and_settle';
+
+export type ArenaTournamentStatus =
+  | 'open'
+  | 'countdown'
+  | 'in_progress'
+  | 'settling'
+  | 'settled'
+  | 'cancelled_refunded'
+  | 'flagged_hold';
+
+export type ArenaEntryStatus =
+  | 'held'
+  | 'playing'
+  | 'submitted'
+  | 'verified'
+  | 'flagged_review'
+  | 'settled'
+  | 'refunded'
+  | 'forfeited';
+
+export type ArenaReplayReviewStatus = 'clean' | 'held_for_staff' | 'staff_approved' | 'staff_voided';
+
+export type ArenaLegalDocType = 'master_terms' | 'game_rules' | 'eula' | 'privacy_policy';
+
+export interface ArenaPayoutRank {
+  rank: number;
+  prizeP: number;
+  prizeXp?: number;
+}
+
+export interface ArenaMilestoneTable {
+  minEntrants: number;
+  label: string;
+  payouts: ArenaPayoutRank[];
+}
+
+export interface ArenaBountyRule {
+  id: string;
+  title: string;
+  triggerMinEntrants: number;
+  bonusP: number;
+  metric: string;
+}
+
+export interface ArenaUnderwriteSummary {
+  entryFeeP: number;
+  prizeShareP: number;
+  feeShareP: number;
+  platformFeeBps: number;
+  minEntrants: number;
+  maxEntrants: number;
+  minCollectedPrizeP: number;
+  maxCollectedPrizeP: number;
+  baseGuaranteedTotalP: number;
+  maxGuaranteedLiabilityP: number;
+  baseGuaranteedTotalXp?: number;
+  maxGuaranteedTotalXp?: number;
+  worstCaseShortfallP: number;
+  isLossMakingAtMin: boolean;
+  allowArenaSubsidy: boolean;
+  currentArenaPoolP: number;
+  arenaCoversMaxGuaranteed: boolean;
+  arenaCoversShortfall: boolean;
+  valid: boolean;
+  validationError: string | null;
+}
+
+export type ArenaExpiredPlayingPolicy = 'auto_submit_checkpoint' | 'forfeit';
+
+export interface ArenaGovernanceSettings {
+  globalKillSwitchPaused: boolean;
+  minInputIntervalMs: number;
+  autoHoldAnomalies: boolean;
+  autoSettleExpiredRooms: boolean;
+  sweepIntervalSec: number;
+  extraGraceBufferSec: number;
+  expiredPlayingEntryPolicy: ArenaExpiredPlayingPolicy;
+  autoSettleAfterReplayReview: boolean;
+}
+
+export interface ArenaSweepRoomOutcome {
+  tournamentId: string;
+  title: string;
+  outcome: 'settled' | 'refunded' | 'flagged_hold' | 'cancelled_empty' | 'skipped' | 'error';
+  paidP?: number;
+  refundedP?: number;
+  entrantsCount?: number;
+  reason?: string;
+}
+
+export interface ArenaSweepSummary {
+  platformId: string;
+  sweptAt: string;
+  checkedCount: number;
+  settledCount: number;
+  refundedCount: number;
+  cancelledEmptyCount: number;
+  heldCount: number;
+  errorCount: number;
+  outcomes: ArenaSweepRoomOutcome[];
+}
+
+export interface ArenaGame {
+  id: string;
+  platformId: string;
+  slug: string;
+  engineType: ArenaEngineType;
+  title: string;
+  subtitle: string;
+  description: string;
+  skillCategory: string;
+  displaySettingKey: string;
+  defaultRules: Record<string, unknown>;
+  engineReady: boolean;
+  engineVersion: string;
+  isActive: boolean;
+  killSwitchPaused: boolean;
+  sortOrder: number;
+  updatedBy: string | null;
+  updatedAt: string;
+}
+
+export interface ArenaMode {
+  id: string;
+  platformId: string;
+  gameId: string;
+  modeKey: string;
+  title: string;
+  format: ArenaModeFormat;
+  minEntrants: number;
+  maxEntrants: number;
+  matchmakingTimeoutSec: number;
+  postMinStartWindowSec: number;
+  lobbyExpiryTtlSec: number;
+  windowDurationSec: number;
+  earlyCapBehavior: ArenaEarlyCapBehavior;
+  underMinimumPolicy: ArenaUnderMinimumPolicy;
+  settlementBufferSec: number;
+  autoSpawnEnabled: boolean;
+  targetOpenRooms: number;
+  maxEntriesPerUserBracket: number;
+  dailyUserEntryCap: number;
+  ruleOverrides: Record<string, unknown>;
+  tieBreakerSummary: string;
+  disconnectPolicySummary: string;
+  isActive: boolean;
+  killSwitchPaused: boolean;
+  updatedBy: string | null;
+  updatedAt: string;
+}
+
+export interface ArenaEntryTier {
+  id: string;
+  platformId: string;
+  modeId: string;
+  tierLabel: string;
+  entryFeeP: number;
+  platformFeeBps: number;
+  prizeShareP: number;
+  feeShareP: number;
+  basePayouts: ArenaPayoutRank[];
+  milestoneTables: ArenaMilestoneTable[];
+  bounties: ArenaBountyRule[];
+  minCollectedPrizeP: number;
+  maxGuaranteedLiabilityP: number;
+  allowArenaSubsidy: boolean;
+  isActive: boolean;
+  killSwitchPaused: boolean;
+  updatedBy: string | null;
+  updatedAt: string;
+  underwrite?: ArenaUnderwriteSummary;
+}
+
+export interface ArenaLegalDoc {
+  id: string;
+  platformId: string;
+  docType: ArenaLegalDocType;
+  gameId: string | null;
+  version: number;
+  title: string;
+  bodyMarkdown: string;
+  significantTermsOverrides: Record<string, unknown>;
+  requireReconsent: boolean;
+  isPublished: boolean;
+  publishedBy: string | null;
+  publishedAt: string;
+  createdAt: string;
+}
+
+export interface ArenaSignificantTerms {
+  gameTitle: string;
+  modeTitle: string;
+  modeFormat: ArenaModeFormat;
+  tierLabel: string;
+  currencySymbol: string;
+  pPerGbp: number;
+  entryFeeP: number;
+  prizeShareP: number;
+  feeShareP: number;
+  platformFeePct: number;
+  itemizedBreakdownText: string;
+  basePayouts: ArenaPayoutRank[];
+  milestoneTables: ArenaMilestoneTable[];
+  bounties: ArenaBountyRule[];
+  guaranteedPrizeTotalP: number;
+  minEntrants: number;
+  maxEntrants: number;
+  registrationClosesAt: string | null;
+  submissionDeadlineAt: string | null;
+  refundPolicyText: string;
+  tieBreakerText: string;
+  disconnectPolicyText: string;
+  engineVersion?: string;
+  maxEntriesPerUserBracket?: number;
+  requiredLegalDocs: Array<{
+    docId: string;
+    docType: ArenaLegalDocType;
+    version: number;
+    title: string;
+    requireReconsent: boolean;
+    acceptedByUser?: boolean;
+  }>;
+  needsConsent: boolean;
+}
+
+export interface ArenaTournament {
+  id: string;
+  platformId: string;
+  gameId: string;
+  modeId: string;
+  tierId: string;
+  title: string;
+  status: ArenaTournamentStatus;
+  snapshotConfig: Record<string, unknown>;
+  entrantsCount: number;
+  minEntrants: number;
+  maxEntrants: number;
+  opensAt: string;
+  countdownStartsAt: string | null;
+  registrationClosesAt: string | null;
+  submissionDeadlineAt: string | null;
+  settledAt: string | null;
+  totalHeldP: number;
+  totalPrizesPaidP: number;
+  platformFeeSweptP: number;
+  arenaSubsidyUsedP: number;
+  createdAt: string;
+  gameTitle?: string;
+  engineType?: ArenaEngineType;
+  engineReady?: boolean;
+  engineVersion?: string;
+  modeTitle?: string;
+  modeFormat?: ArenaModeFormat;
+  tierLabel?: string;
+  entryFeeP?: number;
+  prizeShareP?: number;
+  feeShareP?: number;
+  basePayouts?: ArenaPayoutRank[];
+  milestoneTables?: ArenaMilestoneTable[];
+  bounties?: ArenaBountyRule[];
+}
+
+export interface ArenaEntryRecord {
+  id: string;
+  tournamentId: string;
+  platformId: string;
+  userId: string;
+  username?: string;
+  attemptNumber: number;
+  entryFeeP: number;
+  prizeShareP: number;
+  feeShareP: number;
+  holdLedgerId: string | null;
+  settlementLedgerId: string | null;
+  status: ArenaEntryStatus;
+  engineVersion?: string;
+  serverScore: number | null;
+  tieBreakerPrimary: number | null;
+  tieBreakerSecondary: number | null;
+  finalRank: number | null;
+  prizeAwardedP: number;
+  xpAwarded?: number;
+  startedAt: string | null;
+  submittedAt: string | null;
+  createdAt: string;
+  tournamentTitle?: string;
+  tournamentStatus?: ArenaTournamentStatus;
+  gameId?: string;
+  gameTitle?: string;
+  engineType?: ArenaEngineType;
+  engineReady?: boolean;
+  modeId?: string;
+  modeTitle?: string;
+  tierId?: string;
+  tierLabel?: string;
+}
+
+export interface ArenaReplayRecord {
+  id: string;
+  entryId: string;
+  tournamentId: string;
+  platformId: string;
+  userId: string;
+  username?: string;
+  riskScore?: number;
+  engineType?: ArenaEngineType;
+  engineVersion?: string;
+  deterministicSeed?: string;
+  rules?: TileBlitzRules;
+  inputLog: Array<Record<string, unknown>>;
+  replaySummary?: Record<string, unknown>;
+  clientReportedScore: number;
+  serverReplayedScore: number;
+  scoreMismatch: boolean;
+  minInputIntervalMs: number;
+  antiCheatFlags: string[];
+  reviewStatus: ArenaReplayReviewStatus;
+  reviewedBy: string | null;
+  reviewNote: string;
+  reviewedAt: string | null;
+  createdAt: string;
+  tournamentTitle?: string;
+  gameTitle?: string;
+  entryFeeP?: number;
+}
+
+export interface AdminArenaStudioSnapshot {
+  platformId: string;
+  currencySymbol: string;
+  pPerGbp: number;
+  governance: ArenaGovernanceSettings;
+  treasury: {
+    arenaPoolP: number;
+    arenaHeldPoolP: number;
+    reservePoolP: number;
+    openGuaranteedLiabilityP: number;
+    pendingReplayCount: number;
+    openRoomsCount: number;
+  };
+  games: ArenaGame[];
+  modes: ArenaMode[];
+  tiers: ArenaEntryTier[];
+  tournaments: ArenaTournament[];
+  legalDocs: ArenaLegalDoc[];
+  replays: ArenaReplayRecord[];
+}
+
+export interface UserArenaOverview {
+  platformId: string;
+  currencySymbol: string;
+  pPerGbp: number;
+  globalKillSwitchPaused: boolean;
+  stats: {
+    matchesEntered: number;
+    totalPrizesWonP: number;
+    activeHeldEntriesP: number;
+    winRatePct: number;
+    totalXpWon?: number;
+    totalEntryFeesP?: number;
+    netP?: number;
+    bestScore?: number | null;
+    moveAccuracyPct?: number | null;
+  };
+  games: ArenaGame[];
+  modes: ArenaMode[];
+  tiers: ArenaEntryTier[];
+  tournaments: ArenaTournament[];
+  myEntries: ArenaEntryRecord[];
+  legalDocs: Array<ArenaLegalDoc & { acceptedByUser: boolean }>;
+  pendingConsentDocs: Array<{
+    docId: string;
+    docType: ArenaLegalDocType;
+    version: number;
+    title: string;
+  }>;
+}
+
+export type TileBlitzControlMode = 'swipe' | 'tap';
+
+export interface TileBlitzRules {
+  gridSize: number;
+  controlMode: TileBlitzControlMode;
+  minTapGroup: number;
+  durationSec: number;
+  colorCount: number;
+  baseTilePoints: number;
+  speedWindowMs: number;
+  multiplierStep: number;
+  maxMultiplier: number;
+  cascadeChainBonus: number;
+  sizeBonusStep: number;
+  minInputIntervalMs: number;
+}
+
+export interface TileBlitzMove {
+  type: 'swap' | 'tap';
+  r1: number;
+  c1: number;
+  r2?: number;
+  c2?: number;
+  elapsedMs: number;
+}
+
+export interface ArenaLeaderboardRow {
+  rank: number;
+  entryId: string;
+  userId: string;
+  username: string;
+  attemptNumber: number;
+  status: ArenaEntryStatus;
+  score: number | null;
+  peakMultiplier: number | null;
+  elapsedMs: number | null;
+  prizeAwardedP: number;
+  xpAwarded?: number;
+  isCurrentUser: boolean;
+  submittedAt: string | null;
+}
+
+export interface ArenaSessionStateResponse {
+  entry: ArenaEntryRecord;
+  tournament: ArenaTournament;
+  game: {
+    id: string;
+    title: string;
+    engineType: ArenaEngineType;
+    engineVersion: string;
+  };
+  rules: TileBlitzRules;
+  deterministicSeed: string;
+  durationMs: number;
+  remainingMs: number;
+  serverNowIso: string;
+  startedAtIso: string;
+  savedMoves: TileBlitzMove[];
+  autoFinalized?: boolean;
+  leaderboard?: ArenaLeaderboardRow[];
+}
+
+export interface ArenaSessionSubmitResponse {
+  entry: ArenaEntryRecord;
+  replay: {
+    id: string;
+    clientReportedScore: number;
+    serverReplayedScore: number;
+    scoreMismatch: boolean;
+    minInputIntervalMs: number;
+    antiCheatFlags: string[];
+    reviewStatus: ArenaReplayReviewStatus;
+    peakMultiplier: number;
+    lastScoreChangeElapsedMs: number;
+    maxChain: number;
+    totalMoves: number;
+    validMoves: number;
+    totalClearedTiles: number;
+    reshufflesCount: number;
+  };
+  leaderboard: ArenaLeaderboardRow[];
+  tournamentSettled: boolean;
+}
+
+

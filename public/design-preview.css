@@ -1,0 +1,138 @@
+/* ============================================================================
+   SocialSurveys — Standalone Design Tokens & UI Master Stylesheet
+   Paired with /public/design-preview.html for local HTML/CSS design editing.
+   Safe to edit any colors, glassmorphism, spacing, borders, or animations here.
+   ============================================================================ */
+
+:root {
+  --bg-void: #020202;
+  --glass: rgba(15, 15, 15, 0.85);
+  --accent-pink: #eb008b;
+  --accent-purple: #b500ff;
+  --accent-success: #00ff88;
+  --accent-blue: #00d4ff;
+  --text-main: #ffffff;
+  --text-dim: #a1a1a1;
+  --border-glow: 0 0 25px rgba(181, 0, 255, 0.3);
+  --card-bg: rgba(255, 255, 255, 0.03);
+}
+
+/* Guarantee `.hidden` always wins over `.flex`, `.grid`, `.block`, etc. */
+.hidden {
+  display: none !important;
+}
+
+body {
+  font-family: "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  background: var(--bg-void);
+  color: var(--text-main);
+  margin: 0;
+  min-height: 100vh;
+  overflow-x: hidden;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* ============================================================================
+   Zero-Specificity Glass Cards (:where mimics Tailwind @layer utilities
+   so Tailwind modifiers like md:bg-transparent, border-[#eb008b]/40, and
+   md:border-none override cleanly without CSS cascade conflicts)
+   ============================================================================ */
+:where(.glass-card) {
+  background: rgba(255, 255, 255, 0.03);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.37);
+}
+
+:where(.glass-card-purple) {
+  background: rgba(181, 0, 255, 0.05);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  border: 1px solid rgba(181, 0, 255, 0.2);
+  box-shadow: 0 0 25px rgba(181, 0, 255, 0.15);
+}
+
+:where(.glass-card-pink) {
+  background: rgba(235, 0, 139, 0.05);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  border: 1px solid rgba(235, 0, 139, 0.2);
+  box-shadow: 0 0 25px rgba(235, 0, 139, 0.15);
+}
+
+/* Custom Scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(181, 0, 255, 0.3);
+  border-radius: 10px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(235, 0, 139, 0.5);
+}
+
+/* Scrollbar Hide */
+.scrollbar-hide::-webkit-scrollbar {
+  display: none;
+}
+
+.scrollbar-hide {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* CPX Research Widget Customization */
+#survey-container {
+  min-height: 200px;
+}
+
+.cpx_uqnxd_92 {
+  color: var(--accent-pink) !important;
+  font-weight: 800 !important;
+}
+
+.cpx_uqnxd_71 {
+  font-size: 0.6rem !important;
+  color: var(--text-dim) !important;
+}
+
+/* Native Select Dark Dropdown Contrast */
+select option {
+  background-color: #0b0b12;
+  color: #ffffff;
+}
+
+/* Preview Frame Width Modes (when testing Mobile vs Desktop in preview bar) */
+.preview-stage-wrapper {
+  width: 100%;
+  transition: max-width 0.25s ease;
+}
+
+.preview-stage-wrapper.preview-width-desktop {
+  max-width: 1160px;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.preview-stage-wrapper.preview-width-mobile {
+  max-width: 390px;
+  margin-left: auto;
+  margin-right: auto;
+  border-left: 1px solid rgba(255, 255, 255, 0.12);
+  border-right: 1px solid rgba(255, 255, 255, 0.12);
+  min-height: 100vh;
+}
+
+/* Active BottomNav Halo Glow */
+.nav-icon-glow {
+  filter: drop-shadow(0 0 6px #eb008b);
+}
