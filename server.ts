@@ -48,9 +48,10 @@ async function startServer() {
 
         const isLocal = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
         const isRunApp = /^https:\/\/[a-z0-9-]+\.run\.app$/i.test(origin);
+        const isPagesDev = /^https:\/\/[a-z0-9-]+\.pages\.dev$/i.test(origin);
         const originPermitted = isLiveEnv()
           ? allowedOrigins.has(origin)
-          : allowedOrigins.has(origin) || isLocal || isRunApp;
+          : allowedOrigins.has(origin) || isLocal || isRunApp || isPagesDev;
 
         if (originPermitted) {
           res.setHeader('Access-Control-Allow-Origin', origin);
