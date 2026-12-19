@@ -352,8 +352,38 @@ coreAdminRouter.post('/v1/staff/auth/login', async (req: RequestWithContext, res
   }
 });
 
-coreAdminRouter.get('/v1/staff/me', requireStaffAuth(), (req: RequestWithContext, res) => {
-  return sendOk(res, req, { staff: req.staffClaims });
+coreAdminRouter.get('/v1/staff/me', requireStaffAuth(), async (req: RequestWithContext, res, next) => {
+  try {
+    const claims = req.staffClaims!;
+    const row = (await db
+      .prepare(`SELECT id, email, display_name, role, assigned_platforms, is_active FROM staff_users WHERE id = ?`)
+      .get(claims.sub)) as
+      | {
+          id: string;
+          email: string;
+          display_name: string;
+          role: StaffRole;
+          assigned_platforms: string;
+          is_active: number;
+        }
+      | undefined;
+
+    if (!row || row.is_active !== 1) {
+      return sendError(res, req, 401, 'INVALID_STAFF_SESSION', 'Staff account is inactive or no longer exists.');
+    }
+
+    return sendOk(res, req, {
+      staff: {
+        id: row.id,
+        email: row.email,
+        displayName: row.display_name,
+        role: row.role,
+        assignedPlatforms: JSON.parse(row.assigned_platforms) as string[],
+      },
+    });
+  } catch (err) {
+    return next(err);
+  }
 });
 
 // Staff Management (super_admin)

@@ -27,7 +27,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
-import { dataService } from '../../services/dataService';
+import { ApiError, dataService } from '../../services/dataService';
 import type {
   AdminPerk,
   AdminPlatformInfo,
@@ -232,15 +232,23 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
     const init = async () => {
       try {
         if (dataService.getStaffToken()) {
-          const me = await dataService.getStaffMe();
-          setStaff(me.staff);
-        } else {
-          const status = await dataService.getBootstrapStatus();
-          setBootstrapStatus(status);
+          try {
+            const me = await dataService.getStaffMe();
+            setStaff(me.staff);
+            return;
+          } catch (meErr) {
+            dataService.setStaffToken(null);
+            if (!(meErr instanceof ApiError && meErr.status === 401)) {
+              throw meErr;
+            }
+          }
         }
-      } catch {
-        const status = await dataService.getBootstrapStatus().catch(() => ({ needsBootstrap: false, requiresPasscode: false }));
+        const status = await dataService.getBootstrapStatus();
         setBootstrapStatus(status);
+      } catch (bootstrapErr) {
+        setBootstrapStatus({ needsBootstrap: false, requiresPasscode: false });
+        const message = bootstrapErr instanceof Error ? bootstrapErr.message : 'Unable to reach Admin API.';
+        setAuthError(`Cannot reach Admin API (${message}).`);
       } finally {
         setAuthLoading(false);
       }
