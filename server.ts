@@ -31,27 +31,43 @@ async function startServer() {
     try {
       const origin = req.headers.origin;
       if (origin) {
-        const appUrl = process.env.APP_URL?.trim();
+        const normalizeOrigin = (value: string) => value.trim().replace(/\/+$/, '');
+        const allowedOrigins = new Set<string>();
+        const envOriginSources = [
+          process.env.APP_URL,
+          process.env.ADMIN_APP_URL,
+          process.env.CORS_ALLOWED_ORIGINS,
+        ];
+        for (const source of envOriginSources) {
+          if (!source) continue;
+          for (const part of source.split(',')) {
+            const clean = normalizeOrigin(part);
+            if (clean) allowedOrigins.add(clean);
+          }
+        }
+
         const platformRows = (await db
           .prepare(`SELECT web_origins FROM platforms WHERE is_active = 1`)
           .all()) as Array<{ web_origins: string }>;
-        const allowedOrigins = new Set<string>();
-        if (appUrl) allowedOrigins.add(appUrl);
         for (const row of platformRows) {
           try {
             const list = JSON.parse(row.web_origins) as string[];
-            list.forEach((o) => allowedOrigins.add(o));
+            list.forEach((o) => {
+              const clean = typeof o === 'string' ? normalizeOrigin(o) : '';
+              if (clean) allowedOrigins.add(clean);
+            });
           } catch {
             // ignore invalid JSON
           }
         }
 
-        const isLocal = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
-        const isRunApp = /^https:\/\/[a-z0-9-]+\.run\.app$/i.test(origin);
-        const isPagesDev = /^https:\/\/[a-z0-9-]+\.pages\.dev$/i.test(origin);
+        const normalizedOrigin = normalizeOrigin(origin);
+        const isLocal = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(normalizedOrigin);
+        const isRunApp = /^https:\/\/[a-z0-9-]+\.run\.app$/i.test(normalizedOrigin);
+        const isPagesDev = /^https:\/\/[a-z0-9-]+\.pages\.dev$/i.test(normalizedOrigin);
         const originPermitted = isLiveEnv()
-          ? allowedOrigins.has(origin)
-          : allowedOrigins.has(origin) || isLocal || isRunApp || isPagesDev;
+          ? allowedOrigins.has(normalizedOrigin)
+          : allowedOrigins.has(normalizedOrigin) || isLocal || isRunApp || isPagesDev;
 
         if (originPermitted) {
           res.setHeader('Access-Control-Allow-Origin', origin);

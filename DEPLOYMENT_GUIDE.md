@@ -41,7 +41,8 @@ Set `min-instances = 0` and request-based billing in `europe-west1` (Tier 1 regi
 | `MIRROR_SYNC_SECRET` | unique `>= 16` char secret | *leave unset* (disabled in live) |
 | `CPX_POSTBACK_SECRET` | sandbox secret | live secret |
 | `ADMIN_BOOTSTRAP_PASSCODE` | optional | recommended |
-| `APP_URL` | `test-user-ui` origin | `live-user-ui` origin |
+| `APP_URL` | `test-user-ui` origin | `live-user-ui` origin (or comma-separated origins) |
+| `ADMIN_APP_URL` | optional | `live-admin-ui` origin |
 | `DATABASE_URL` | Test Postgres URL *(once wired)* | Live Postgres URL *(once wired)* |
 
 > **Important:** The backend currently runs embedded SQLite (`.data/core_api.db`), which is ephemeral on Cloud Run restarts/scale-to-zero. Wire PostgreSQL (`DATABASE_URL` + `server/schema.pg.sql`) before running real closed-alpha users on Cloud Run.
