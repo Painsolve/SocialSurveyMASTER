@@ -41,6 +41,17 @@ const APP_TARGET: AppTarget =
 const IS_USER_ONLY = APP_TARGET === 'user';
 const IS_ADMIN_ONLY = APP_TARGET === 'admin';
 const HIDE_ADMIN_LINK = IS_USER_ONLY || viteEnv.VITE_HIDE_ADMIN_LINK === 'true';
+const IS_TEST_DEPLOYMENT = (() => {
+  const explicit = viteEnv.VITE_APP_ENV?.trim().toLowerCase();
+  if (explicit === 'live') return false;
+  if (explicit === 'test') return true;
+  const host = typeof window !== 'undefined' ? window.location.hostname.toLowerCase() : '';
+  const apiBase = (viteEnv.VITE_ADMIN_API_BASE_URL || viteEnv.VITE_API_BASE_URL || '').toLowerCase();
+  return (
+    /(^|\.)(test|staging)[-._]/.test(host) ||
+    /^https?:\/\/(test|staging)[-._]/.test(apiBase)
+  );
+})();
 
 export default function App() {
   const prefersReducedMotion = useReducedMotion();
@@ -100,6 +111,11 @@ export default function App() {
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
+
+  useEffect(() => {
+    const baseTitle = IS_ADMIN_ONLY || isAdminView ? 'ADMIN - SS' : 'SocialSurveys';
+    document.title = IS_TEST_DEPLOYMENT ? `<TEST> ${baseTitle}` : baseTitle;
+  }, [isAdminView]);
 
   useEffect(() => {
     dataService.setOnUserSessionInvalidated((code) => {
