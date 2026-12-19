@@ -86,7 +86,8 @@ async function startServer() {
     return sendError(res, req as any, 500, 'INTERNAL_ERROR', 'An unexpected server error occurred.');
   });
 
-  // Serve Vite dev middleware or built SPA in production
+  // Serve Vite dev middleware or built SPA in production (disable with SERVE_STATIC=false for API-only deployments)
+  const serveStatic = process.env.SERVE_STATIC?.trim().toLowerCase() !== 'false';
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
@@ -94,11 +95,15 @@ async function startServer() {
       appType: 'spa',
     });
     app.use(vite.middlewares);
-  } else {
+  } else if (serveStatic) {
     const distDir = path.resolve(process.cwd(), 'dist');
     app.use(express.static(distDir));
     app.get('*', (_req, res) => {
       res.sendFile(path.join(distDir, 'index.html'));
+    });
+  } else {
+    app.get('/', (_req, res) => {
+      res.json({ ok: true, service: 'core-api', env: getAppEnv() });
     });
   }
 

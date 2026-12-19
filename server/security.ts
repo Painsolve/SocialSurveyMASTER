@@ -3,8 +3,14 @@ import type { Request } from 'express';
 import type { StaffClaims, UserClaims } from './types.ts';
 
 // Runtime-safe JWT signing key: reads from env or generates an ephemeral 32-byte key in memory
-const JWT_SIGNING_SECRET = process.env.JWT_SECRET && process.env.JWT_SECRET.trim().length >= 16
-  ? process.env.JWT_SECRET.trim()
+const hasConfiguredJwtSecret = Boolean(process.env.JWT_SECRET && process.env.JWT_SECRET.trim().length >= 16);
+if (!hasConfiguredJwtSecret && process.env.APP_ENV && process.env.APP_ENV.trim().toLowerCase() !== 'local') {
+  console.warn(
+    `[security] JWT_SECRET is unset or shorter than 16 chars in APP_ENV=${process.env.APP_ENV}. Ephemeral signing key generated — restarts will invalidate sessions and break decryption of stored platform API keys.`
+  );
+}
+const JWT_SIGNING_SECRET = hasConfiguredJwtSecret
+  ? process.env.JWT_SECRET!.trim()
   : crypto.randomBytes(32).toString('hex');
 
 const MASTER_KEY_MATERIAL = process.env.PLATFORM_KEY_MASTER_SECRET?.trim() || `${JWT_SIGNING_SECRET}:platform_key_master`;

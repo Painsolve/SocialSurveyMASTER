@@ -128,6 +128,67 @@ coreAdminRouter.get('/v1/system/mirror-export', (req: RequestWithContext, res) =
   }
 });
 
+// Scheduled Arena sweep hook for scale-to-zero hosting (e.g. Cloud Scheduler)
+coreAdminRouter.post('/v1/system/arena-sweep', (req: RequestWithContext, res) => {
+  const configuredSecret = process.env.ARENA_SWEEP_SECRET?.trim() || '';
+  if (configuredSecret.length < 16) {
+    return sendError(
+      res,
+      req,
+      503,
+      'SWEEP_SECRET_NOT_CONFIGURED',
+      'ARENA_SWEEP_SECRET is not configured on this instance.'
+    );
+  }
+  const providedSecret = String(req.headers['x-sweep-secret'] ?? '').trim();
+  if (!providedSecret || !timingSafeSecretEquals(providedSecret, configuredSecret)) {
+    return sendError(res, req, 403, 'INVALID_SWEEP_SECRET', 'Invalid arena sweep secret.');
+  }
+
+  const requestedPlatformId =
+    typeof req.body?.platformId === 'string' && req.body.platformId.trim() && req.body.platformId !== 'all'
+      ? req.body.platformId.trim()
+      : null;
+
+  const platformRows = requestedPlatformId
+    ? (db.prepare(`SELECT id FROM platforms WHERE id = ? AND is_active = 1`).all(requestedPlatformId) as Array<{ id: string }>)
+    : (db.prepare(`SELECT id FROM platforms WHERE is_active = 1`).all() as Array<{ id: string }>);
+
+  if (requestedPlatformId && platformRows.length === 0) {
+    return sendError(res, req, 404, 'PLATFORM_NOT_FOUND', 'Active platform not found.');
+  }
+
+  try {
+    const results = platformRows.map((p) =>
+      sweepExpiredArenaTournaments({ platformId: p.id, staffId: null, ignoreAutoDisabled: false })
+    );
+    const totals = results.reduce(
+      (acc, r) => ({
+        platformsChecked: acc.platformsChecked + 1,
+        checkedCount: acc.checkedCount + r.checkedCount,
+        settledCount: acc.settledCount + r.settledCount,
+        refundedCount: acc.refundedCount + r.refundedCount,
+        cancelledEmptyCount: acc.cancelledEmptyCount + r.cancelledEmptyCount,
+        heldCount: acc.heldCount + r.heldCount,
+        errorCount: acc.errorCount + r.errorCount,
+      }),
+      {
+        platformsChecked: 0,
+        checkedCount: 0,
+        settledCount: 0,
+        refundedCount: 0,
+        cancelledEmptyCount: 0,
+        heldCount: 0,
+        errorCount: 0,
+      }
+    );
+    return sendOk(res, req, { totals, results });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Failed to sweep expired arena tournaments.';
+    return sendError(res, req, 500, 'ARENA_SWEEP_FAILED', message);
+  }
+});
+
 // First-Run Admin Bootstrap Status & One-Time Claim Flow
 coreAdminRouter.get('/v1/staff/bootstrap-status', (req: RequestWithContext, res) => {
   const count = (db.prepare(`SELECT COUNT(*) AS c FROM staff_users`).get() as { c: number }).c;

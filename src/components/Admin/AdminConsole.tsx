@@ -80,7 +80,7 @@ function riskBadgeClass(status?: string): string {
 }
 
 interface AdminConsoleProps {
-  onExit: () => void;
+  onExit?: () => void;
   onNotify: (msg: string, type?: 'success' | 'info' | 'error') => void;
   onUserBlocked?: (userId: string) => void;
 }
@@ -732,9 +732,11 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
                 {isBootstrap ? 'Claim Initial Super Admin' : 'Staff Sign In'}
               </h1>
             </div>
-            <button onClick={onExit} className="glass-card px-3 py-1.5 rounded-xl text-xs font-bold text-gray-300">
-              Back
-            </button>
+            {onExit && (
+              <button onClick={onExit} className="glass-card px-3 py-1.5 rounded-xl text-xs font-bold text-gray-300">
+                Back
+              </button>
+            )}
           </div>
 
           <form onSubmit={isBootstrap ? handleBootstrap : handleStaffLogin} className="space-y-3">
@@ -840,14 +842,16 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
         {/* Top Bar */}
         <div className="glass-card-purple rounded-2xl p-4 flex flex-wrap justify-between items-center gap-4">
           <div className="flex items-center gap-3 min-w-0">
-            <button
-              type="button"
-              onClick={onExit}
-              aria-label="Exit Admin Console"
-              className="glass-card min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-gray-300 hover:text-white shrink-0"
-            >
-              <ArrowLeft size={16} />
-            </button>
+            {onExit && (
+              <button
+                type="button"
+                onClick={onExit}
+                aria-label="Exit Admin Console"
+                className="glass-card min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-gray-300 hover:text-white shrink-0"
+              >
+                <ArrowLeft size={16} />
+              </button>
+            )}
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-[0.6rem] font-extrabold text-[#00d4ff] uppercase tracking-widest">
