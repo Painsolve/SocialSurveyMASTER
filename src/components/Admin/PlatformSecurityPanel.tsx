@@ -251,6 +251,14 @@ export default function PlatformSecurityPanel({
             </div>
 
             <div className="bg-black/40 border border-white/10 rounded-xl p-3 space-y-1">
+              <span className="text-[0.6rem] uppercase font-bold text-gray-400 block">Database Engine</span>
+              <span className="inline-block px-2 py-0.5 rounded font-mono text-xs font-extrabold uppercase bg-cyan-500/15 border border-cyan-500/40 text-cyan-300 flex items-center gap-1.5 w-fit">
+                <Database size={12} />
+                {envStatus.databaseEngine === 'postgres' ? 'PostgreSQL (Neon)' : 'SQLite'}
+              </span>
+            </div>
+
+            <div className="bg-black/40 border border-white/10 rounded-xl p-3 space-y-1">
               <span className="text-[0.6rem] uppercase font-bold text-gray-400 block">Dev Seed Grants</span>
               <span
                 className={`font-mono font-extrabold text-xs uppercase ${

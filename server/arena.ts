@@ -230,10 +230,10 @@ function normalizeExpiredPlayingPolicy(raw: unknown, fallback: ArenaExpiredPlayi
   return raw === 'forfeit' ? 'forfeit' : raw === 'auto_submit_checkpoint' ? 'auto_submit_checkpoint' : fallback;
 }
 
-export function getArenaGovernance(platformId: string): ArenaGovernanceSettings {
-  const row = db
+export async function getArenaGovernance(platformId: string): Promise<ArenaGovernanceSettings> {
+  const row = (await db
     .prepare(`SELECT value FROM platform_configs WHERE platform_id = ? AND key = 'arena_governance'`)
-    .get(platformId) as { value: string } | undefined;
+    .get(platformId)) as { value: string } | undefined;
 
   if (!row) return { ...DEFAULT_GOVERNANCE };
   const parsed = safeParseJson<Partial<ArenaGovernanceSettings>>(row.value, {});
@@ -264,12 +264,12 @@ export function getArenaGovernance(platformId: string): ArenaGovernanceSettings 
   };
 }
 
-export function saveArenaGovernance(
+export async function saveArenaGovernance(
   platformId: string,
   patch: Partial<ArenaGovernanceSettings>,
   staffId: string
-): ArenaGovernanceSettings {
-  const current = getArenaGovernance(platformId);
+): Promise<ArenaGovernanceSettings> {
+  const current = await getArenaGovernance(platformId);
   const next: ArenaGovernanceSettings = {
     globalKillSwitchPaused:
       patch.globalKillSwitchPaused !== undefined ? Boolean(patch.globalKillSwitchPaused) : current.globalKillSwitchPaused,
@@ -299,7 +299,7 @@ export function saveArenaGovernance(
         : current.autoSettleAfterReplayReview,
   };
 
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO platform_configs (platform_id, key, value, updated_by, updated_at)
     VALUES (?, 'arena_governance', ?, ?, ?)
     ON CONFLICT(platform_id, key) DO UPDATE SET
@@ -311,27 +311,28 @@ export function saveArenaGovernance(
   return next;
 }
 
-export function ensureArenaDefaults(platformId: string): void {
-  ensureDevTreasuryPrefill(platformId);
+export async function ensureArenaDefaults(platformId: string): Promise<void> {
+  await ensureDevTreasuryPrefill(platformId);
   const now = new Date().toISOString();
 
   // Seed 4 deterministic game slots (engine_ready = 0 until deepened in Phase 4B+)
-  const existingGamesCount = db
+  const existingGamesCount = (await db
     .prepare(`SELECT COUNT(*) AS count FROM arena_games WHERE platform_id = ?`)
-    .get(platformId) as { count: number };
+    .get(platformId)) as { count: number | string };
 
-  if (existingGamesCount.count === 0) {
+  if (Number(existingGamesCount?.count ?? 0) === 0) {
     const insertGame = db.prepare(`
-      INSERT OR IGNORE INTO arena_games (
+      INSERT INTO arena_games (
         id, platform_id, slug, engine_type, title, subtitle, description, skill_category,
         display_setting_key, default_rules_json, engine_ready, engine_version, is_active, kill_switch_paused,
         sort_order, updated_by, updated_at
       )
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?, NULL, ?)
+      ON CONFLICT (platform_id, slug) DO NOTHING
     `);
 
     const insertMode = db.prepare(`
-      INSERT OR IGNORE INTO arena_modes (
+      INSERT INTO arena_modes (
         id, platform_id, game_id, mode_key, title, format, min_entrants, max_entrants,
         matchmaking_timeout_sec, post_min_start_window_sec, lobby_expiry_ttl_sec, window_duration_sec,
         early_cap_behavior, under_minimum_policy, settlement_buffer_sec, auto_spawn_enabled,
@@ -339,21 +340,23 @@ export function ensureArenaDefaults(platformId: string): void {
         tie_breaker_summary, disconnect_policy_summary, is_active, kill_switch_paused, updated_by, updated_at
       )
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 60, 15, 900, ?, 'wait_for_deadline', 'auto_refund_cancel', 120, 0, 1, 1, 20, '{}', ?, ?, 1, 0, NULL, ?)
+      ON CONFLICT (platform_id, game_id, mode_key) DO NOTHING
     `);
 
     const insertTier = db.prepare(`
-      INSERT OR IGNORE INTO arena_entry_tiers (
+      INSERT INTO arena_entry_tiers (
         id, platform_id, mode_id, tier_label, entry_fee_p, platform_fee_bps,
         base_payouts_json, milestone_tables_json, bounties_json,
         min_collected_prize_p, max_guaranteed_liability_p, allow_arena_subsidy,
         is_active, kill_switch_paused, updated_by, updated_at
       )
       VALUES (?, ?, ?, ?, ?, ?, ?, '[]', '[]', ?, ?, 0, 1, 0, NULL, ?)
+      ON CONFLICT (id) DO NOTHING
     `);
 
     for (const seed of DEFAULT_GAME_SEEDS) {
       const gameId = crypto.randomUUID();
-      insertGame.run(
+      await insertGame.run(
         gameId,
         platformId,
         seed.slug,
@@ -371,7 +374,7 @@ export function ensureArenaDefaults(platformId: string): void {
       );
 
       const modeId = crypto.randomUUID();
-      insertMode.run(
+      await insertMode.run(
         modeId,
         platformId,
         gameId,
@@ -389,7 +392,7 @@ export function ensureArenaDefaults(platformId: string): void {
       // Default balanced 100 P starter tier (95 P prize share + 5 P platform fee = 100 P, base winner prize 190 P = 2 * 95 P)
       const split = computeArenaEntrySplit(100, 500);
       const basePrize = split.pa * seed.defaultMode.minEntrants;
-      insertTier.run(
+      await insertTier.run(
         crypto.randomUUID(),
         platformId,
         modeId,
@@ -404,9 +407,9 @@ export function ensureArenaDefaults(platformId: string): void {
     }
   } else {
     // Ensure Tile-Clearing Blitz v1.0.0 is enabled and normalized on pre-existing seeded databases
-    const tileGame = db
+    const tileGame = (await db
       .prepare(`SELECT id, engine_ready, engine_version, default_rules_json, description FROM arena_games WHERE platform_id = ? AND engine_type = 'tile_blitz'`)
-      .get(platformId) as
+      .get(platformId)) as
       | { id: string; engine_ready: number; engine_version?: string; default_rules_json: string; description: string }
       | undefined;
 
@@ -423,7 +426,7 @@ export function ensureArenaDefaults(platformId: string): void {
         tileGame.default_rules_json !== nextRulesJson ||
         shouldUpdateDesc
       ) {
-        db.prepare(`
+        await db.prepare(`
           UPDATE arena_games
           SET engine_ready = 1,
               engine_version = ?,
@@ -442,7 +445,7 @@ export function ensureArenaDefaults(platformId: string): void {
       }
 
       // Normalize placeholder policy copy & forbid live format on existing Tile-Clearing Blitz modes
-      db.prepare(`
+      await db.prepare(`
         UPDATE arena_modes
         SET format = CASE WHEN format IN ('duel_1v1_live', 'live_elimination') THEN 'async_leaderboard' ELSE format END,
             tie_breaker_summary = CASE
@@ -459,11 +462,11 @@ export function ensureArenaDefaults(platformId: string): void {
   }
 
   // Seed baseline compliance legal documents if platform has none
-  const existingDocsCount = db
+  const existingDocsCount = (await db
     .prepare(`SELECT COUNT(*) AS count FROM arena_legal_docs WHERE platform_id = ?`)
-    .get(platformId) as { count: number };
+    .get(platformId)) as { count: number | string };
 
-  if (existingDocsCount.count === 0) {
+  if (Number(existingDocsCount?.count ?? 0) === 0) {
     const insertDoc = db.prepare(`
       INSERT INTO arena_legal_docs (
         id, platform_id, doc_type, game_id, version, title, body_markdown,
@@ -472,7 +475,7 @@ export function ensureArenaDefaults(platformId: string): void {
       VALUES (?, ?, ?, NULL, 1, ?, ?, '{}', 1, 1, NULL, ?, ?)
     `);
 
-    insertDoc.run(
+    await insertDoc.run(
       crypto.randomUUID(),
       platformId,
       'master_terms',
@@ -494,7 +497,7 @@ export function ensureArenaDefaults(platformId: string): void {
       now
     );
 
-    insertDoc.run(
+    await insertDoc.run(
       crypto.randomUUID(),
       platformId,
       'eula',
@@ -512,7 +515,7 @@ export function ensureArenaDefaults(platformId: string): void {
       now
     );
 
-    insertDoc.run(
+    await insertDoc.run(
       crypto.randomUUID(),
       platformId,
       'privacy_policy',
@@ -526,7 +529,7 @@ export function ensureArenaDefaults(platformId: string): void {
     );
   } else {
     // Strip any legacy GBP reference from seeded master_terms documents
-    db.prepare(`
+    await db.prepare(`
       UPDATE arena_legal_docs
       SET body_markdown = REPLACE(body_markdown, ' (100 P = £1.00 equivalent)', '')
       WHERE platform_id = ? AND doc_type = 'master_terms' AND body_markdown LIKE '%£1.00%'
@@ -591,11 +594,11 @@ export function normalizeBounties(raw: unknown): ArenaBountyRule[] {
   return clean;
 }
 
-export function getCurrentArenaPoolBalance(platformId: string): number {
-  ensureDevTreasuryPrefill(platformId);
-  const row = db
+export async function getCurrentArenaPoolBalance(platformId: string): Promise<number> {
+  await ensureDevTreasuryPrefill(platformId);
+  const row = (await db
     .prepare(`SELECT arena_pool_p FROM platform_treasury WHERE platform_id = ?`)
-    .get(platformId) as { arena_pool_p: number } | undefined;
+    .get(platformId)) as { arena_pool_p: number } | undefined;
   return Number(row?.arena_pool_p ?? 0);
 }
 
@@ -978,8 +981,8 @@ function mapReplayRow(r: Record<string, unknown>, govMinIntervalMs = 45): ArenaR
   };
 }
 
-export function getLatestPublishedLegalDocs(platformId: string, gameId?: string | null): ArenaLegalDoc[] {
-  const rows = db
+export async function getLatestPublishedLegalDocs(platformId: string, gameId?: string | null): Promise<ArenaLegalDoc[]> {
+  const rows = (await db
     .prepare(`
       SELECT *
       FROM arena_legal_docs
@@ -987,7 +990,7 @@ export function getLatestPublishedLegalDocs(platformId: string, gameId?: string 
         AND (game_id IS NULL OR game_id = ?)
       ORDER BY version DESC, published_at DESC
     `)
-    .all(platformId, gameId ?? '') as Array<Record<string, unknown>>;
+    .all(platformId, gameId ?? '')) as Array<Record<string, unknown>>;
 
   const seen = new Map<string, ArenaLegalDoc>();
   for (const r of rows) {
@@ -1000,7 +1003,7 @@ export function getLatestPublishedLegalDocs(platformId: string, gameId?: string 
   return Array.from(seen.values());
 }
 
-export function buildSignificantTerms(params: {
+export async function buildSignificantTerms(params: {
   platformId: string;
   currencySymbol: string;
   game: ArenaGame;
@@ -1008,17 +1011,17 @@ export function buildSignificantTerms(params: {
   tier: ArenaEntryTier;
   tournament?: ArenaTournament | null;
   userId?: string | null;
-}): ArenaSignificantTerms {
+}): Promise<ArenaSignificantTerms> {
   const { platformId, currencySymbol, game, mode, tier, tournament, userId } = params;
   const feePct = Math.round((tier.platformFeeBps / 100) * 100) / 100;
   const baseTotal = tier.basePayouts.reduce((sum, p) => sum + p.prizeP, 0);
 
-  const publishedDocs = getLatestPublishedLegalDocs(platformId, game.id);
+  const publishedDocs = await getLatestPublishedLegalDocs(platformId, game.id);
   const userAcceptedIds = new Set<string>();
   if (userId) {
-    const accRows = db
+    const accRows = (await db
       .prepare(`SELECT doc_id FROM arena_legal_acceptances WHERE platform_id = ? AND user_id = ?`)
-      .all(platformId, userId) as Array<{ doc_id: string }>;
+      .all(platformId, userId)) as Array<{ doc_id: string }>;
     accRows.forEach((a) => userAcceptedIds.add(String(a.doc_id)));
   }
 
@@ -1083,17 +1086,17 @@ export function buildSignificantTerms(params: {
   };
 }
 
-export function getAdminArenaStudioSnapshot(platformId: string): AdminArenaStudioSnapshot {
-  ensureArenaDefaults(platformId);
+export async function getAdminArenaStudioSnapshot(platformId: string): Promise<AdminArenaStudioSnapshot> {
+  await ensureArenaDefaults(platformId);
 
-  const platRow = db
+  const platRow = (await db
     .prepare(`SELECT currency_symbol FROM platforms WHERE id = ?`)
-    .get(platformId) as { currency_symbol?: string } | undefined;
+    .get(platformId)) as { currency_symbol?: string } | undefined;
   const currencySymbol = platRow?.currency_symbol || 'P';
 
-  const treasuryRow = db
+  const treasuryRow = (await db
     .prepare(`SELECT arena_pool_p, arena_held_pool_p, reserve_pool_p FROM platform_treasury WHERE platform_id = ?`)
-    .get(platformId) as
+    .get(platformId)) as
     | { arena_pool_p: number; arena_held_pool_p: number; reserve_pool_p: number }
     | undefined;
 
@@ -1101,23 +1104,23 @@ export function getAdminArenaStudioSnapshot(platformId: string): AdminArenaStudi
   const arenaHeldPoolP = Number(treasuryRow?.arena_held_pool_p ?? 0);
   const reservePoolP = Number(treasuryRow?.reserve_pool_p ?? 0);
 
-  const gameRows = db
+  const gameRows = (await db
     .prepare(`SELECT * FROM arena_games WHERE platform_id = ? ORDER BY sort_order ASC, title ASC`)
-    .all(platformId) as Array<Record<string, unknown>>;
+    .all(platformId)) as Array<Record<string, unknown>>;
   const games = gameRows.map(mapGameRow);
 
-  const modeRows = db
+  const modeRows = (await db
     .prepare(`SELECT * FROM arena_modes WHERE platform_id = ? AND COALESCE(is_archived, 0) = 0 ORDER BY updated_at DESC`)
-    .all(platformId) as Array<Record<string, unknown>>;
+    .all(platformId)) as Array<Record<string, unknown>>;
   const modes = modeRows.map(mapModeRow);
   const modeById = new Map(modes.map((m) => [m.id, m]));
 
-  const tierRows = db
+  const tierRows = (await db
     .prepare(`SELECT * FROM arena_entry_tiers WHERE platform_id = ? AND COALESCE(is_archived, 0) = 0 ORDER BY entry_fee_p ASC`)
-    .all(platformId) as Array<Record<string, unknown>>;
+    .all(platformId)) as Array<Record<string, unknown>>;
   const tiers = tierRows.map((tr) => mapTierRow(tr, modeById.get(String(tr.mode_id)), arenaPoolP));
 
-  const tournamentRows = db
+  const tournamentRows = (await db
     .prepare(`
       SELECT t.*, g.title AS game_title, g.engine_type, g.engine_ready, g.engine_version, m.title AS mode_title, m.format AS mode_format,
              et.tier_label, et.entry_fee_p
@@ -1129,16 +1132,16 @@ export function getAdminArenaStudioSnapshot(platformId: string): AdminArenaStudi
       ORDER BY t.created_at DESC
       LIMIT 100
     `)
-    .all(platformId) as Array<Record<string, unknown>>;
+    .all(platformId)) as Array<Record<string, unknown>>;
   const tournaments = tournamentRows.map(mapTournamentRow);
 
-  const legalRows = db
+  const legalRows = (await db
     .prepare(`SELECT * FROM arena_legal_docs WHERE platform_id = ? ORDER BY doc_type ASC, version DESC`)
-    .all(platformId) as Array<Record<string, unknown>>;
+    .all(platformId)) as Array<Record<string, unknown>>;
   const legalDocs = legalRows.map(mapLegalDocRow);
 
-  const gov = getArenaGovernance(platformId);
-  const replayRows = db
+  const gov = await getArenaGovernance(platformId);
+  const replayRows = (await db
     .prepare(`
       SELECT rp.*, u.username, COALESCE(r.risk_score, 0) AS risk_score,
              t.title AS tournament_title, t.snapshot_config_json, t.deterministic_seed,
@@ -1154,7 +1157,7 @@ export function getAdminArenaStudioSnapshot(platformId: string): AdminArenaStudi
       ORDER BY CASE WHEN rp.review_status = 'held_for_staff' THEN 0 ELSE 1 END, rp.created_at DESC
       LIMIT 100
     `)
-    .all(platformId) as Array<Record<string, unknown>>;
+    .all(platformId)) as Array<Record<string, unknown>>;
   const replays = replayRows.map((rp) => mapReplayRow(rp, gov.minInputIntervalMs));
 
   const openStatuses = new Set<ArenaTournamentStatus>(['open', 'countdown', 'in_progress', 'settling', 'flagged_hold']);
@@ -1187,16 +1190,16 @@ export function getAdminArenaStudioSnapshot(platformId: string): AdminArenaStudi
   };
 }
 
-export function updateArenaGame(
+export async function updateArenaGame(
   platformId: string,
   gameId: string,
   patch: Record<string, unknown>,
   staffId: string
-): ArenaGame {
-  ensureArenaDefaults(platformId);
-  const existing = db
+): Promise<ArenaGame> {
+  await ensureArenaDefaults(platformId);
+  const existing = (await db
     .prepare(`SELECT * FROM arena_games WHERE platform_id = ? AND id = ?`)
-    .get(platformId, gameId) as Record<string, unknown> | undefined;
+    .get(platformId, gameId)) as Record<string, unknown> | undefined;
 
   if (!existing) {
     throw new ArenaCoreError(404, 'GAME_NOT_FOUND', 'Arena game not found.');
@@ -1241,7 +1244,7 @@ export function updateArenaGame(
   }
 
   const now = new Date().toISOString();
-  db.prepare(`
+  await db.prepare(`
     UPDATE arena_games
     SET title = ?, subtitle = ?, description = ?, default_rules_json = ?,
         engine_version = ?, is_active = ?, kill_switch_paused = ?, updated_by = ?, updated_at = ?
@@ -1260,9 +1263,9 @@ export function updateArenaGame(
     gameId
   );
 
-  const updated = db
+  const updated = (await db
     .prepare(`SELECT * FROM arena_games WHERE platform_id = ? AND id = ?`)
-    .get(platformId, gameId) as Record<string, unknown>;
+    .get(platformId, gameId)) as Record<string, unknown>;
   return mapGameRow(updated);
 }
 
@@ -1276,18 +1279,18 @@ const VALID_MODE_FORMATS: ArenaModeFormat[] = [
   'solo_pve_ladder',
 ];
 
-export function upsertArenaMode(
+export async function upsertArenaMode(
   platformId: string,
   input: Record<string, unknown>,
   staffId: string
-): ArenaMode {
-  ensureArenaDefaults(platformId);
+): Promise<ArenaMode> {
+  await ensureArenaDefaults(platformId);
   const id = typeof input.id === 'string' && input.id.trim() ? input.id.trim() : null;
   const gameId = typeof input.gameId === 'string' ? input.gameId.trim() : '';
 
-  const game = db
+  const game = (await db
     .prepare(`SELECT id, engine_type FROM arena_games WHERE platform_id = ? AND id = ?`)
-    .get(platformId, gameId) as { id: string; engine_type: string } | undefined;
+    .get(platformId, gameId)) as { id: string; engine_type: string } | undefined;
   if (!game) {
     throw new ArenaCoreError(404, 'GAME_NOT_FOUND', 'Parent arena game not found.');
   }
@@ -1356,16 +1359,16 @@ export function upsertArenaMode(
   const modeKey = rawKey || `mode_${crypto.randomBytes(3).toString('hex')}`;
 
   if (id) {
-    const existing = db
+    const existing = (await db
       .prepare(`SELECT id, is_archived FROM arena_modes WHERE platform_id = ? AND id = ?`)
-      .get(platformId, id) as { id: string; is_archived?: number } | undefined;
+      .get(platformId, id)) as { id: string; is_archived?: number } | undefined;
     if (!existing) {
       throw new ArenaCoreError(404, 'MODE_NOT_FOUND', 'Mode not found.');
     }
     if (Boolean(existing.is_archived)) {
       throw new ArenaCoreError(409, 'MODE_ARCHIVED', 'This retired mode is archived to preserve historical records.');
     }
-    db.prepare(`
+    await db.prepare(`
       UPDATE arena_modes
       SET title = ?, format = ?, min_entrants = ?, max_entrants = ?,
           matchmaking_timeout_sec = ?, post_min_start_window_sec = ?, lobby_expiry_ttl_sec = ?,
@@ -1401,12 +1404,12 @@ export function upsertArenaMode(
       platformId,
       id
     );
-    const row = db.prepare(`SELECT * FROM arena_modes WHERE id = ?`).get(id) as Record<string, unknown>;
+    const row = (await db.prepare(`SELECT * FROM arena_modes WHERE id = ?`).get(id)) as Record<string, unknown>;
     return mapModeRow(row);
   }
 
   const newId = crypto.randomUUID();
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO arena_modes (
       id, platform_id, game_id, mode_key, title, format, min_entrants, max_entrants,
       matchmaking_timeout_sec, post_min_start_window_sec, lobby_expiry_ttl_sec, window_duration_sec,
@@ -1444,22 +1447,22 @@ export function upsertArenaMode(
     now
   );
 
-  const row = db.prepare(`SELECT * FROM arena_modes WHERE id = ?`).get(newId) as Record<string, unknown>;
+  const row = (await db.prepare(`SELECT * FROM arena_modes WHERE id = ?`).get(newId)) as Record<string, unknown>;
   return mapModeRow(row);
 }
 
-export function upsertArenaTier(
+export async function upsertArenaTier(
   platformId: string,
   input: Record<string, unknown>,
   staffId: string
-): ArenaEntryTier {
-  ensureArenaDefaults(platformId);
+): Promise<ArenaEntryTier> {
+  await ensureArenaDefaults(platformId);
   const id = typeof input.id === 'string' && input.id.trim() ? input.id.trim() : null;
   const modeId = typeof input.modeId === 'string' ? input.modeId.trim() : '';
 
-  const modeRow = db
+  const modeRow = (await db
     .prepare(`SELECT * FROM arena_modes WHERE platform_id = ? AND id = ?`)
-    .get(platformId, modeId) as Record<string, unknown> | undefined;
+    .get(platformId, modeId)) as Record<string, unknown> | undefined;
 
   if (!modeRow) {
     throw new ArenaCoreError(404, 'MODE_NOT_FOUND', 'Parent competition mode not found.');
@@ -1496,7 +1499,7 @@ export function upsertArenaTier(
   const isActive = input.isActive !== undefined ? (input.isActive ? 1 : 0) : 1;
   const killSwitchPaused = input.killSwitchPaused ? 1 : 0;
 
-  const currentArenaPoolP = getCurrentArenaPoolBalance(platformId);
+  const currentArenaPoolP = await getCurrentArenaPoolBalance(platformId);
   const underwrite = computeTierUnderwriteSummary({
     entryFeeP,
     platformFeeBps,
@@ -1516,16 +1519,16 @@ export function upsertArenaTier(
   const now = new Date().toISOString();
 
   if (id) {
-    const existing = db
+    const existing = (await db
       .prepare(`SELECT id, is_archived FROM arena_entry_tiers WHERE platform_id = ? AND id = ?`)
-      .get(platformId, id) as { id: string; is_archived?: number } | undefined;
+      .get(platformId, id)) as { id: string; is_archived?: number } | undefined;
     if (!existing) {
       throw new ArenaCoreError(404, 'TIER_NOT_FOUND', 'Entry tier not found.');
     }
     if (Boolean(existing.is_archived)) {
       throw new ArenaCoreError(409, 'TIER_ARCHIVED', 'This retired tier is archived to preserve historical records.');
     }
-    db.prepare(`
+    await db.prepare(`
       UPDATE arena_entry_tiers
       SET tier_label = ?, entry_fee_p = ?, platform_fee_bps = ?,
           base_payouts_json = ?, milestone_tables_json = ?, bounties_json = ?,
@@ -1549,12 +1552,12 @@ export function upsertArenaTier(
       platformId,
       id
     );
-    const updatedRow = db.prepare(`SELECT * FROM arena_entry_tiers WHERE id = ?`).get(id) as Record<string, unknown>;
+    const updatedRow = (await db.prepare(`SELECT * FROM arena_entry_tiers WHERE id = ?`).get(id)) as Record<string, unknown>;
     return mapTierRow(updatedRow, mode, currentArenaPoolP);
   }
 
   const newId = crypto.randomUUID();
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO arena_entry_tiers (
       id, platform_id, mode_id, tier_label, entry_fee_p, platform_fee_bps,
       base_payouts_json, milestone_tables_json, bounties_json,
@@ -1581,26 +1584,26 @@ export function upsertArenaTier(
     now
   );
 
-  const insertedRow = db.prepare(`SELECT * FROM arena_entry_tiers WHERE id = ?`).get(newId) as Record<string, unknown>;
+  const insertedRow = (await db.prepare(`SELECT * FROM arena_entry_tiers WHERE id = ?`).get(newId)) as Record<string, unknown>;
   return mapTierRow(insertedRow, mode, currentArenaPoolP);
 }
 
-export function deleteArenaTier(platformId: string, tierId: string): { archived: boolean } {
-  const activeRooms = db
+export async function deleteArenaTier(platformId: string, tierId: string): Promise<{ archived: boolean }> {
+  const activeRooms = (await db
     .prepare(`SELECT COUNT(*) AS count FROM arena_tournaments WHERE platform_id = ? AND tier_id = ? AND status IN ('open', 'countdown', 'in_progress', 'settling', 'flagged_hold')`)
-    .get(platformId, tierId) as { count: number };
+    .get(platformId, tierId)) as { count: number | string };
 
-  if (activeRooms.count > 0) {
+  if (Number(activeRooms?.count ?? 0) > 0) {
     throw new ArenaCoreError(409, 'TIER_HAS_ACTIVE_ROOMS', 'Cancel or settle active rooms on this tier before removing it.');
   }
 
-  const historicalRooms = db
+  const historicalRooms = (await db
     .prepare(`SELECT COUNT(*) AS count FROM arena_tournaments WHERE platform_id = ? AND tier_id = ?`)
-    .get(platformId, tierId) as { count: number };
+    .get(platformId, tierId)) as { count: number | string };
 
-  if (historicalRooms.count > 0) {
+  if (Number(historicalRooms?.count ?? 0) > 0) {
     const now = new Date().toISOString();
-    db.prepare(`
+    await db.prepare(`
       UPDATE arena_entry_tiers
       SET is_active = 0, is_archived = 1, updated_at = ?
       WHERE platform_id = ? AND id = ?
@@ -1608,36 +1611,36 @@ export function deleteArenaTier(platformId: string, tierId: string): { archived:
     return { archived: true };
   }
 
-  db.prepare(`DELETE FROM arena_entry_tiers WHERE platform_id = ? AND id = ?`).run(platformId, tierId);
+  await db.prepare(`DELETE FROM arena_entry_tiers WHERE platform_id = ? AND id = ?`).run(platformId, tierId);
   return { archived: false };
 }
 
-export function deleteArenaMode(platformId: string, modeId: string): { archived: boolean } {
-  const activeRooms = db
+export async function deleteArenaMode(platformId: string, modeId: string): Promise<{ archived: boolean }> {
+  const activeRooms = (await db
     .prepare(`SELECT COUNT(*) AS count FROM arena_tournaments WHERE platform_id = ? AND mode_id = ? AND status IN ('open', 'countdown', 'in_progress', 'settling', 'flagged_hold')`)
-    .get(platformId, modeId) as { count: number };
+    .get(platformId, modeId)) as { count: number | string };
 
-  if (activeRooms.count > 0) {
+  if (Number(activeRooms?.count ?? 0) > 0) {
     throw new ArenaCoreError(409, 'MODE_HAS_ACTIVE_ROOMS', 'Cancel or settle active rooms on this mode before removing it.');
   }
 
-  const historicalRooms = db
+  const historicalRooms = (await db
     .prepare(`
       SELECT COUNT(*) AS count
       FROM arena_tournaments t
       LEFT JOIN arena_entry_tiers et ON et.id = t.tier_id
       WHERE t.platform_id = ? AND (t.mode_id = ? OR et.mode_id = ?)
     `)
-    .get(platformId, modeId, modeId) as { count: number };
+    .get(platformId, modeId, modeId)) as { count: number | string };
 
-  if (historicalRooms.count > 0) {
+  if (Number(historicalRooms?.count ?? 0) > 0) {
     const now = new Date().toISOString();
-    db.prepare(`
+    await db.prepare(`
       UPDATE arena_modes
       SET is_active = 0, is_archived = 1, updated_at = ?
       WHERE platform_id = ? AND id = ?
     `).run(now, platformId, modeId);
-    db.prepare(`
+    await db.prepare(`
       UPDATE arena_entry_tiers
       SET is_active = 0, is_archived = 1, updated_at = ?
       WHERE platform_id = ? AND mode_id = ?
@@ -1645,16 +1648,16 @@ export function deleteArenaMode(platformId: string, modeId: string): { archived:
     return { archived: true };
   }
 
-  db.prepare(`DELETE FROM arena_modes WHERE platform_id = ? AND id = ?`).run(platformId, modeId);
+  await db.prepare(`DELETE FROM arena_modes WHERE platform_id = ? AND id = ?`).run(platformId, modeId);
   return { archived: false };
 }
 
-export function publishArenaLegalDoc(
+export async function publishArenaLegalDoc(
   platformId: string,
   input: Record<string, unknown>,
   staffId: string
-): ArenaLegalDoc {
-  ensureArenaDefaults(platformId);
+): Promise<ArenaLegalDoc> {
+  await ensureArenaDefaults(platformId);
   const docType = String(input.docType ?? '') as ArenaLegalDocType;
   if (!['master_terms', 'game_rules', 'eula', 'privacy_policy'].includes(docType)) {
     throw new ArenaCoreError(400, 'INVALID_DOC_TYPE', 'Legal document type must be master_terms, game_rules, eula, or privacy_policy.');
@@ -1673,18 +1676,18 @@ export function publishArenaLegalDoc(
 
   const requireReconsent = input.requireReconsent !== undefined ? Boolean(input.requireReconsent) : true;
   const maxVerRow = gameId
-    ? (db
+    ? ((await db
         .prepare(`SELECT COALESCE(MAX(version), 0) AS max_ver FROM arena_legal_docs WHERE platform_id = ? AND doc_type = ? AND game_id = ?`)
-        .get(platformId, docType, gameId) as { max_ver: number })
-    : (db
+        .get(platformId, docType, gameId)) as { max_ver: number | string })
+    : ((await db
         .prepare(`SELECT COALESCE(MAX(version), 0) AS max_ver FROM arena_legal_docs WHERE platform_id = ? AND doc_type = ? AND game_id IS NULL`)
-        .get(platformId, docType) as { max_ver: number });
+        .get(platformId, docType)) as { max_ver: number | string });
 
   const nextVersion = Number(maxVerRow?.max_ver ?? 0) + 1;
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
 
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO arena_legal_docs (
       id, platform_id, doc_type, game_id, version, title, body_markdown,
       significant_terms_overrides_json, require_reconsent, is_published, published_by, published_at, created_at
@@ -1709,16 +1712,16 @@ export function publishArenaLegalDoc(
     now
   );
 
-  const row = db.prepare(`SELECT * FROM arena_legal_docs WHERE id = ?`).get(id) as Record<string, unknown>;
+  const row = (await db.prepare(`SELECT * FROM arena_legal_docs WHERE id = ?`).get(id)) as Record<string, unknown>;
   return mapLegalDocRow(row);
 }
 
-export function recordArenaLegalAcceptance(params: {
+export async function recordArenaLegalAcceptance(params: {
   req: Request;
   platformId: string;
   userId: string;
   docIds: string[];
-}): { acceptedCount: number } {
+}): Promise<{ acceptedCount: number }> {
   const { req, platformId, userId, docIds } = params;
   const cleanIds = Array.from(new Set(docIds.map((id) => String(id).trim()).filter(Boolean)));
   if (cleanIds.length === 0) {
@@ -1730,15 +1733,16 @@ export function recordArenaLegalAcceptance(params: {
   let acceptedCount = 0;
 
   for (const docId of cleanIds) {
-    const doc = db
+    const doc = (await db
       .prepare(`SELECT id, doc_type, version FROM arena_legal_docs WHERE platform_id = ? AND id = ? AND is_published = 1`)
-      .get(platformId, docId) as { id: string; doc_type: string; version: number } | undefined;
+      .get(platformId, docId)) as { id: string; doc_type: string; version: number } | undefined;
     if (!doc) continue;
 
-    const info = db
+    const info = await db
       .prepare(`
-        INSERT OR IGNORE INTO arena_legal_acceptances (id, platform_id, user_id, doc_id, doc_type, version, ip_hash, accepted_at)
+        INSERT INTO arena_legal_acceptances (id, platform_id, user_id, doc_id, doc_type, version, ip_hash, accepted_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT (platform_id, user_id, doc_id) DO NOTHING
       `)
       .run(crypto.randomUUID(), platformId, userId, doc.id, doc.doc_type, doc.version, telemetry.ipHash, now);
 
@@ -1750,37 +1754,37 @@ export function recordArenaLegalAcceptance(params: {
   return { acceptedCount };
 }
 
-export function spawnArenaTournament(params: {
+export async function spawnArenaTournament(params: {
   platformId: string;
   tierId: string;
   title?: string;
-}): ArenaTournament {
+}): Promise<ArenaTournament> {
   const { platformId, tierId, title } = params;
-  ensureArenaDefaults(platformId);
+  await ensureArenaDefaults(platformId);
 
-  const gov = getArenaGovernance(platformId);
+  const gov = await getArenaGovernance(platformId);
   if (gov.globalKillSwitchPaused) {
     throw new ArenaCoreError(409, 'ARENA_PAUSED', 'Global Arena Kill-Switch is active.');
   }
 
-  const tierRow = db
+  const tierRow = (await db
     .prepare(`SELECT * FROM arena_entry_tiers WHERE platform_id = ? AND id = ?`)
-    .get(platformId, tierId) as Record<string, unknown> | undefined;
+    .get(platformId, tierId)) as Record<string, unknown> | undefined;
   if (!tierRow) throw new ArenaCoreError(404, 'TIER_NOT_FOUND', 'Entry tier not found.');
 
-  const modeRow = db
+  const modeRow = (await db
     .prepare(`SELECT * FROM arena_modes WHERE platform_id = ? AND id = ?`)
-    .get(platformId, String(tierRow.mode_id)) as Record<string, unknown> | undefined;
+    .get(platformId, String(tierRow.mode_id))) as Record<string, unknown> | undefined;
   if (!modeRow) throw new ArenaCoreError(404, 'MODE_NOT_FOUND', 'Mode not found.');
   const mode = mapModeRow(modeRow);
 
-  const gameRow = db
+  const gameRow = (await db
     .prepare(`SELECT * FROM arena_games WHERE platform_id = ? AND id = ?`)
-    .get(platformId, mode.gameId) as Record<string, unknown> | undefined;
+    .get(platformId, mode.gameId)) as Record<string, unknown> | undefined;
   if (!gameRow) throw new ArenaCoreError(404, 'GAME_NOT_FOUND', 'Game not found.');
   const game = mapGameRow(gameRow);
 
-  const arenaPoolP = getCurrentArenaPoolBalance(platformId);
+  const arenaPoolP = await getCurrentArenaPoolBalance(platformId);
   const tier = mapTierRow(tierRow, mode, arenaPoolP);
 
   if (!game.isActive || game.killSwitchPaused || !mode.isActive || mode.killSwitchPaused || !tier.isActive || tier.killSwitchPaused || Boolean(modeRow.is_archived) || Boolean(tierRow.is_archived)) {
@@ -1792,13 +1796,13 @@ export function spawnArenaTournament(params: {
   }
 
   // Verify Arena pool holds sufficient liquidity to pre-fund this room's guaranteed prizes
-  const openRoomsLiabilityRow = db
+  const openRoomsLiabilityRow = (await db
     .prepare(`
       SELECT snapshot_config_json
       FROM arena_tournaments
       WHERE platform_id = ? AND status IN ('open', 'countdown', 'in_progress', 'settling', 'flagged_hold')
     `)
-    .all(platformId) as Array<{ snapshot_config_json: string }>;
+    .all(platformId)) as Array<{ snapshot_config_json: string }>;
 
   const existingOpenGuaranteedP = openRoomsLiabilityRow.reduce((sum, r) => {
     const snap = safeParseJson<Record<string, unknown>>(r.snapshot_config_json, {});
@@ -1815,7 +1819,7 @@ export function spawnArenaTournament(params: {
     );
   }
 
-  const legalDocs = getLatestPublishedLegalDocs(platformId, game.id);
+  const legalDocs = await getLatestPublishedLegalDocs(platformId, game.id);
   const nowMs = Date.now();
   const opensAt = new Date(nowMs).toISOString();
   const registrationClosesAt = new Date(nowMs + mode.windowDurationSec * 1000).toISOString();
@@ -1867,7 +1871,7 @@ export function spawnArenaTournament(params: {
   const id = crypto.randomUUID();
   const roomTitle = (title && title.trim()) || `${game.title} · ${tier.tierLabel}`;
 
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO arena_tournaments (
       id, platform_id, game_id, mode_id, tier_id, title, status,
       snapshot_config_json, deterministic_seed, deterministic_payload_json,
@@ -1892,7 +1896,7 @@ export function spawnArenaTournament(params: {
     opensAt
   );
 
-  const row = db
+  const row = (await db
     .prepare(`
       SELECT t.*, g.title AS game_title, g.engine_type, g.engine_ready, g.engine_version, m.title AS mode_title, m.format AS mode_format,
              et.tier_label, et.entry_fee_p
@@ -1902,30 +1906,30 @@ export function spawnArenaTournament(params: {
       JOIN arena_entry_tiers et ON et.id = t.tier_id
       WHERE t.id = ?
     `)
-    .get(id) as Record<string, unknown>;
+    .get(id)) as Record<string, unknown>;
 
   return mapTournamentRow(row);
 }
 
-export function getTournamentTermsForUser(params: {
+export async function getTournamentTermsForUser(params: {
   platformId: string;
   tournamentId?: string;
   tierId?: string;
   userId?: string | null;
-}): { tournament: ArenaTournament | null; terms: ArenaSignificantTerms } {
+}): Promise<{ tournament: ArenaTournament | null; terms: ArenaSignificantTerms }> {
   const { platformId, tournamentId, tierId, userId } = params;
-  ensureArenaDefaults(platformId);
+  await ensureArenaDefaults(platformId);
 
-  const platRow = db
+  const platRow = (await db
     .prepare(`SELECT currency_symbol FROM platforms WHERE id = ?`)
-    .get(platformId) as { currency_symbol?: string } | undefined;
+    .get(platformId)) as { currency_symbol?: string } | undefined;
   const currencySymbol = platRow?.currency_symbol || 'P';
 
   let tournament: ArenaTournament | null = null;
   let resolvedTierId = tierId || '';
 
   if (tournamentId) {
-    const tRow = db
+    const tRow = (await db
       .prepare(`
         SELECT t.*, g.title AS game_title, g.engine_type, g.engine_ready, g.engine_version, m.title AS mode_title, m.format AS mode_format,
                et.tier_label, et.entry_fee_p
@@ -1935,7 +1939,7 @@ export function getTournamentTermsForUser(params: {
         JOIN arena_entry_tiers et ON et.id = t.tier_id
         WHERE t.platform_id = ? AND t.id = ?
       `)
-      .get(platformId, tournamentId) as Record<string, unknown> | undefined;
+      .get(platformId, tournamentId)) as Record<string, unknown> | undefined;
 
     if (!tRow) {
       throw new ArenaCoreError(404, 'TOURNAMENT_NOT_FOUND', 'Competition room not found.');
@@ -1944,28 +1948,28 @@ export function getTournamentTermsForUser(params: {
     resolvedTierId = tournament.tierId;
   }
 
-  const tierRow = db
+  const tierRow = (await db
     .prepare(`SELECT * FROM arena_entry_tiers WHERE platform_id = ? AND id = ?`)
-    .get(platformId, resolvedTierId) as Record<string, unknown> | undefined;
+    .get(platformId, resolvedTierId)) as Record<string, unknown> | undefined;
   if (!tierRow) throw new ArenaCoreError(404, 'TIER_NOT_FOUND', 'Entry tier not found.');
 
-  const modeRow = db
+  const modeRow = (await db
     .prepare(`SELECT * FROM arena_modes WHERE platform_id = ? AND id = ?`)
-    .get(platformId, String(tierRow.mode_id)) as Record<string, unknown> | undefined;
+    .get(platformId, String(tierRow.mode_id))) as Record<string, unknown> | undefined;
   if (!modeRow) throw new ArenaCoreError(404, 'MODE_NOT_FOUND', 'Competition mode not found.');
   if (!tournamentId && (Boolean(tierRow.is_archived) || Boolean(modeRow.is_archived))) {
     throw new ArenaCoreError(409, 'COMPETITION_PAUSED', 'This competition tier or mode has been retired.');
   }
   const mode = mapModeRow(modeRow);
 
-  const gameRow = db
+  const gameRow = (await db
     .prepare(`SELECT * FROM arena_games WHERE platform_id = ? AND id = ?`)
-    .get(platformId, mode.gameId) as Record<string, unknown> | undefined;
+    .get(platformId, mode.gameId)) as Record<string, unknown> | undefined;
   if (!gameRow) throw new ArenaCoreError(404, 'GAME_NOT_FOUND', 'Arena game not found.');
   const game = mapGameRow(gameRow);
 
-  const tier = mapTierRow(tierRow, mode, getCurrentArenaPoolBalance(platformId));
-  const terms = buildSignificantTerms({
+  const tier = mapTierRow(tierRow, mode, await getCurrentArenaPoolBalance(platformId));
+  const terms = await buildSignificantTerms({
     platformId,
     currencySymbol,
     game,
@@ -2000,12 +2004,12 @@ function isRoomJoinableForFormat(params: {
   return true;
 }
 
-function findUserActiveLeaderboardForMode(params: {
+async function findUserActiveLeaderboardForMode(params: {
   platformId: string;
   userId: string;
   modeId: string;
   excludeTournamentId?: string;
-}): {
+}): Promise<{
   tournamentId: string;
   tierId: string;
   entryFeeP: number;
@@ -2015,9 +2019,14 @@ function findUserActiveLeaderboardForMode(params: {
   entrantsCount: number;
   maxEntrants: number;
   registrationClosesAt: string | null;
-} | null {
+} | null> {
   const { platformId, userId, modeId, excludeTournamentId } = params;
-  const row = db
+  const queryParams: unknown[] = [platformId, userId, modeId];
+  const excludeClause = excludeTournamentId ? 'AND t.id != ?' : '';
+  if (excludeTournamentId) {
+    queryParams.push(excludeTournamentId);
+  }
+  const row = (await db
     .prepare(`
       SELECT t.id AS tournament_id, t.tier_id, et.entry_fee_p, t.title, t.status, m.format AS mode_format,
              t.entrants_count, t.max_entrants, t.registration_closes_at, t.snapshot_config_json
@@ -2030,17 +2039,11 @@ function findUserActiveLeaderboardForMode(params: {
         AND e.status != 'refunded'
         AND t.mode_id = ?
         AND t.status NOT IN ('settled', 'cancelled_refunded')
-        AND (? IS NULL OR t.id != ?)
+        ${excludeClause}
       ORDER BY t.created_at DESC
       LIMIT 1
     `)
-    .get(
-      platformId,
-      userId,
-      modeId,
-      excludeTournamentId ?? null,
-      excludeTournamentId ?? null
-    ) as Record<string, unknown> | undefined;
+    .get(...queryParams)) as Record<string, unknown> | undefined;
 
   if (!row) return null;
   const snap = safeParseJson<Record<string, unknown>>(String(row.snapshot_config_json ?? '{}'), {});
@@ -2059,26 +2062,26 @@ function findUserActiveLeaderboardForMode(params: {
   };
 }
 
-export function enterArenaTournamentCore(params: {
+export async function enterArenaTournamentCore(params: {
   req: Request;
   platformId: string;
   userId: string;
   tournamentId: string;
   acceptedDocIds?: string[];
   idempotencyKey?: string;
-}): {
+}): Promise<{
   entry: ArenaEntryRecord;
   balanceAfter: number;
-} {
+}> {
   const { req, platformId, userId, tournamentId, acceptedDocIds } = params;
-  ensureArenaDefaults(platformId);
+  await ensureArenaDefaults(platformId);
 
-  const gov = getArenaGovernance(platformId);
+  const gov = await getArenaGovernance(platformId);
   if (gov.globalKillSwitchPaused) {
     throw new ArenaCoreError(409, 'ARENA_PAUSED', 'Challenge Arena is temporarily paused for maintenance.');
   }
 
-  const tRow = db
+  const tRow = (await db
     .prepare(`
       SELECT t.*, g.title AS game_title, g.engine_type, g.engine_ready, g.engine_version, g.is_active AS game_active, g.kill_switch_paused AS game_paused,
              m.title AS mode_title, m.format AS mode_format, m.is_active AS mode_active, m.kill_switch_paused AS mode_paused,
@@ -2090,7 +2093,7 @@ export function enterArenaTournamentCore(params: {
       JOIN arena_entry_tiers et ON et.id = t.tier_id
       WHERE t.platform_id = ? AND t.id = ?
     `)
-    .get(platformId, tournamentId) as Record<string, unknown> | undefined;
+    .get(platformId, tournamentId)) as Record<string, unknown> | undefined;
 
   if (!tRow) {
     throw new ArenaCoreError(404, 'TOURNAMENT_NOT_FOUND', 'Competition room not found.');
@@ -2136,7 +2139,7 @@ export function enterArenaTournamentCore(params: {
   }
 
   // Enforce 1 active leaderboard competition per Section 2 mode across all Section 3 entry amounts
-  const activeOtherRoom = findUserActiveLeaderboardForMode({
+  const activeOtherRoom = await findUserActiveLeaderboardForMode({
     platformId,
     userId,
     modeId: String(tRow.mode_id),
@@ -2152,10 +2155,10 @@ export function enterArenaTournamentCore(params: {
 
   // Record explicit consent if user ticked legal agreement checkbox in modal
   if (Array.isArray(acceptedDocIds) && acceptedDocIds.length > 0) {
-    recordArenaLegalAcceptance({ req, platformId, userId, docIds: acceptedDocIds });
+    await recordArenaLegalAcceptance({ req, platformId, userId, docIds: acceptedDocIds });
   }
 
-  const { terms } = getTournamentTermsForUser({ platformId, tournamentId, userId });
+  const { terms } = await getTournamentTermsForUser({ platformId, tournamentId, userId });
   if (terms.needsConsent) {
     throw new ArenaCoreError(
       412,
@@ -2164,27 +2167,28 @@ export function enterArenaTournamentCore(params: {
     );
   }
 
-  const existingBracketCount = db
+  const existingBracketRow = (await db
     .prepare(`SELECT COUNT(*) AS count FROM arena_entries WHERE platform_id = ? AND tournament_id = ? AND user_id = ? AND status != 'refunded'`)
-    .get(platformId, tournamentId, userId) as { count: number };
+    .get(platformId, tournamentId, userId)) as { count: number | string };
+  const existingBracketCount = Number(existingBracketRow?.count ?? 0);
 
   const maxPerBracket = Number(snapMode.maxEntriesPerUserBracket ?? tRow.max_entries_per_user_bracket ?? 1);
-  if (maxPerBracket > 0 && existingBracketCount.count >= maxPerBracket) {
+  if (maxPerBracket > 0 && existingBracketCount >= maxPerBracket) {
     throw new ArenaCoreError(409, 'BRACKET_ENTRY_CAP', `Maximum ${maxPerBracket} entry allowed per user in this room.`);
   }
 
   const dailyCap = Number(tRow.daily_user_entry_cap ?? 20);
   if (dailyCap > 0) {
     const todayPrefix = new Date().toISOString().slice(0, 10);
-    const dailyCountRow = db
+    const dailyCountRow = (await db
       .prepare(`SELECT COUNT(*) AS count FROM arena_entries WHERE platform_id = ? AND user_id = ? AND status != 'refunded' AND substr(created_at, 1, 10) = ?`)
-      .get(platformId, userId, todayPrefix) as { count: number };
-    if (dailyCountRow.count >= dailyCap) {
+      .get(platformId, userId, todayPrefix)) as { count: number | string };
+    if (Number(dailyCountRow?.count ?? 0) >= dailyCap) {
       throw new ArenaCoreError(409, 'DAILY_ENTRY_CAP', `Daily competition entry limit (${dailyCap}) reached for today.`);
     }
   }
 
-  const attemptNumber = existingBracketCount.count + 1;
+  const attemptNumber = existingBracketCount + 1;
   const entryId = crypto.randomUUID();
   const snapGame = (tournament.snapshotConfig?.game ?? {}) as Record<string, unknown>;
   const snapEngineVersion = String(snapGame.engineVersion || tRow.engine_version || TILE_BLITZ_ENGINE_VERSION);
@@ -2195,7 +2199,7 @@ export function enterArenaTournamentCore(params: {
   const holdIdem =
     params.idempotencyKey?.trim() || `arena_entry_${tournamentId}_${userId}_a${attemptNumber}`;
 
-  const ledgerTx = executeAtomicLedgerMutation({
+  const ledgerTx = await executeAtomicLedgerMutation({
     platformId,
     userId,
     txType: 'arena_entry',
@@ -2215,7 +2219,7 @@ export function enterArenaTournamentCore(params: {
   });
 
   if (!ledgerTx.duplicate) {
-    holdArenaWagerFinance({
+    await holdArenaWagerFinance({
       platformId,
       matchId: tournamentId,
       userId,
@@ -2226,7 +2230,7 @@ export function enterArenaTournamentCore(params: {
     });
 
     const now = new Date().toISOString();
-    db.prepare(`
+    await db.prepare(`
       INSERT INTO arena_entries (
         id, tournament_id, platform_id, user_id, attempt_number,
         entry_fee_p, prize_share_p, fee_share_p,
@@ -2248,7 +2252,7 @@ export function enterArenaTournamentCore(params: {
       now
     );
 
-    db.prepare(`
+    await db.prepare(`
       UPDATE arena_tournaments
       SET entrants_count = entrants_count + 1,
           total_held_p = total_held_p + ?
@@ -2256,9 +2260,9 @@ export function enterArenaTournamentCore(params: {
     `).run(split.px, tournamentId, platformId);
   }
 
-  const savedEntryRow = db
+  const savedEntryRow = (await db
     .prepare(`SELECT * FROM arena_entries WHERE platform_id = ? AND hold_idempotency_key = ?`)
-    .get(platformId, holdIdem) as Record<string, unknown>;
+    .get(platformId, holdIdem)) as Record<string, unknown>;
 
   return {
     entry: mapEntryRow(savedEntryRow),
@@ -2266,22 +2270,22 @@ export function enterArenaTournamentCore(params: {
   };
 }
 
-export function enterArenaTierOrOpenRoom(params: {
+export async function enterArenaTierOrOpenRoom(params: {
   req: Request;
   platformId: string;
   userId: string;
   tierId: string;
   acceptedDocIds?: string[];
   idempotencyKey?: string;
-}): {
+}): Promise<{
   entry: ArenaEntryRecord;
   balanceAfter: number;
   tournamentId: string;
-} {
+}> {
   const { req, platformId, userId, tierId, acceptedDocIds, idempotencyKey } = params;
-  ensureArenaDefaults(platformId);
+  await ensureArenaDefaults(platformId);
 
-  const tierMeta = db
+  const tierMeta = (await db
     .prepare(`
       SELECT et.entry_fee_p, COALESCE(et.is_archived, 0) AS tier_archived,
              m.id AS mode_id, m.format AS mode_format, COALESCE(m.is_archived, 0) AS mode_archived,
@@ -2290,7 +2294,7 @@ export function enterArenaTierOrOpenRoom(params: {
       JOIN arena_modes m ON m.id = et.mode_id
       WHERE et.platform_id = ? AND et.id = ?
     `)
-    .get(platformId, tierId) as
+    .get(platformId, tierId)) as
     | {
         entry_fee_p: number;
         tier_archived: number;
@@ -2309,7 +2313,7 @@ export function enterArenaTierOrOpenRoom(params: {
     throw new ArenaCoreError(409, 'COMPETITION_PAUSED', 'This competition tier or mode has been retired.');
   }
 
-  const activeExisting = findUserActiveLeaderboardForMode({
+  const activeExisting = await findUserActiveLeaderboardForMode({
     platformId,
     userId,
     modeId: tierMeta.mode_id,
@@ -2326,11 +2330,11 @@ export function enterArenaTierOrOpenRoom(params: {
       );
     }
 
-    const userCountRow = db
+    const userCountRow = (await db
       .prepare(`SELECT COUNT(*) AS count FROM arena_entries WHERE platform_id = ? AND tournament_id = ? AND user_id = ? AND status != 'refunded'`)
-      .get(platformId, activeExisting.tournamentId, userId) as { count: number };
+      .get(platformId, activeExisting.tournamentId, userId)) as { count: number | string };
     const maxPerUser = Number(tierMeta.max_entries_per_user_bracket ?? 1);
-    const withinUserCap = maxPerUser === 0 || userCountRow.count < maxPerUser;
+    const withinUserCap = maxPerUser === 0 || Number(userCountRow?.count ?? 0) < maxPerUser;
 
     if (
       withinUserCap &&
@@ -2353,14 +2357,14 @@ export function enterArenaTierOrOpenRoom(params: {
   }
 
   if (!targetTournamentId) {
-    const candidateRooms = db
+    const candidateRooms = (await db
       .prepare(`
         SELECT id, status, entrants_count, max_entrants, registration_closes_at, snapshot_config_json
         FROM arena_tournaments
         WHERE platform_id = ? AND tier_id = ? AND status IN ('open', 'countdown', 'in_progress') AND entrants_count < max_entrants
         ORDER BY entrants_count DESC, created_at ASC
       `)
-      .all(platformId, tierId) as Array<{
+      .all(platformId, tierId)) as Array<{
       id: string;
       status: string;
       entrants_count: number;
@@ -2392,11 +2396,11 @@ export function enterArenaTierOrOpenRoom(params: {
     if (!tierMeta.auto_spawn_enabled) {
       throw new ArenaCoreError(409, 'NO_OPEN_ROOM', 'No open competition room is currently available for this tier.');
     }
-    const spawned = spawnArenaTournament({ platformId, tierId });
+    const spawned = await spawnArenaTournament({ platformId, tierId });
     targetTournamentId = spawned.id;
   }
 
-  const result = enterArenaTournamentCore({
+  const result = await enterArenaTournamentCore({
     req,
     platformId,
     userId,
@@ -2408,20 +2412,20 @@ export function enterArenaTierOrOpenRoom(params: {
   return { ...result, tournamentId: targetTournamentId };
 }
 
-export function cancelAndRefundArenaTournament(params: {
+export async function cancelAndRefundArenaTournament(params: {
   platformId: string;
   tournamentId: string;
   reason: string;
   staffId: string;
-}): {
+}): Promise<{
   tournament: ArenaTournament;
   refundedCount: number;
   refundedTotalP: number;
-} {
+}> {
   const { platformId, tournamentId, reason, staffId } = params;
-  const tRow = db
+  const tRow = (await db
     .prepare(`SELECT * FROM arena_tournaments WHERE platform_id = ? AND id = ?`)
-    .get(platformId, tournamentId) as Record<string, unknown> | undefined;
+    .get(platformId, tournamentId)) as Record<string, unknown> | undefined;
 
   if (!tRow) {
     throw new ArenaCoreError(404, 'TOURNAMENT_NOT_FOUND', 'Competition room not found.');
@@ -2431,14 +2435,14 @@ export function cancelAndRefundArenaTournament(params: {
     throw new ArenaCoreError(409, 'TOURNAMENT_FINALIZED', `Room is already ${String(tRow.status)}.`);
   }
 
-  const entries = db
+  const entries = (await db
     .prepare(`
       SELECT *
       FROM arena_entries
       WHERE platform_id = ? AND tournament_id = ?
         AND status IN ('held', 'playing', 'submitted', 'verified', 'flagged_review')
     `)
-    .all(platformId, tournamentId) as Array<Record<string, unknown>>;
+    .all(platformId, tournamentId)) as Array<Record<string, unknown>>;
 
   let refundedCount = 0;
   let refundedTotalP = 0;
@@ -2449,7 +2453,7 @@ export function cancelAndRefundArenaTournament(params: {
     const amountP = Number(e.entry_fee_p ?? 0);
     if (amountP <= 0) continue;
 
-    const refundTx = executeAtomicLedgerMutation({
+    const refundTx = await executeAtomicLedgerMutation({
       platformId,
       userId,
       txType: 'arena_refund',
@@ -2461,7 +2465,7 @@ export function cancelAndRefundArenaTournament(params: {
     });
 
     if (!refundTx.duplicate) {
-      refundArenaWagerFinance({
+      await refundArenaWagerFinance({
         platformId,
         matchId: tournamentId,
         userId,
@@ -2472,7 +2476,7 @@ export function cancelAndRefundArenaTournament(params: {
       });
     }
 
-    db.prepare(`
+    await db.prepare(`
       UPDATE arena_entries
       SET status = 'refunded', settlement_ledger_id = ?
       WHERE id = ? AND platform_id = ?
@@ -2483,13 +2487,13 @@ export function cancelAndRefundArenaTournament(params: {
   }
 
   const now = new Date().toISOString();
-  db.prepare(`
+  await db.prepare(`
     UPDATE arena_tournaments
     SET status = 'cancelled_refunded', settled_at = ?
     WHERE id = ? AND platform_id = ?
   `).run(now, tournamentId, platformId);
 
-  const updatedRow = db
+  const updatedRow = (await db
     .prepare(`
       SELECT t.*, g.title AS game_title, g.engine_type, g.engine_ready, m.title AS mode_title, m.format AS mode_format,
              et.tier_label, et.entry_fee_p
@@ -2499,7 +2503,7 @@ export function cancelAndRefundArenaTournament(params: {
       JOIN arena_entry_tiers et ON et.id = t.tier_id
       WHERE t.id = ?
     `)
-    .get(tournamentId) as Record<string, unknown>;
+    .get(tournamentId)) as Record<string, unknown>;
 
   return {
     tournament: mapTournamentRow(updatedRow),
@@ -2625,23 +2629,23 @@ function computeRankedPayoutAllocation(
   return results;
 }
 
-export function settleArenaTournamentCore(params: {
+export async function settleArenaTournamentCore(params: {
   platformId: string;
   tournamentId: string;
   payoutsOverride?: Array<{ entryId: string; userId: string; rank: number; prizeP: number; prizeXp?: number }>;
   staffId?: string | null;
   note?: string;
-}): {
+}): Promise<{
   tournament: ArenaTournament;
   paidP: number;
   releasedP: number;
   rakeP: number;
   subsidyUsedP: number;
-} {
+}> {
   const { platformId, tournamentId, payoutsOverride, staffId, note } = params;
-  const tRow = db
+  const tRow = (await db
     .prepare(`SELECT * FROM arena_tournaments WHERE platform_id = ? AND id = ?`)
-    .get(platformId, tournamentId) as Record<string, unknown> | undefined;
+    .get(platformId, tournamentId)) as Record<string, unknown> | undefined;
 
   if (!tRow) {
     throw new ArenaCoreError(404, 'TOURNAMENT_NOT_FOUND', 'Competition room not found.');
@@ -2651,14 +2655,14 @@ export function settleArenaTournamentCore(params: {
     throw new ArenaCoreError(409, 'TOURNAMENT_FINALIZED', `Room is already ${String(tRow.status)}.`);
   }
 
-  const flaggedCountRow = db
+  const flaggedCountRow = (await db
     .prepare(`SELECT COUNT(*) AS count FROM arena_replays WHERE platform_id = ? AND tournament_id = ? AND review_status = 'held_for_staff'`)
-    .get(platformId, tournamentId) as { count: number };
-  if (flaggedCountRow.count > 0) {
+    .get(platformId, tournamentId)) as { count: number | string };
+  if (Number(flaggedCountRow?.count ?? 0) > 0) {
     throw new ArenaCoreError(
       409,
       'REPLAY_HOLD_ACTIVE',
-      `Resolve ${flaggedCountRow.count} flagged replay review(s) before settling this room.`
+      `Resolve ${Number(flaggedCountRow?.count ?? 0)} flagged replay review(s) before settling this room.`
     );
   }
 
@@ -2673,13 +2677,13 @@ export function settleArenaTournamentCore(params: {
     Math.trunc(Number((snapMode.ruleOverrides as Record<string, unknown> | undefined)?.targetScore ?? 0))
   );
 
-  const allNonRefundedEntries = db
+  const allNonRefundedEntries = (await db
     .prepare(`
       SELECT *
       FROM arena_entries
       WHERE platform_id = ? AND tournament_id = ? AND status IN ('held', 'playing', 'submitted', 'verified', 'forfeited')
     `)
-    .all(platformId, tournamentId) as Array<Record<string, unknown>>;
+    .all(platformId, tournamentId)) as Array<Record<string, unknown>>;
 
   const rankableEntries = allNonRefundedEntries.filter((e) => String(e.status) !== 'forfeited');
   const entries = sortArenaEntriesForEngine(rankableEntries, engineType);
@@ -2740,7 +2744,7 @@ export function settleArenaTournamentCore(params: {
   // 3. Sweep platform fee Pz = SUM(fee_share_p) from Arena -> Reserve (`arena_rake`) THIRD
   // Milestone surplus (totalPrizeShareCollectedP - paidP, if positive) remains in the Arena pool.
   // XP-only rows (amountP === 0) are excluded from P treasury finance transfers.
-  const finResult = settleArenaMatchFinance({
+  const finResult = await settleArenaMatchFinance({
     platformId,
     matchId: tournamentId,
     totalHeldP,
@@ -2756,7 +2760,7 @@ export function settleArenaTournamentCore(params: {
   const winnerMap = new Map<string, { rank: number; prizeP: number; prizeXp: number; ledgerId: string }>();
   for (let i = 0; i < winnerPayouts.length; i++) {
     const w = winnerPayouts[i];
-    const prizeTx = executeAtomicLedgerMutation({
+    const prizeTx = await executeAtomicLedgerMutation({
       platformId,
       userId: w.userId,
       txType: 'arena_prize',
@@ -2787,7 +2791,7 @@ export function settleArenaTournamentCore(params: {
     const eId = String(entries[idx].id);
     const win = winnerMap.get(eId);
     const computedRank = rankByEntryId.get(eId) ?? idx + 1;
-    db.prepare(`
+    await db.prepare(`
       UPDATE arena_entries
       SET status = 'settled',
           final_rank = ?,
@@ -2805,7 +2809,7 @@ export function settleArenaTournamentCore(params: {
     );
   }
 
-  db.prepare(`
+  await db.prepare(`
     UPDATE arena_tournaments
     SET status = 'settled',
         settled_at = ?,
@@ -2815,7 +2819,7 @@ export function settleArenaTournamentCore(params: {
     WHERE id = ? AND platform_id = ?
   `).run(now, finResult.paidP, finResult.rakeP, subsidyUsedP, tournamentId, platformId);
 
-  const updatedRow = db
+  const updatedRow = (await db
     .prepare(`
       SELECT t.*, g.title AS game_title, g.engine_type, g.engine_ready, g.engine_version, m.title AS mode_title, m.format AS mode_format,
              et.tier_label, et.entry_fee_p
@@ -2825,7 +2829,7 @@ export function settleArenaTournamentCore(params: {
       JOIN arena_entry_tiers et ON et.id = t.tier_id
       WHERE t.id = ?
     `)
-    .get(tournamentId) as Record<string, unknown>;
+    .get(tournamentId)) as Record<string, unknown>;
 
   return {
     tournament: mapTournamentRow(updatedRow),
@@ -2836,17 +2840,17 @@ export function settleArenaTournamentCore(params: {
   };
 }
 
-export function reviewArenaReplay(params: {
+export async function reviewArenaReplay(params: {
   platformId: string;
   replayId: string;
   decision: 'approve' | 'void';
   note: string;
   staffId: string;
-}): ArenaReplayRecord {
+}): Promise<ArenaReplayRecord> {
   const { platformId, replayId, decision, note, staffId } = params;
-  const rpRow = db
+  const rpRow = (await db
     .prepare(`SELECT * FROM arena_replays WHERE platform_id = ? AND id = ?`)
-    .get(platformId, replayId) as Record<string, unknown> | undefined;
+    .get(platformId, replayId)) as Record<string, unknown> | undefined;
 
   if (!rpRow) {
     throw new ArenaCoreError(404, 'REPLAY_NOT_FOUND', 'Replay review item not found.');
@@ -2855,29 +2859,29 @@ export function reviewArenaReplay(params: {
   const nextReviewStatus: ArenaReplayReviewStatus = decision === 'approve' ? 'staff_approved' : 'staff_voided';
   const nextEntryStatus: ArenaEntryStatus = decision === 'approve' ? 'verified' : 'forfeited';
   const now = new Date().toISOString();
-  db.prepare(`
+  await db.prepare(`
     UPDATE arena_replays
     SET review_status = ?, reviewed_by = ?, review_note = ?, reviewed_at = ?
     WHERE platform_id = ? AND id = ?
   `).run(nextReviewStatus, staffId, (note || '').trim(), now, platformId, replayId);
 
-  db.prepare(`
+  await db.prepare(`
     UPDATE arena_entries
     SET status = ?
     WHERE platform_id = ? AND id = ?
   `).run(nextEntryStatus, platformId, String(rpRow.entry_id));
   const tournamentId = String(rpRow.tournament_id);
-  const gov = getArenaGovernance(platformId);
+  const gov = await getArenaGovernance(platformId);
 
   if (gov.autoSettleAfterReplayReview) {
-    const remainingHeldReplays = db
+    const remainingHeldReplays = (await db
       .prepare(`SELECT COUNT(*) AS count FROM arena_replays WHERE platform_id = ? AND tournament_id = ? AND review_status = 'held_for_staff'`)
-      .get(platformId, tournamentId) as { count: number };
+      .get(platformId, tournamentId)) as { count: number | string };
 
-    if (remainingHeldReplays.count === 0) {
-      const tRow = db
+    if (Number(remainingHeldReplays?.count ?? 0) === 0) {
+      const tRow = (await db
         .prepare(`SELECT * FROM arena_tournaments WHERE platform_id = ? AND id = ?`)
-        .get(platformId, tournamentId) as Record<string, unknown> | undefined;
+        .get(platformId, tournamentId)) as Record<string, unknown> | undefined;
 
       if (tRow && tRow.status !== 'settled' && tRow.status !== 'cancelled_refunded') {
         const snap = safeParseJson<Record<string, unknown>>(tRow.snapshot_config_json, {});
@@ -2888,7 +2892,7 @@ export function reviewArenaReplay(params: {
 
         if (deadlinePassed || String(tRow.status) === 'flagged_hold') {
           try {
-            finalizeExpiredRoomCore(platformId, tRow, gov, staffId);
+            await finalizeExpiredRoomCore(platformId, tRow, gov, staffId);
           } catch {
             // Keep replay review successful even if room settlement remains blocked
           }
@@ -2896,12 +2900,12 @@ export function reviewArenaReplay(params: {
           (snapMode.earlyCapBehavior === 'settle_immediately' || snapMode.format === 'solo_pve_ladder') &&
           Number(tRow.entrants_count ?? 0) >= Number(tRow.max_entrants ?? 0)
         ) {
-          const pendingEntries = db
+          const pendingEntries = (await db
             .prepare(`SELECT COUNT(*) AS count FROM arena_entries WHERE platform_id = ? AND tournament_id = ? AND status IN ('held', 'playing', 'flagged_review')`)
-            .get(platformId, tournamentId) as { count: number };
-          if (pendingEntries.count === 0) {
+            .get(platformId, tournamentId)) as { count: number | string };
+          if (Number(pendingEntries?.count ?? 0) === 0) {
             try {
-              settleArenaTournamentCore({
+              await settleArenaTournamentCore({
                 platformId,
                 tournamentId,
                 staffId,
@@ -2916,7 +2920,7 @@ export function reviewArenaReplay(params: {
     }
   }
 
-  const updated = db
+  const updated = (await db
     .prepare(`
       SELECT rp.*, u.username, COALESCE(r.risk_score, 0) AS risk_score,
              t.title AS tournament_title, t.snapshot_config_json, t.deterministic_seed,
@@ -2930,29 +2934,29 @@ export function reviewArenaReplay(params: {
       LEFT JOIN user_risk_profiles r ON r.platform_id = rp.platform_id AND r.user_id = rp.user_id
       WHERE rp.id = ?
     `)
-    .get(replayId) as Record<string, unknown>;
+    .get(replayId)) as Record<string, unknown>;
 
   return mapReplayRow(updated, gov.minInputIntervalMs);
 }
 
-function finalizeExpiredRoomCore(
+async function finalizeExpiredRoomCore(
   platformId: string,
   tRow: Record<string, unknown>,
   gov: ArenaGovernanceSettings,
   staffId?: string | null
-): ArenaSweepRoomOutcome {
+): Promise<ArenaSweepRoomOutcome> {
   const tournamentId = String(tRow.id);
   const title = String(tRow.title ?? tournamentId);
   const nowIso = new Date().toISOString();
 
   // Step 1: Close any unsubmitted 'playing' entries according to expiredPlayingEntryPolicy
-  const playingEntries = db
+  const playingEntries = (await db
     .prepare(`SELECT id, user_id, checkpoint_moves_json FROM arena_entries WHERE platform_id = ? AND tournament_id = ? AND status = 'playing'`)
-    .all(platformId, tournamentId) as Array<{ id: string; user_id: string; checkpoint_moves_json: string }>;
+    .all(platformId, tournamentId)) as Array<{ id: string; user_id: string; checkpoint_moves_json: string }>;
 
   for (const pe of playingEntries) {
     if (gov.expiredPlayingEntryPolicy === 'forfeit') {
-      db.prepare(`
+      await db.prepare(`
         UPDATE arena_entries
         SET status = 'forfeited', submitted_at = COALESCE(submitted_at, ?)
         WHERE id = ? AND platform_id = ? AND status = 'playing'
@@ -2960,7 +2964,7 @@ function finalizeExpiredRoomCore(
     } else {
       const savedMoves = sanitizeMovesArray(safeParseJson<unknown[]>(pe.checkpoint_moves_json, []));
       try {
-        submitArenaEntrySession({
+        await submitArenaEntrySession({
           platformId,
           userId: pe.user_id,
           entryId: pe.id,
@@ -2974,12 +2978,12 @@ function finalizeExpiredRoomCore(
   }
 
   // Step 2: Hold room if any replay requires manual staff review
-  const heldReplaysRow = db
+  const heldReplaysRow = (await db
     .prepare(`SELECT COUNT(*) AS count FROM arena_replays WHERE platform_id = ? AND tournament_id = ? AND review_status = 'held_for_staff'`)
-    .get(platformId, tournamentId) as { count: number };
+    .get(platformId, tournamentId)) as { count: number | string };
 
-  if (heldReplaysRow.count > 0) {
-    db.prepare(`
+  if (Number(heldReplaysRow?.count ?? 0) > 0) {
+    await db.prepare(`
       UPDATE arena_tournaments
       SET status = 'flagged_hold'
       WHERE id = ? AND platform_id = ? AND status NOT IN ('settled', 'cancelled_refunded')
@@ -2989,21 +2993,21 @@ function finalizeExpiredRoomCore(
       tournamentId,
       title,
       outcome: 'flagged_hold',
-      reason: `${heldReplaysRow.count} held replay(s) awaiting staff review`,
+      reason: `${Number(heldReplaysRow?.count ?? 0)} held replay(s) awaiting staff review`,
     };
   }
 
   // Step 3: Evaluate entrants & mode under-minimum policy
-  const nonRefunded = db
+  const nonRefunded = (await db
     .prepare(`
       SELECT id, status, entry_fee_p
       FROM arena_entries
       WHERE platform_id = ? AND tournament_id = ? AND status != 'refunded'
     `)
-    .all(platformId, tournamentId) as Array<{ id: string; status: string; entry_fee_p: number }>;
+    .all(platformId, tournamentId)) as Array<{ id: string; status: string; entry_fee_p: number }>;
 
   if (nonRefunded.length === 0) {
-    db.prepare(`
+    await db.prepare(`
       UPDATE arena_tournaments
       SET status = 'cancelled_refunded', settled_at = COALESCE(settled_at, ?)
       WHERE id = ? AND platform_id = ?
@@ -3025,7 +3029,7 @@ function finalizeExpiredRoomCore(
   const activeValidEntrants = nonRefunded.filter((e) => e.status !== 'forfeited').length;
 
   if (activeValidEntrants < minEntrants && underMinimumPolicy === 'auto_refund_cancel') {
-    const refundRes = cancelAndRefundArenaTournament({
+    const refundRes = await cancelAndRefundArenaTournament({
       platformId,
       tournamentId,
       reason: 'Auto 100% Refund (Minimum entrants not reached by room deadline)',
@@ -3042,7 +3046,7 @@ function finalizeExpiredRoomCore(
   }
 
   try {
-    const settleRes = settleArenaTournamentCore({
+    const settleRes = await settleArenaTournamentCore({
       platformId,
       tournamentId,
       staffId: staffId ?? null,
@@ -3058,7 +3062,7 @@ function finalizeExpiredRoomCore(
     };
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Settlement failed';
-    db.prepare(`
+    await db.prepare(`
       UPDATE arena_tournaments
       SET status = 'flagged_hold'
       WHERE id = ? AND platform_id = ? AND status NOT IN ('settled', 'cancelled_refunded')
@@ -3074,14 +3078,14 @@ function finalizeExpiredRoomCore(
   }
 }
 
-export function sweepExpiredArenaTournaments(params: {
+export async function sweepExpiredArenaTournaments(params: {
   platformId: string;
   staffId?: string | null;
   ignoreAutoDisabled?: boolean;
-}): ArenaSweepSummary {
+}): Promise<ArenaSweepSummary> {
   const { platformId, staffId = null, ignoreAutoDisabled = false } = params;
-  ensureArenaDefaults(platformId);
-  const gov = getArenaGovernance(platformId);
+  await ensureArenaDefaults(platformId);
+  const gov = await getArenaGovernance(platformId);
   const sweptAt = new Date().toISOString();
 
   if (!ignoreAutoDisabled && !gov.autoSettleExpiredRooms) {
@@ -3098,7 +3102,7 @@ export function sweepExpiredArenaTournaments(params: {
     };
   }
 
-  const candidateRows = db
+  const candidateRows = (await db
     .prepare(`
       SELECT *
       FROM arena_tournaments
@@ -3107,7 +3111,7 @@ export function sweepExpiredArenaTournaments(params: {
         AND submission_deadline_at IS NOT NULL
       ORDER BY submission_deadline_at ASC
     `)
-    .all(platformId) as Array<Record<string, unknown>>;
+    .all(platformId)) as Array<Record<string, unknown>>;
 
   const nowMs = Date.now();
   const extraBufferMs = gov.extraGraceBufferSec * 1000;
@@ -3125,7 +3129,7 @@ export function sweepExpiredArenaTournaments(params: {
     if (nowMs < deadlineMs + extraBufferMs) continue;
 
     checkedCount += 1;
-    const outcome = finalizeExpiredRoomCore(platformId, tRow, gov, staffId);
+    const outcome = await finalizeExpiredRoomCore(platformId, tRow, gov, staffId);
     outcomes.push(outcome);
 
     if (outcome.outcome === 'settled') settledCount += 1;
@@ -3155,24 +3159,24 @@ const lastSweepAtByPlatform = new Map<string, number>();
 export function startArenaAutoSweepWorker(): void {
   if (arenaSweepTimer) return;
 
-  const runTick = () => {
+  const runTick = async () => {
     if (arenaSweepRunning) return;
     arenaSweepRunning = true;
     try {
-      const platforms = db
+      const platforms = (await db
         .prepare(`SELECT id FROM platforms WHERE is_active = 1`)
-        .all() as Array<{ id: string }>;
+        .all()) as Array<{ id: string }>;
 
       const nowMs = Date.now();
       for (const plat of platforms) {
         try {
-          const gov = getArenaGovernance(plat.id);
+          const gov = await getArenaGovernance(plat.id);
           if (!gov.autoSettleExpiredRooms) continue;
           const lastRunMs = lastSweepAtByPlatform.get(plat.id) ?? 0;
           if (nowMs - lastRunMs < gov.sweepIntervalSec * 1000) continue;
 
           lastSweepAtByPlatform.set(plat.id, nowMs);
-          const summary = sweepExpiredArenaTournaments({
+          const summary = await sweepExpiredArenaTournaments({
             platformId: plat.id,
             staffId: null,
             ignoreAutoDisabled: false,
@@ -3186,40 +3190,44 @@ export function startArenaAutoSweepWorker(): void {
           console.error(`[Arena Auto-Sweep:${plat.id}] error:`, err);
         }
       }
+    } catch (err) {
+      console.error('[Arena Auto-Sweep] tick error:', err);
     } finally {
       arenaSweepRunning = false;
     }
   };
 
-  arenaSweepTimer = setInterval(runTick, 10_000);
+  arenaSweepTimer = setInterval(() => {
+    void runTick();
+  }, 10_000);
   if (typeof arenaSweepTimer.unref === 'function') {
     arenaSweepTimer.unref();
   }
 }
 
-export function setArenaGlobalKillSwitch(params: {
+export async function setArenaGlobalKillSwitch(params: {
   platformId: string;
   paused: boolean;
   refundUnstartedLobbies?: boolean;
   staffId: string;
-}): {
+}): Promise<{
   governance: ArenaGovernanceSettings;
   cancelledRoomsCount: number;
   refundedTotalP: number;
-} {
+}> {
   const { platformId, paused, refundUnstartedLobbies, staffId } = params;
-  const governance = saveArenaGovernance(platformId, { globalKillSwitchPaused: paused }, staffId);
+  const governance = await saveArenaGovernance(platformId, { globalKillSwitchPaused: paused }, staffId);
 
   let cancelledRoomsCount = 0;
   let refundedTotalP = 0;
 
   if (paused && refundUnstartedLobbies) {
-    const unsettled = db
+    const unsettled = (await db
       .prepare(`SELECT id FROM arena_tournaments WHERE platform_id = ? AND status NOT IN ('settled', 'cancelled_refunded')`)
-      .all(platformId) as Array<{ id: string }>;
+      .all(platformId)) as Array<{ id: string }>;
 
     for (const room of unsettled) {
-      const res = cancelAndRefundArenaTournament({
+      const res = await cancelAndRefundArenaTournament({
         platformId,
         tournamentId: room.id,
         reason: 'Global Arena Kill-Switch Emergency Refund',
@@ -3233,42 +3241,42 @@ export function setArenaGlobalKillSwitch(params: {
   return { governance, cancelledRoomsCount, refundedTotalP };
 }
 
-export function getUserArenaOverview(platformId: string, userId?: string | null): UserArenaOverview {
-  ensureArenaDefaults(platformId);
+export async function getUserArenaOverview(platformId: string, userId?: string | null): Promise<UserArenaOverview> {
+  await ensureArenaDefaults(platformId);
 
   if (userId) {
-    finalizeExpiredPlayingEntries(platformId, userId);
+    await finalizeExpiredPlayingEntries(platformId, userId);
   }
 
-  const platRow = db
+  const platRow = (await db
     .prepare(`SELECT currency_symbol FROM platforms WHERE id = ?`)
-    .get(platformId) as { currency_symbol?: string } | undefined;
+    .get(platformId)) as { currency_symbol?: string } | undefined;
   const currencySymbol = platRow?.currency_symbol || 'P';
 
-  const gov = getArenaGovernance(platformId);
-  const arenaPoolP = getCurrentArenaPoolBalance(platformId);
+  const gov = await getArenaGovernance(platformId);
+  const arenaPoolP = await getCurrentArenaPoolBalance(platformId);
 
   const games = (
-    db
+    (await db
       .prepare(`SELECT * FROM arena_games WHERE platform_id = ? AND is_active = 1 ORDER BY sort_order ASC`)
-      .all(platformId) as Array<Record<string, unknown>>
+      .all(platformId)) as Array<Record<string, unknown>>
   ).map(mapGameRow);
 
   const modes = (
-    db
+    (await db
       .prepare(`SELECT * FROM arena_modes WHERE platform_id = ? AND is_active = 1 AND COALESCE(is_archived, 0) = 0 ORDER BY min_entrants ASC, window_duration_sec ASC`)
-      .all(platformId) as Array<Record<string, unknown>>
+      .all(platformId)) as Array<Record<string, unknown>>
   ).map(mapModeRow);
   const modeById = new Map(modes.map((m) => [m.id, m]));
 
   const tiers = (
-    db
+    (await db
       .prepare(`SELECT * FROM arena_entry_tiers WHERE platform_id = ? AND is_active = 1 AND COALESCE(is_archived, 0) = 0 ORDER BY entry_fee_p ASC`)
-      .all(platformId) as Array<Record<string, unknown>>
+      .all(platformId)) as Array<Record<string, unknown>>
   ).map((tr) => mapTierRow(tr, modeById.get(String(tr.mode_id)), arenaPoolP));
 
   const tournaments = (
-    db
+    (await db
       .prepare(`
         SELECT t.*, g.title AS game_title, g.engine_type, g.engine_ready, g.engine_version, m.title AS mode_title, m.format AS mode_format,
                et.tier_label, et.entry_fee_p
@@ -3280,10 +3288,10 @@ export function getUserArenaOverview(platformId: string, userId?: string | null)
         ORDER BY t.created_at DESC
         LIMIT 50
       `)
-      .all(platformId) as Array<Record<string, unknown>>
+      .all(platformId)) as Array<Record<string, unknown>>
   ).map(mapTournamentRow);
 
-  const legalDocsRaw = getLatestPublishedLegalDocs(platformId);
+  const legalDocsRaw = await getLatestPublishedLegalDocs(platformId);
   const acceptedDocIds = new Set<string>();
   let myEntries: ArenaEntryRecord[] = [];
   let matchesEntered = 0;
@@ -3297,12 +3305,12 @@ export function getUserArenaOverview(platformId: string, userId?: string | null)
   let moveAccuracyPct: number | null = null;
 
   if (userId) {
-    const accRows = db
+    const accRows = (await db
       .prepare(`SELECT doc_id FROM arena_legal_acceptances WHERE platform_id = ? AND user_id = ?`)
-      .all(platformId, userId) as Array<{ doc_id: string }>;
+      .all(platformId, userId)) as Array<{ doc_id: string }>;
     accRows.forEach((a) => acceptedDocIds.add(String(a.doc_id)));
 
-    const entryRows = db
+    const entryRows = (await db
       .prepare(`
         SELECT e.*, t.title AS tournament_title, t.status AS tournament_status, t.snapshot_config_json, t.game_id, t.mode_id, t.tier_id,
                g.title AS game_title, g.engine_type, g.engine_ready, m.title AS mode_title, m.format AS mode_format, et.tier_label
@@ -3315,7 +3323,7 @@ export function getUserArenaOverview(platformId: string, userId?: string | null)
         ORDER BY e.created_at DESC
         LIMIT 50
       `)
-      .all(platformId, userId) as Array<Record<string, unknown>>;
+      .all(platformId, userId)) as Array<Record<string, unknown>>;
 
     myEntries = entryRows.map(mapEntryRow);
     const activeEntries = myEntries.filter((e) => e.status !== 'refunded');
@@ -3333,9 +3341,9 @@ export function getUserArenaOverview(platformId: string, userId?: string | null)
       bestScore = Math.max(...scoredEntries.map((e) => Number(e.serverScore ?? 0)));
     }
 
-    const replayRows = db
+    const replayRows = (await db
       .prepare(`SELECT replay_summary_json FROM arena_replays WHERE platform_id = ? AND user_id = ?`)
-      .all(platformId, userId) as Array<{ replay_summary_json: string }>;
+      .all(platformId, userId)) as Array<{ replay_summary_json: string }>;
     let validMoves = 0;
     let totalMoves = 0;
     for (const rr of replayRows) {
@@ -3388,13 +3396,13 @@ export function getUserArenaOverview(platformId: string, userId?: string | null)
   };
 }
 
-export function getArenaHallOfFame(platformId: string, currentUserId: string) {
-  const platRow = db
+export async function getArenaHallOfFame(platformId: string, currentUserId: string) {
+  const platRow = (await db
     .prepare(`SELECT currency_symbol FROM platforms WHERE id = ?`)
-    .get(platformId) as { currency_symbol?: string } | undefined;
+    .get(platformId)) as { currency_symbol?: string } | undefined;
   const currencySymbol = platRow?.currency_symbol || 'P';
 
-  const rows = db
+  const rows = (await db
     .prepare(`
       SELECT
         u.id AS user_id,
@@ -3414,7 +3422,7 @@ export function getArenaHallOfFame(platformId: string, currentUserId: string) {
       ORDER BY total_prizes_won_p DESC, total_xp_won DESC, wins DESC, best_score DESC
       LIMIT 50
     `)
-    .all(platformId) as Array<{
+    .all(platformId)) as Array<{
       user_id: string;
       username: string;
       level: number;
@@ -3507,15 +3515,15 @@ function sanitizeMovesArray(rawMoves: unknown): TileBlitzMove[] {
   return clean;
 }
 
-export function getTournamentLeaderboard(params: {
+export async function getTournamentLeaderboard(params: {
   platformId: string;
   tournamentId: string;
   currentUserId?: string | null;
-}): ArenaLeaderboardRow[] {
+}): Promise<ArenaLeaderboardRow[]> {
   const { platformId, tournamentId, currentUserId } = params;
-  const tRow = db
+  const tRow = (await db
     .prepare(`SELECT snapshot_config_json, status FROM arena_tournaments WHERE platform_id = ? AND id = ?`)
-    .get(platformId, tournamentId) as { snapshot_config_json: string; status: string } | undefined;
+    .get(platformId, tournamentId)) as { snapshot_config_json: string; status: string } | undefined;
 
   if (!tRow) {
     throw new ArenaCoreError(404, 'TOURNAMENT_NOT_FOUND', 'Competition room not found.');
@@ -3525,14 +3533,14 @@ export function getTournamentLeaderboard(params: {
   const snapGame = (snap.game ?? {}) as Record<string, unknown>;
   const engineType = (snapGame.engineType as ArenaEngineType) || 'tile_blitz';
 
-  const rawRows = db
+  const rawRows = (await db
     .prepare(`
       SELECT e.*, u.username
       FROM arena_entries e
       JOIN platform_users u ON u.id = e.user_id AND u.platform_id = e.platform_id
       WHERE e.platform_id = ? AND e.tournament_id = ? AND e.status != 'refunded'
     `)
-    .all(platformId, tournamentId) as Array<Record<string, unknown>>;
+    .all(platformId, tournamentId)) as Array<Record<string, unknown>>;
 
   const sorted = sortArenaEntriesForEngine(rawRows, engineType);
   const snapTier = (snap.tier ?? {}) as Record<string, unknown>;
@@ -3569,9 +3577,9 @@ export function getTournamentLeaderboard(params: {
   }));
 }
 
-export function finalizeExpiredPlayingEntries(platformId: string, userId: string): number {
-  const gov = getArenaGovernance(platformId);
-  const playingRows = db
+export async function finalizeExpiredPlayingEntries(platformId: string, userId: string): Promise<number> {
+  const gov = await getArenaGovernance(platformId);
+  const playingRows = (await db
     .prepare(`
       SELECT e.*, t.snapshot_config_json, t.deterministic_seed, g.engine_version AS game_engine_version
       FROM arena_entries e
@@ -3579,7 +3587,7 @@ export function finalizeExpiredPlayingEntries(platformId: string, userId: string
       JOIN arena_games g ON g.id = t.game_id
       WHERE e.platform_id = ? AND e.user_id = ? AND e.status = 'playing'
     `)
-    .all(platformId, userId) as Array<Record<string, unknown>>;
+    .all(platformId, userId)) as Array<Record<string, unknown>>;
 
   let finalizedCount = 0;
   const nowMs = Date.now();
@@ -3595,7 +3603,7 @@ export function finalizeExpiredPlayingEntries(platformId: string, userId: string
     if (nowMs - startedMs > rules.durationSec * 1000 + 5000) {
       const savedMoves = sanitizeMovesArray(safeParseJson<unknown[]>(row.checkpoint_moves_json, []));
       try {
-        submitArenaEntrySession({
+        await submitArenaEntrySession({
           platformId,
           userId,
           entryId: String(row.id),
@@ -3612,24 +3620,24 @@ export function finalizeExpiredPlayingEntries(platformId: string, userId: string
   return finalizedCount;
 }
 
-export function startArenaEntrySession(params: {
+export async function startArenaEntrySession(params: {
   platformId: string;
   userId: string;
   entryId: string;
   clientEngineVersion?: string;
-}): ArenaSessionStateResponse {
+}): Promise<ArenaSessionStateResponse> {
   const { platformId, userId, entryId, clientEngineVersion } = params;
-  ensureArenaDefaults(platformId);
+  await ensureArenaDefaults(platformId);
 
-  const gov = getArenaGovernance(platformId);
+  const gov = await getArenaGovernance(platformId);
   if (gov.globalKillSwitchPaused) {
     throw new ArenaCoreError(409, 'ARENA_PAUSED', 'Challenge Arena is temporarily paused for maintenance.');
   }
 
   // Auto-close any expired 'playing' session for this user so stale runs never block a new game
-  finalizeExpiredPlayingEntries(platformId, userId);
+  await finalizeExpiredPlayingEntries(platformId, userId);
 
-  const row = db
+  const row = (await db
     .prepare(`
       SELECT e.*, t.title AS tournament_title, t.status AS tournament_status, t.snapshot_config_json,
              t.deterministic_seed, t.entrants_count, t.min_entrants, t.max_entrants,
@@ -3646,7 +3654,7 @@ export function startArenaEntrySession(params: {
       JOIN arena_entry_tiers et ON et.id = t.tier_id
       WHERE e.platform_id = ? AND e.id = ? AND e.user_id = ?
     `)
-    .get(platformId, entryId, userId) as Record<string, unknown> | undefined;
+    .get(platformId, entryId, userId)) as Record<string, unknown> | undefined;
 
   if (!row) {
     throw new ArenaCoreError(404, 'ENTRY_NOT_FOUND', 'Competition entry not found.');
@@ -3683,7 +3691,7 @@ export function startArenaEntrySession(params: {
   });
 
   if (['submitted', 'verified', 'flagged_review', 'settled', 'forfeited', 'refunded'].includes(currentStatus)) {
-    const leaderboard = getTournamentLeaderboard({
+    const leaderboard = await getTournamentLeaderboard({
       platformId,
       tournamentId: String(row.tournament_id),
       currentUserId: userId,
@@ -3714,7 +3722,7 @@ export function startArenaEntrySession(params: {
 
   if (currentStatus === 'held') {
     startedAtIso = nowIso;
-    db.prepare(`
+    await db.prepare(`
       UPDATE arena_entries
       SET status = 'playing',
           started_at = ?,
@@ -3725,7 +3733,7 @@ export function startArenaEntrySession(params: {
     `).run(startedAtIso, engineVersion, nowIso, entryId, platformId, userId);
 
     if (String(row.tournament_status) === 'open') {
-      db.prepare(`UPDATE arena_tournaments SET status = 'in_progress' WHERE id = ? AND platform_id = ? AND status = 'open'`).run(
+      await db.prepare(`UPDATE arena_tournaments SET status = 'in_progress' WHERE id = ? AND platform_id = ? AND status = 'open'`).run(
         String(row.tournament_id),
         platformId
       );
@@ -3733,7 +3741,7 @@ export function startArenaEntrySession(params: {
     }
   }
 
-  const updatedEntryRow = db
+  const updatedEntryRow = (await db
     .prepare(`
       SELECT e.*, t.title AS tournament_title, t.status AS tournament_status, t.snapshot_config_json, t.game_id,
              g.title AS game_title, g.engine_type, g.engine_ready, m.title AS mode_title, m.format AS mode_format, et.tier_label
@@ -3744,7 +3752,7 @@ export function startArenaEntrySession(params: {
       JOIN arena_entry_tiers et ON et.id = t.tier_id
       WHERE e.id = ?
     `)
-    .get(entryId) as Record<string, unknown>;
+    .get(entryId)) as Record<string, unknown>;
 
   const elapsedSoFar = Math.max(0, Date.now() - Date.parse(startedAtIso));
   const remainingMs = Math.max(0, durationMs - elapsedSoFar);
@@ -3769,22 +3777,22 @@ export function startArenaEntrySession(params: {
   };
 }
 
-export function checkpointArenaEntrySession(params: {
+export async function checkpointArenaEntrySession(params: {
   platformId: string;
   userId: string;
   entryId: string;
   moves: unknown[];
   clientEngineVersion?: string;
-}): { savedCount: number; checkpointUpdatedAt: string; remainingMs: number } {
+}): Promise<{ savedCount: number; checkpointUpdatedAt: string; remainingMs: number }> {
   const { platformId, userId, entryId, moves, clientEngineVersion } = params;
-  const row = db
+  const row = (await db
     .prepare(`
       SELECT e.id, e.status, e.started_at, e.engine_version, t.snapshot_config_json
       FROM arena_entries e
       JOIN arena_tournaments t ON t.id = e.tournament_id
       WHERE e.platform_id = ? AND e.id = ? AND e.user_id = ?
     `)
-    .get(platformId, entryId, userId) as Record<string, unknown> | undefined;
+    .get(platformId, entryId, userId)) as Record<string, unknown> | undefined;
 
   if (!row) {
     throw new ArenaCoreError(404, 'ENTRY_NOT_FOUND', 'Competition entry not found.');
@@ -3805,12 +3813,12 @@ export function checkpointArenaEntrySession(params: {
     };
   }
 
-  const gov = getArenaGovernance(platformId);
+  const gov = await getArenaGovernance(platformId);
   const rules = resolveSnapshotTileBlitzRules(snap, gov.minInputIntervalMs);
   const cleanMoves = sanitizeMovesArray(moves);
   const now = new Date().toISOString();
 
-  db.prepare(`
+  await db.prepare(`
     UPDATE arena_entries
     SET checkpoint_moves_json = ?, checkpoint_updated_at = ?
     WHERE id = ? AND platform_id = ? AND user_id = ? AND status = 'playing'
@@ -3826,7 +3834,7 @@ export function checkpointArenaEntrySession(params: {
   };
 }
 
-export function submitArenaEntrySession(params: {
+export async function submitArenaEntrySession(params: {
   platformId: string;
   userId: string;
   entryId: string;
@@ -3834,12 +3842,12 @@ export function submitArenaEntrySession(params: {
   clientReportedScore?: number;
   clientEngineVersion?: string;
   finishReason?: 'completed' | 'leave_early' | 'disconnect' | 'timeout';
-}): ArenaSessionSubmitResponse {
+}): Promise<ArenaSessionSubmitResponse> {
   const { platformId, userId, entryId, clientReportedScore, clientEngineVersion, finishReason = 'completed' } = params;
-  ensureArenaDefaults(platformId);
-  const gov = getArenaGovernance(platformId);
+  await ensureArenaDefaults(platformId);
+  const gov = await getArenaGovernance(platformId);
 
-  const row = db
+  const row = (await db
     .prepare(`
       SELECT e.*, t.snapshot_config_json, t.deterministic_seed, t.status AS tournament_status,
              t.entrants_count, t.max_entrants, g.engine_type, g.engine_version AS game_engine_version
@@ -3848,7 +3856,7 @@ export function submitArenaEntrySession(params: {
       JOIN arena_games g ON g.id = t.game_id
       WHERE e.platform_id = ? AND e.id = ? AND e.user_id = ?
     `)
-    .get(platformId, entryId, userId) as Record<string, unknown> | undefined;
+    .get(platformId, entryId, userId)) as Record<string, unknown> | undefined;
 
   if (!row) {
     throw new ArenaCoreError(404, 'ENTRY_NOT_FOUND', 'Competition entry not found.');
@@ -3871,14 +3879,14 @@ export function submitArenaEntrySession(params: {
   // Idempotent return if this entry was already finalized earlier
   const currentStatus = String(row.status) as ArenaEntryStatus;
   if (['submitted', 'verified', 'flagged_review', 'settled'].includes(currentStatus)) {
-    const existingReplay = db
+    const existingReplay = (await db
       .prepare(`SELECT * FROM arena_replays WHERE platform_id = ? AND entry_id = ? ORDER BY created_at DESC LIMIT 1`)
-      .get(platformId, entryId) as Record<string, unknown> | undefined;
+      .get(platformId, entryId)) as Record<string, unknown> | undefined;
     const existingSummary = existingReplay
       ? safeParseJson<Record<string, unknown>>(existingReplay.replay_summary_json, {})
       : {};
     const entryObj = mapEntryRow(
-      db
+      (await db
         .prepare(`
           SELECT e.*, t.title AS tournament_title, t.status AS tournament_status, t.snapshot_config_json, t.game_id,
                  g.title AS game_title, g.engine_type, g.engine_ready, m.title AS mode_title, m.format AS mode_format, et.tier_label
@@ -3889,9 +3897,9 @@ export function submitArenaEntrySession(params: {
           JOIN arena_entry_tiers et ON et.id = t.tier_id
           WHERE e.id = ?
         `)
-        .get(entryId) as Record<string, unknown>
+        .get(entryId)) as Record<string, unknown>
     );
-    const leaderboard = getTournamentLeaderboard({ platformId, tournamentId, currentUserId: userId });
+    const leaderboard = await getTournamentLeaderboard({ platformId, tournamentId, currentUserId: userId });
 
     return {
       entry: entryObj,
@@ -3958,7 +3966,7 @@ export function submitArenaEntrySession(params: {
     reshufflesCount: sim.reshufflesCount,
   };
 
-  db.prepare(`
+  await db.prepare(`
     UPDATE arena_entries
     SET status = ?,
         engine_version = ?,
@@ -3985,7 +3993,7 @@ export function submitArenaEntrySession(params: {
     userId
   );
 
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO arena_replays (
       id, entry_id, tournament_id, platform_id, user_id, engine_version,
       input_log_json, replay_summary_json, client_reported_score, server_replayed_score,
@@ -4017,12 +4025,12 @@ export function submitArenaEntrySession(params: {
     (snapMode.earlyCapBehavior === 'settle_immediately' || snapMode.format === 'solo_pve_ladder') &&
     Number(row.entrants_count ?? 0) >= Number(row.max_entrants ?? 0)
   ) {
-    const remainingPending = db
+    const remainingPending = (await db
       .prepare(`SELECT COUNT(*) AS count FROM arena_entries WHERE platform_id = ? AND tournament_id = ? AND status IN ('held', 'playing', 'flagged_review')`)
-      .get(platformId, tournamentId) as { count: number };
-    if (remainingPending.count === 0) {
+      .get(platformId, tournamentId)) as { count: number | string };
+    if (Number(remainingPending?.count ?? 0) === 0) {
       try {
-        settleArenaTournamentCore({
+        await settleArenaTournamentCore({
           platformId,
           tournamentId,
           note: snapMode.format === 'solo_pve_ladder' ? 'Auto-settled (Solo Run Verified)' : 'Auto-settled (Early Cap Reached)',
@@ -4034,7 +4042,7 @@ export function submitArenaEntrySession(params: {
     }
   }
 
-  const finalEntryRow = db
+  const finalEntryRow = (await db
     .prepare(`
       SELECT e.*, t.title AS tournament_title, t.status AS tournament_status, t.snapshot_config_json, t.game_id,
              g.title AS game_title, g.engine_type, g.engine_ready, m.title AS mode_title, m.format AS mode_format, et.tier_label
@@ -4045,9 +4053,9 @@ export function submitArenaEntrySession(params: {
       JOIN arena_entry_tiers et ON et.id = t.tier_id
       WHERE e.id = ?
     `)
-    .get(entryId) as Record<string, unknown>;
+    .get(entryId)) as Record<string, unknown>;
 
-  const leaderboard = getTournamentLeaderboard({
+  const leaderboard = await getTournamentLeaderboard({
     platformId,
     tournamentId,
     currentUserId: userId,

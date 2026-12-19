@@ -22,6 +22,7 @@ import {
   Users,
   XCircle,
 } from 'lucide-react';
+import MobileTileDropdown from '../Common/MobileTileDropdown';
 import { dataService } from '../../services/dataService';
 import type {
   AdminArenaStudioSnapshot,
@@ -985,7 +986,111 @@ export default function ArenaStudio({
               <span className="text-[0.6rem] text-gray-400 uppercase">{snapshot.games.length} Registered</span>
             </div>
 
-            <div className="space-y-2">
+            {/* Mobile Game Slot Large-Tile Dropdown */}
+            <MobileTileDropdown
+              label="Selected Game Slot"
+              ariaLabel="Select arena game slot"
+              triggerClassName="bg-black/30 border-[#00d4ff]/50"
+              chevronClassName="text-[#00d4ff]"
+              zIndexClassName="z-30"
+              triggerContent={
+                selectedGame ? (
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-extrabold text-white truncate">{selectedGame.title}</span>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <span className="text-[0.55rem] font-mono px-1.5 py-0.5 rounded border bg-white/5 border-white/15 text-gray-300">
+                          v{selectedGame.engineVersion || '1.0.0'}
+                        </span>
+                        <span
+                          className={`text-[0.55rem] font-extrabold uppercase px-1.5 py-0.5 rounded border ${
+                            selectedGame.engineReady
+                              ? 'bg-[#00ff88]/15 border-[#00ff88]/30 text-[#00ff88]'
+                              : 'bg-amber-500/15 border-amber-500/35 text-amber-300'
+                          }`}
+                        >
+                          {selectedGame.engineReady ? 'Live' : 'Pending'}
+                        </span>
+                      </div>
+                    </div>
+                    <p className="text-[0.65rem] text-gray-400 truncate">{selectedGame.subtitle}</p>
+                    <div className="flex items-center gap-2 text-[0.6rem]">
+                      <span className={selectedGame.isActive ? 'text-[#00ff88]' : 'text-gray-500'}>
+                        {selectedGame.isActive ? 'Active' : 'Inactive'}
+                      </span>
+                      {selectedGame.killSwitchPaused && (
+                        <span className="text-red-400 font-bold uppercase">· Paused</span>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <span className="text-xs text-gray-400">Select Game Slot...</span>
+                )
+              }
+            >
+              {(close) =>
+                snapshot.games.map((g) => {
+                  const selected = g.id === selectedGameId;
+                  return (
+                    <button
+                      key={g.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedGameId(g.id);
+                        const firstMode = snapshot.modes.find((m) => m.gameId === g.id);
+                        if (firstMode) {
+                          setSelectedModeId(firstMode.id);
+                          const firstTier = snapshot.tiers.find((t) => t.modeId === firstMode.id);
+                          setSelectedTierId(firstTier?.id || '');
+                        } else {
+                          setSelectedModeId('');
+                          setSelectedTierId('');
+                        }
+                        close();
+                      }}
+                      className={`w-full text-left p-3 rounded-xl border transition-colors space-y-1 ${
+                        selected
+                          ? 'bg-[#00d4ff]/10 border-[#00d4ff]/50'
+                          : 'bg-black/30 border-white/10 hover:border-white/25'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-extrabold text-white">{g.title}</span>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <span className="text-[0.55rem] font-mono px-1.5 py-0.5 rounded border bg-white/5 border-white/15 text-gray-300">
+                            v{g.engineVersion || '1.0.0'}
+                          </span>
+                          <span
+                            className={`text-[0.55rem] font-extrabold uppercase px-1.5 py-0.5 rounded border ${
+                              g.engineReady
+                                ? 'bg-[#00ff88]/15 border-[#00ff88]/30 text-[#00ff88]'
+                                : 'bg-amber-500/15 border-amber-500/35 text-amber-300'
+                            }`}
+                          >
+                            {g.engineReady ? 'Live' : 'Pending'}
+                          </span>
+                        </div>
+                      </div>
+                      <p className="text-[0.65rem] text-gray-400">{g.subtitle}</p>
+                      <div className="flex items-center justify-between gap-2 text-[0.6rem]">
+                        <div className="flex items-center gap-2">
+                          <span className={g.isActive ? 'text-[#00ff88]' : 'text-gray-500'}>
+                            {g.isActive ? 'Active' : 'Inactive'}
+                          </span>
+                          {g.killSwitchPaused && <span className="text-red-400 font-bold uppercase">· Paused</span>}
+                        </div>
+                        <span className={`uppercase font-bold ${selected ? 'text-[#00d4ff]' : 'text-gray-400'}`}>
+                          {selected ? 'Selected' : 'Select'}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })
+              }
+            </MobileTileDropdown>
+
+            {/* Desktop Game Slots List */}
+            <div className="hidden md:block space-y-2">
               {snapshot.games.map((g) => {
                 const selected = g.id === selectedGameId;
                 return (
@@ -1184,7 +1289,128 @@ export default function ArenaStudio({
               )}
             </div>
 
-            <div className="space-y-2">
+            {/* Mobile Competition Mode Large-Tile Dropdown */}
+            <MobileTileDropdown
+              label="Selected Mode"
+              ariaLabel="Select competition mode to edit"
+              triggerClassName="bg-black/30 border-[#00d4ff]/50"
+              chevronClassName="text-[#00d4ff]"
+              zIndexClassName="z-20"
+              triggerContent={
+                selectedMode ? (() => {
+                  const modeControl =
+                    selectedGame?.engineType === 'tile_blitz'
+                      ? selectedMode.ruleOverrides?.controlMode === 'tap' || selectedMode.ruleOverrides?.controlMode === 'swipe'
+                        ? String(selectedMode.ruleOverrides.controlMode)
+                        : parsedTileBlitzRules.controlMode
+                      : null;
+                  return (
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-xs font-extrabold text-white truncate">{selectedMode.title}</span>
+                        {modeControl && (
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[0.55rem] font-extrabold uppercase border ${
+                              modeControl === 'tap'
+                                ? 'bg-[#eb008b]/15 border-[#eb008b]/40 text-[#eb008b]'
+                                : 'bg-[#00d4ff]/15 border-[#00d4ff]/40 text-[#00d4ff]'
+                            }`}
+                          >
+                            {modeControl === 'tap' ? 'Tap' : 'Swipe'}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[0.65rem] text-gray-400">
+                        {MODE_FORMAT_LABELS[selectedMode.format]} · {selectedMode.minEntrants}–{selectedMode.maxEntrants} players ·{' '}
+                        {selectedMode.maxEntriesPerUserBracket === 0 ? 'Unlimited/user' : `${selectedMode.maxEntriesPerUserBracket}x/user`} ·{' '}
+                        {Math.round(selectedMode.windowDurationSec / 60)}m + {selectedMode.settlementBufferSec}s buffer
+                      </div>
+                    </div>
+                  );
+                })() : (
+                  <span className="text-xs text-gray-400">
+                    {modesForGame.length === 0 ? 'No modes yet — tap New Mode' : 'Select Competition Mode...'}
+                  </span>
+                )
+              }
+            >
+              {(close) =>
+                modesForGame.length === 0 ? (
+                  <p className="text-xs text-gray-400 py-2 text-center">No modes configured for this game.</p>
+                ) : (
+                  modesForGame.map((m) => {
+                    const modeControl =
+                      selectedGame?.engineType === 'tile_blitz'
+                        ? m.ruleOverrides?.controlMode === 'tap' || m.ruleOverrides?.controlMode === 'swipe'
+                          ? String(m.ruleOverrides.controlMode)
+                          : parsedTileBlitzRules.controlMode
+                        : null;
+                    const isSelected = selectedMode?.id === m.id;
+                    return (
+                      <div
+                        key={m.id}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => {
+                          setSelectedModeId(m.id);
+                          close();
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            setSelectedModeId(m.id);
+                            close();
+                          }
+                        }}
+                        className={`p-3 rounded-xl border cursor-pointer transition-colors flex items-center justify-between gap-2 ${
+                          isSelected
+                            ? 'bg-[#00d4ff]/10 border-[#00d4ff]/50'
+                            : 'bg-black/30 border-white/10 hover:border-white/25'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-xs font-extrabold text-white">{m.title}</span>
+                            {modeControl && (
+                              <span
+                                className={`px-1.5 py-0.5 rounded text-[0.55rem] font-extrabold uppercase border ${
+                                  modeControl === 'tap'
+                                    ? 'bg-[#eb008b]/15 border-[#eb008b]/40 text-[#eb008b]'
+                                    : 'bg-[#00d4ff]/15 border-[#00d4ff]/40 text-[#00d4ff]'
+                                }`}
+                              >
+                                {modeControl === 'tap' ? 'Tap' : 'Swipe'}
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[0.65rem] text-gray-400">
+                            {MODE_FORMAT_LABELS[m.format]} · {m.minEntrants}–{m.maxEntrants} players ·{' '}
+                            {m.maxEntriesPerUserBracket === 0 ? 'Unlimited/user' : `${m.maxEntriesPerUserBracket}x/user`} ·{' '}
+                            {Math.round(m.windowDurationSec / 60)}m + {m.settlementBufferSec}s buffer
+                          </div>
+                        </div>
+                        {canManageArena && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleDeleteMode(m.id);
+                            }}
+                            className="text-gray-500 hover:text-red-400 p-1 shrink-0"
+                            title="Delete mode"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })
+                )
+              }
+            </MobileTileDropdown>
+
+            {/* Desktop Competition Modes List */}
+            <div className="hidden md:block space-y-2">
               {modesForGame.map((m) => {
                 const modeControl =
                   selectedGame?.engineType === 'tile_blitz'

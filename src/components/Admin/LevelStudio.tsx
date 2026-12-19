@@ -9,6 +9,7 @@ import type {
   LevelRewardType,
 } from '../../types';
 import FloatingSaveBar from '../FloatingSaveBar';
+import MobileTileDropdown from '../Common/MobileTileDropdown';
 
 interface LevelStudioProps {
   selectedPlatform: string;
@@ -626,7 +627,155 @@ export default function LevelStudio({ selectedPlatform, onNotify }: LevelStudioP
             </button>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+          {/* Mobile Level Tiles Large-Tile Dropdown */}
+          <MobileTileDropdown
+            label="Selected Level Tile"
+            ariaLabel="Select milestone pass level"
+            triggerClassName="bg-[#0d0d14] border-[#00d4ff]/50"
+            chevronClassName="text-[#00d4ff]"
+            triggerContent={
+              (() => {
+                const activeLvl = selectedLevelId
+                  ? levels.find((l) => l.id === selectedLevelId) ?? null
+                  : null;
+                if (!activeLvl) {
+                  return (
+                    <div className="space-y-0.5">
+                      <span className="text-xs font-extrabold text-white block">
+                        Select a level to edit or configure
+                      </span>
+                      <span className="text-[0.65rem] text-gray-400 block tabular-nums">
+                        {sortedLevels.length} configured · {tileMaxLevel} tiles available
+                      </span>
+                    </div>
+                  );
+                }
+                const lvlNum = activeLvl.levelNumber;
+                const matches = levelCountsByNum.get(lvlNum) ?? [];
+                const hasDuplicate = matches.length > 1;
+                const totalReq = thresholdsMap.get(lvlNum) ?? 0;
+                const prevReq = lvlNum > 1 ? thresholdsMap.get(lvlNum - 1) ?? 0 : 0;
+                const delta = lvlNum > 1 ? totalReq - prevReq : 0;
+                const gateCount = activeLvl.featureUnlocks.length;
+                const rewardCount = activeLvl.rewards.length;
+                const bonusCount = deriveBonusKeys(activeLvl.rateBonuses).length;
+                const parts: string[] = [];
+                if (gateCount > 0) parts.push(`${gateCount} gate${gateCount > 1 ? 's' : ''}`);
+                if (rewardCount > 0) parts.push(`${rewardCount} reward${rewardCount > 1 ? 's' : ''}`);
+                if (bonusCount > 0) parts.push(`${bonusCount} bonus${bonusCount > 1 ? 'es' : ''}`);
+                return (
+                  <div className="space-y-0.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className={`text-[0.65rem] font-extrabold uppercase ${hasDuplicate ? 'text-red-400' : 'text-[#00d4ff]'}`}>
+                        LVL {lvlNum}
+                      </span>
+                      <span className="text-[0.6rem] font-bold uppercase text-gray-400 truncate">
+                        {hasDuplicate ? `${matches.length} Conflicts` : activeLvl.title || `Tier ${lvlNum}`}
+                      </span>
+                    </div>
+                    <div className="flex items-baseline gap-2 text-xs font-mono tabular-nums">
+                      <span className="font-extrabold text-white">{totalReq.toLocaleString()} XP</span>
+                      <span className="text-[0.62rem] text-gray-400">
+                        {lvlNum === 1 ? 'Start' : `+${delta.toLocaleString()} XP`}
+                      </span>
+                    </div>
+                    <span className={`text-[0.58rem] font-bold truncate block ${hasDuplicate ? 'text-red-400' : 'text-[#00ff88]'}`}>
+                      {hasDuplicate
+                        ? 'Resolve duplicate on save'
+                        : parts.length > 0
+                        ? parts.join(' · ')
+                        : 'Tap to switch level'}
+                    </span>
+                  </div>
+                );
+              })()
+            }
+          >
+            {(close) =>
+              Array.from({ length: tileMaxLevel }, (_, idx) => idx + 1).map((lvlNum) => {
+                const matches = levelCountsByNum.get(lvlNum) ?? [];
+                const def = levelsByNum.get(lvlNum);
+                const hasDuplicate = matches.length > 1;
+                const totalReq = thresholdsMap.get(lvlNum) ?? 0;
+                const prevReq = lvlNum > 1 ? thresholdsMap.get(lvlNum - 1) ?? 0 : 0;
+                const delta = lvlNum > 1 ? totalReq - prevReq : 0;
+                const isSelected = Boolean(selectedLevelId && matches.some((m) => m.id === selectedLevelId));
+                const gateCount = def?.featureUnlocks.length ?? 0;
+                const rewardCount = def?.rewards.length ?? 0;
+                const bonusCount = def ? deriveBonusKeys(def.rateBonuses).length : 0;
+                const itemSummaryParts: string[] = [];
+                if (gateCount > 0) itemSummaryParts.push(`${gateCount} gate${gateCount > 1 ? 's' : ''}`);
+                if (rewardCount > 0) itemSummaryParts.push(`${rewardCount} reward${rewardCount > 1 ? 's' : ''}`);
+                if (bonusCount > 0) itemSummaryParts.push(`${bonusCount} bonus${bonusCount > 1 ? 'es' : ''}`);
+
+                return (
+                  <button
+                    key={lvlNum}
+                    type="button"
+                    onClick={() => {
+                      handleTileClick(lvlNum);
+                      close();
+                    }}
+                    className={`w-full text-left rounded-xl px-3.5 py-3 border transition-all flex items-center justify-between gap-3 ${
+                      hasDuplicate
+                        ? 'bg-red-500/10 border-red-500/70 ring-1 ring-red-500/40'
+                        : isSelected
+                        ? 'bg-[#00d4ff]/15 border-[#00d4ff] ring-1 ring-[#00d4ff]/60'
+                        : def
+                        ? 'bg-[#0d0d14] border-white/15 hover:border-[#eb008b]/60'
+                        : 'bg-black/30 border-dashed border-white/10 hover:border-white/30 opacity-75 hover:opacity-100'
+                    }`}
+                  >
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`text-[0.62rem] font-extrabold uppercase shrink-0 ${
+                            hasDuplicate
+                              ? 'text-red-400'
+                              : isSelected
+                              ? 'text-[#00d4ff]'
+                              : def
+                              ? 'text-[#eb008b]'
+                              : 'text-gray-500'
+                          }`}
+                        >
+                          LVL {lvlNum}
+                        </span>
+                        <span className="text-[0.6rem] font-bold uppercase text-gray-400 truncate">
+                          {hasDuplicate ? `${matches.length} Conflicts` : def ? def.title || `Tier ${lvlNum}` : 'Unconfigured'}
+                        </span>
+                      </div>
+                      <span
+                        className={`text-[0.58rem] font-bold truncate block ${
+                          hasDuplicate ? 'text-red-400' : 'text-[#00ff88]'
+                        }`}
+                      >
+                        {hasDuplicate
+                          ? 'Resolve duplicate on save'
+                          : itemSummaryParts.length > 0
+                          ? itemSummaryParts.join(' · ')
+                          : def
+                          ? 'Tap to edit'
+                          : '+ Tap to configure'}
+                      </span>
+                    </div>
+
+                    <div className="text-right shrink-0">
+                      <span className="text-xs font-extrabold font-mono tabular-nums text-white block">
+                        {totalReq.toLocaleString()} XP
+                      </span>
+                      <span className="text-[0.58rem] font-mono tabular-nums text-gray-400 block">
+                        {lvlNum === 1 ? 'Start' : `+${delta.toLocaleString()} XP`}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })
+            }
+          </MobileTileDropdown>
+
+          {/* Desktop Level Tiles Grid */}
+          <div className="hidden md:grid md:grid-cols-5 gap-2.5">
             {Array.from({ length: tileMaxLevel }, (_, idx) => idx + 1).map((lvlNum) => {
               const matches = levelCountsByNum.get(lvlNum) ?? [];
               const def = levelsByNum.get(lvlNum);

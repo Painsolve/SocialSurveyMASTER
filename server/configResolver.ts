@@ -24,6 +24,11 @@ export interface SparsePlatformRates {
   boostSchedule?: PlatformRatesConfig['boostSchedule'];
   referralPct?: number;
   payoutMinimums?: Partial<PlatformRatesConfig['payoutMinimums']>;
+  thirdPartyXp?: {
+    successXp?: number;
+    screenoutXp?: number;
+    providers?: NonNullable<PlatformRatesConfig['thirdPartyXp']>['providers'];
+  };
 }
 
 export interface SparsePlatformConfigs {
@@ -31,23 +36,45 @@ export interface SparsePlatformConfigs {
   rates: SparsePlatformRates;
 }
 
-export function getGlobalConfigs(): ConfigValues {
-  const rows = db.prepare(`SELECT key, value FROM global_configs`).all() as Array<{ key: string; value: string }>;
+export async function getGlobalConfigs(): Promise<ConfigValues> {
+  const rows = (await db.prepare(`SELECT key, value FROM global_configs`).all()) as Array<{ key: string; value: string }>;
   const map = new Map(rows.map((r) => [r.key, r.value]));
   const storedFeatures = safeJsonParse<DisplaySettingsMap>(map.get('features'), DEFAULT_GLOBAL_CONFIG.features);
+  const storedRates = safeJsonParse<Partial<PlatformRatesConfig>>(map.get('rates'), DEFAULT_GLOBAL_CONFIG.rates);
+  const defaultThirdPartyXp = DEFAULT_GLOBAL_CONFIG.rates.thirdPartyXp ?? { successXp: 25, screenoutXp: 5 };
   return {
     features: {
       ...DEFAULT_GLOBAL_CONFIG.features,
       ...storedFeatures,
     },
-    rates: safeJsonParse<PlatformRatesConfig>(map.get('rates'), DEFAULT_GLOBAL_CONFIG.rates),
+    rates: {
+      ...DEFAULT_GLOBAL_CONFIG.rates,
+      ...storedRates,
+      payoutMinimums: {
+        ...DEFAULT_GLOBAL_CONFIG.rates.payoutMinimums,
+        ...(storedRates.payoutMinimums ?? {}),
+      },
+      thirdPartyXp: {
+        successXp:
+          storedRates.thirdPartyXp?.successXp !== undefined && Number.isFinite(Number(storedRates.thirdPartyXp.successXp))
+            ? Math.max(0, Math.round(Number(storedRates.thirdPartyXp.successXp)))
+            : defaultThirdPartyXp.successXp,
+        screenoutXp:
+          storedRates.thirdPartyXp?.screenoutXp !== undefined && Number.isFinite(Number(storedRates.thirdPartyXp.screenoutXp))
+            ? Math.max(0, Math.round(Number(storedRates.thirdPartyXp.screenoutXp)))
+            : defaultThirdPartyXp.screenoutXp,
+        ...(storedRates.thirdPartyXp?.providers && typeof storedRates.thirdPartyXp.providers === 'object'
+          ? { providers: storedRates.thirdPartyXp.providers }
+          : {}),
+      },
+    },
   };
 }
 
-export function getPlatformConfigs(platformId: string): SparsePlatformConfigs {
-  const rows = db
+export async function getPlatformConfigs(platformId: string): Promise<SparsePlatformConfigs> {
+  const rows = (await db
     .prepare(`SELECT key, value FROM platform_configs WHERE platform_id = ?`)
-    .all(platformId) as Array<{ key: string; value: string }>;
+    .all(platformId)) as Array<{ key: string; value: string }>;
   const map = new Map(rows.map((r) => [r.key, r.value]));
   return {
     features: map.has('features') ? safeJsonParse<DisplaySettingsMap>(map.get('features'), {}) : {},
@@ -55,9 +82,9 @@ export function getPlatformConfigs(platformId: string): SparsePlatformConfigs {
   };
 }
 
-export function getAdminPlatformConfigSnapshot(platformId: string) {
-  const globalCfg = getGlobalConfigs();
-  const sparse = getPlatformConfigs(platformId);
+export async function getAdminPlatformConfigSnapshot(platformId: string) {
+  const globalCfg = await getGlobalConfigs();
+  const sparse = await getPlatformConfigs(platformId);
 
   const allFeatureKeys = new Set<string>([
     ...Object.keys(globalCfg.features),
@@ -74,6 +101,7 @@ export function getAdminPlatformConfigSnapshot(platformId: string) {
     featureSources[key] = pVal ? 'platform' : 'global';
   }
 
+  const global3pXp = globalCfg.rates.thirdPartyXp ?? { successXp: 25, screenoutXp: 5 };
   const effectiveRates: PlatformRatesConfig = {
     defaultBoostPct: sparse.rates.defaultBoostPct ?? globalCfg.rates.defaultBoostPct,
     boostSchedule:
@@ -84,6 +112,24 @@ export function getAdminPlatformConfigSnapshot(platformId: string) {
       bank: sparse.rates.payoutMinimums?.bank ?? globalCfg.rates.payoutMinimums.bank,
       crypto: sparse.rates.payoutMinimums?.crypto ?? globalCfg.rates.payoutMinimums.crypto,
     },
+    thirdPartyXp: {
+      successXp:
+        sparse.rates.thirdPartyXp?.successXp !== undefined && Number.isFinite(Number(sparse.rates.thirdPartyXp.successXp))
+          ? Math.max(0, Math.round(Number(sparse.rates.thirdPartyXp.successXp)))
+          : global3pXp.successXp,
+      screenoutXp:
+        sparse.rates.thirdPartyXp?.screenoutXp !== undefined && Number.isFinite(Number(sparse.rates.thirdPartyXp.screenoutXp))
+          ? Math.max(0, Math.round(Number(sparse.rates.thirdPartyXp.screenoutXp)))
+          : global3pXp.screenoutXp,
+      ...(global3pXp.providers || sparse.rates.thirdPartyXp?.providers
+        ? {
+            providers: {
+              ...(global3pXp.providers ?? {}),
+              ...(sparse.rates.thirdPartyXp?.providers ?? {}),
+            },
+          }
+        : {}),
+    },
   };
 
   const rateSources = {
@@ -91,6 +137,7 @@ export function getAdminPlatformConfigSnapshot(platformId: string) {
     boostSchedule: sparse.rates.boostSchedule !== undefined ? 'platform' : 'global',
     referralPct: sparse.rates.referralPct !== undefined ? 'platform' : 'global',
     payoutMinimums: sparse.rates.payoutMinimums !== undefined ? 'platform' : 'global',
+    thirdPartyXp: sparse.rates.thirdPartyXp !== undefined ? 'platform' : 'global',
   } as const;
 
   return {
@@ -105,15 +152,15 @@ export function getAdminPlatformConfigSnapshot(platformId: string) {
   };
 }
 
-export function getUserOverrides(platformId: string, userId: string): {
+export async function getUserOverrides(platformId: string, userId: string): Promise<{
   overrides: UserOverridesPayload;
   reason: string;
   expiresAt: string | null;
   updatedAt: string | null;
-} {
-  const row = db
+}> {
+  const row = (await db
     .prepare(`SELECT overrides, reason, expires_at, updated_at FROM user_overrides WHERE platform_id = ? AND user_id = ?`)
-    .get(platformId, userId) as { overrides: string; reason: string; expires_at: string | null; updated_at: string } | undefined;
+    .get(platformId, userId)) as { overrides: string; reason: string; expires_at: string | null; updated_at: string } | undefined;
 
   if (!row) {
     return { overrides: {}, reason: '', expiresAt: null, updatedAt: null };
@@ -157,7 +204,7 @@ function evaluateBoost(
   };
 }
 
-export function resolveConfigForUser(platformId: string, userId: string | null, userLevel = 1): {
+export async function resolveConfigForUser(platformId: string, userId: string | null, userLevel = 1): Promise<{
   effective: ResolvedUserConfig;
   annotated: {
     boostPct: AnnotatedConfigField<number>;
@@ -166,17 +213,17 @@ export function resolveConfigForUser(platformId: string, userId: string | null, 
     displaySettings: Record<string, AnnotatedConfigField<DisplaySettingsMap[string]>>;
   };
   rawOverrides: UserOverridesPayload;
-} {
-  const snapshot = getAdminPlatformConfigSnapshot(platformId);
+}> {
+  const snapshot = await getAdminPlatformConfigSnapshot(platformId);
   const globalCfg = snapshot.global;
   const sparsePlatform = snapshot.platformOverrides;
   const effectivePlatform = snapshot.effectivePlatform;
 
-  const levelGates = getLevelFeatureGates(platformId);
-  const levelBonuses = getCumulativeLevelBonuses(platformId, userLevel);
+  const levelGates = await getLevelFeatureGates(platformId);
+  const levelBonuses = await getCumulativeLevelBonuses(platformId, userLevel);
 
   const userOverrideRecord = userId
-    ? getUserOverrides(platformId, userId)
+    ? await getUserOverrides(platformId, userId)
     : { overrides: {} as UserOverridesPayload };
   const overrides = userOverrideRecord.overrides;
 
@@ -281,6 +328,7 @@ export function resolveConfigForUser(platformId: string, userId: string | null, 
       overrides.payoutMinOverride.crypto !== undefined);
 
   const referralPct = Math.min(100, effectivePlatform.rates.referralPct + levelBonuses.referralPctBonus);
+  const thirdPartyXp = effectivePlatform.rates.thirdPartyXp ?? { successXp: 25, screenoutXp: 5 };
 
   return {
     effective: {
@@ -289,6 +337,7 @@ export function resolveConfigForUser(platformId: string, userId: string | null, 
       rates: {
         referralPct,
         payoutMinimums: effectiveMins,
+        thirdPartyXp,
       },
     },
     annotated: {

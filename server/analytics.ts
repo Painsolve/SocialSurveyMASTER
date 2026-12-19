@@ -216,12 +216,12 @@ function percentile(sortedNums: number[], p: number): number {
   return Math.round(sortedNums[idx]);
 }
 
-function queryArenaSlot(scope: {
+async function queryArenaSlot(scope: {
   platformId?: string;
   userId?: string;
   sinceIso: string | null;
   days?: number | null;
-}): ArenaAnalyticsSlot {
+}): Promise<ArenaAnalyticsSlot> {
   const eClauses: string[] = [];
   const eArgs: (string | number)[] = [];
   if (scope.platformId) {
@@ -238,7 +238,7 @@ function queryArenaSlot(scope: {
   }
   const eWhere = eClauses.length > 0 ? `WHERE ${eClauses.join(' AND ')}` : '';
 
-  const entryRows = db
+  const entryRows = (await db
     .prepare(
       `SELECT
         e.id, e.platform_id, e.user_id, e.tournament_id, e.status,
@@ -255,7 +255,7 @@ function queryArenaSlot(scope: {
        ${eWhere}
        ORDER BY e.created_at ASC`
     )
-    .all(...eArgs) as Array<Record<string, unknown>>;
+    .all(...eArgs)) as Array<Record<string, unknown>>;
 
   // Tournament-level economics (admin/global/platform only)
   let rakeCollectedP = 0;
@@ -275,13 +275,13 @@ function queryArenaSlot(scope: {
       tArgs.push(scope.sinceIso);
     }
     const tWhere = tClauses.length > 0 ? `WHERE ${tClauses.join(' AND ')}` : '';
-    const tRows = db
+    const tRows = (await db
       .prepare(
         `SELECT status, entrants_count, max_entrants, platform_fee_swept_p, arena_subsidy_used_p, created_at, settled_at
          FROM arena_tournaments
          ${tWhere}`
       )
-      .all(...tArgs) as Array<Record<string, unknown>>;
+      .all(...tArgs)) as Array<Record<string, unknown>>;
 
     let fillRatioSum = 0;
     let fillCount = 0;
@@ -593,15 +593,15 @@ function queryArenaSlot(scope: {
   };
 }
 
-function querySurveyFunnelAndDaily(params: {
+async function querySurveyFunnelAndDaily(params: {
   platformId?: string;
   userId?: string;
   sinceIso: string | null;
-}): {
+}): Promise<{
   funnel: SurveyFunnelStats;
   dailyInternal: Map<string, { completed: number; screenedOut: number; failedQuality: number; earnedP: number; xp: number }>;
   dailySimAndCpx: Map<string, { completed: number; screenedOut: number; earnedP: number; xp: number }>;
-} {
+}> {
   const { platformId, userId, sinceIso } = params;
 
   // 1. Simulated Catalog Surveys (from ledger_transactions)
@@ -620,13 +620,13 @@ function querySurveyFunnelAndDaily(params: {
     simArgs.push(sinceIso);
   }
 
-  const simAgg = db
+  const simAgg = (await db
     .prepare(
       `SELECT COUNT(*) AS completed, COALESCE(SUM(amount), 0) AS user_earned, COALESCE(SUM(xp_delta), 0) AS xp_earned
        FROM ledger_transactions
        WHERE ${simWhere.join(' AND ')}`
     )
-    .get(...simArgs) as { completed: number; user_earned: number; xp_earned: number };
+    .get(...simArgs)) as { completed: number; user_earned: number; xp_earned: number };
 
   // Simulated platform earnings (only when platform/global)
   let simPlatformEarnedP = 0;
@@ -641,13 +641,13 @@ function querySurveyFunnelAndDaily(params: {
       finSimWhere.push(`created_at >= ?`);
       finSimArgs.push(sinceIso);
     }
-    const finSim = db
+    const finSim = (await db
       .prepare(
         `SELECT COALESCE(SUM(platform_earned_p), 0) AS platform_earned
          FROM platform_financial_ledger
          WHERE ${finSimWhere.join(' AND ')}`
       )
-      .get(...finSimArgs) as { platform_earned: number };
+      .get(...finSimArgs)) as { platform_earned: number };
     simPlatformEarnedP = Number(finSim?.platform_earned ?? 0);
   }
 
@@ -668,7 +668,7 @@ function querySurveyFunnelAndDaily(params: {
   }
   const intWhereSql = intWhere.length > 0 ? `WHERE ${intWhere.join(' AND ')}` : '';
 
-  const intAgg = db
+  const intAgg = (await db
     .prepare(
       `SELECT
         COALESCE(SUM(CASE WHEN outcome = 'completed' THEN 1 ELSE 0 END), 0) AS completed,
@@ -679,7 +679,7 @@ function querySurveyFunnelAndDaily(params: {
        FROM internal_survey_completions
        ${intWhereSql}`
     )
-    .get(...intArgs) as {
+    .get(...intArgs)) as {
       completed: number;
       screened_out: number;
       failed_quality: number;
@@ -687,8 +687,11 @@ function querySurveyFunnelAndDaily(params: {
       xp_earned: number;
     };
 
-  // 3. 3rd-Party CPX Callbacks
-  const cpxWhere: string[] = [`tx_type = 'survey_credit'`, `reference_type = 'cpx_postback'`];
+  // 3. 3rd-Party CPX Callbacks (completions, screenouts, reversals)
+  const cpxWhere: string[] = [
+    `reference_type IN ('cpx_postback', 'cpx_screenout', 'cpx_reversal')`,
+    `tx_type IN ('survey_credit', 'survey_reversal')`,
+  ];
   const cpxArgs: (string | number)[] = [];
   if (platformId) {
     cpxWhere.push(`platform_id = ?`);
@@ -702,15 +705,21 @@ function querySurveyFunnelAndDaily(params: {
     cpxWhere.push(`created_at >= ?`);
     cpxArgs.push(sinceIso);
   }
-  const cpxAgg = db
+  const cpxAgg = (await db
     .prepare(
-      `SELECT COUNT(*) AS completed, COALESCE(SUM(amount), 0) AS user_earned, COALESCE(SUM(xp_delta), 0) AS xp_earned
+      `SELECT
+        COALESCE(SUM(CASE WHEN tx_type = 'survey_credit' AND reference_type = 'cpx_postback' THEN 1 ELSE 0 END), 0) AS completed,
+        COALESCE(SUM(amount), 0) AS user_earned,
+        COALESCE(SUM(xp_delta), 0) AS xp_earned
        FROM ledger_transactions
        WHERE ${cpxWhere.join(' AND ')}`
     )
-    .get(...cpxArgs) as { completed: number; user_earned: number; xp_earned: number };
+    .get(...cpxArgs)) as { completed: number; user_earned: number; xp_earned: number };
 
-  const pbWhere: string[] = [`provider = 'cpx'`, `processing_status = 'ignored_status'`, `raw_query LIKE '%"status":"2"%'`];
+  const pbWhere: string[] = [
+    `provider = 'cpx'`,
+    `processing_status IN ('screenout_credited', 'screenout_platform_credited', 'screenout_logged')`,
+  ];
   const pbArgs: (string | number)[] = [];
   if (platformId) {
     pbWhere.push(`platform_id = ?`);
@@ -724,13 +733,16 @@ function querySurveyFunnelAndDaily(params: {
     pbWhere.push(`created_at >= ?`);
     pbArgs.push(sinceIso);
   }
-  const pbScreenout = db
+  const pbScreenout = (await db
     .prepare(`SELECT COUNT(*) AS count FROM postback_events WHERE ${pbWhere.join(' AND ')}`)
-    .get(...pbArgs) as { count: number };
+    .get(...pbArgs)) as { count: number };
 
   let cpxPlatformEarnedP = 0;
   if (!userId) {
-    const finCpxWhere: string[] = [`entry_type = 'third_party_revenue'`, `category = 'cpx_survey'`];
+    const finCpxWhere: string[] = [
+      `entry_type IN ('third_party_revenue', 'third_party_screenout', 'third_party_reversal')`,
+      `category = 'cpx_survey'`,
+    ];
     const finCpxArgs: (string | number)[] = [];
     if (platformId) {
       finCpxWhere.push(`platform_id = ?`);
@@ -740,13 +752,13 @@ function querySurveyFunnelAndDaily(params: {
       finCpxWhere.push(`created_at >= ?`);
       finCpxArgs.push(sinceIso);
     }
-    const finCpx = db
+    const finCpx = (await db
       .prepare(
         `SELECT COALESCE(SUM(platform_earned_p), 0) AS platform_earned
          FROM platform_financial_ledger
          WHERE ${finCpxWhere.join(' AND ')}`
       )
-      .get(...finCpxArgs) as { platform_earned: number };
+      .get(...finCpxArgs)) as { platform_earned: number };
     cpxPlatformEarnedP = Number(finCpx?.platform_earned ?? 0);
   }
 
@@ -782,7 +794,7 @@ function querySurveyFunnelAndDaily(params: {
     string,
     { completed: number; screenedOut: number; failedQuality: number; earnedP: number; xp: number }
   >();
-  const intDailyRows = db
+  const intDailyRows = (await db
     .prepare(
       `SELECT
         substr(created_at, 1, 10) AS day,
@@ -795,7 +807,7 @@ function querySurveyFunnelAndDaily(params: {
        ${intWhereSql}
        GROUP BY day`
     )
-    .all(...intArgs) as Array<{
+    .all(...intArgs)) as Array<{
       day: string;
       completed: number;
       screened_out: number;
@@ -813,10 +825,10 @@ function querySurveyFunnelAndDaily(params: {
     });
   }
 
-  // Daily series rows for simulated catalog + CPX postback surveys
+  // Daily series rows for simulated catalog + CPX postback surveys (completions, screenouts, reversals)
   const ledgerSimCpxWhere: string[] = [
-    `tx_type = 'survey_credit'`,
-    `reference_type IN ('internal_survey', 'cpx_postback')`,
+    `tx_type IN ('survey_credit', 'survey_reversal')`,
+    `reference_type IN ('internal_survey', 'cpx_postback', 'cpx_screenout', 'cpx_reversal')`,
   ];
   const ledgerSimCpxArgs: (string | number)[] = [];
   if (platformId) {
@@ -836,20 +848,22 @@ function querySurveyFunnelAndDaily(params: {
     string,
     { completed: number; screenedOut: number; earnedP: number; xp: number }
   >();
-  const simCpxDailyRows = db
+  const simCpxDailyRows = (await db
     .prepare(
       `SELECT
         substr(created_at, 1, 10) AS day,
-        COUNT(*) AS completed,
+        COALESCE(SUM(CASE WHEN tx_type = 'survey_credit' AND reference_type IN ('internal_survey', 'cpx_postback') THEN 1 ELSE 0 END), 0) AS completed,
+        COALESCE(SUM(CASE WHEN tx_type = 'survey_credit' AND reference_type = 'cpx_screenout' THEN 1 ELSE 0 END), 0) AS screened_out,
         COALESCE(SUM(amount), 0) AS earned_p,
         COALESCE(SUM(xp_delta), 0) AS xp
        FROM ledger_transactions
        WHERE ${ledgerSimCpxWhere.join(' AND ')}
        GROUP BY day`
     )
-    .all(...ledgerSimCpxArgs) as Array<{
+    .all(...ledgerSimCpxArgs)) as Array<{
       day: string;
       completed: number;
+      screened_out: number;
       earned_p: number;
       xp: number;
     }>;
@@ -857,7 +871,7 @@ function querySurveyFunnelAndDaily(params: {
   for (const r of simCpxDailyRows) {
     dailySimAndCpx.set(r.day, {
       completed: Number(r.completed ?? 0),
-      screenedOut: 0,
+      screenedOut: Number(r.screened_out ?? 0),
       earnedP: Number(r.earned_p ?? 0),
       xp: Number(r.xp ?? 0),
     });
@@ -870,18 +884,18 @@ function querySurveyFunnelAndDaily(params: {
   };
 }
 
-export function getUserAnalyticsSnapshot(
+export async function getUserAnalyticsSnapshot(
   platformId: string,
   userId: string,
   rawTimeframe?: unknown
-): UserAnalyticsSnapshot | null {
-  const user = db
+): Promise<UserAnalyticsSnapshot | null> {
+  const user = (await db
     .prepare(
       `SELECT id, balance, xp, level, profile_completeness_pct, created_at
        FROM platform_users
        WHERE platform_id = ? AND id = ?`
     )
-    .get(platformId, userId) as
+    .get(platformId, userId)) as
     | {
         id: string;
         balance: number;
@@ -894,19 +908,19 @@ export function getUserAnalyticsSnapshot(
 
   if (!user) return null;
 
-  const platformRow = db
+  const platformRow = (await db
     .prepare(`SELECT currency_symbol FROM platforms WHERE id = ?`)
-    .get(platformId) as { currency_symbol: string } | undefined;
+    .get(platformId)) as { currency_symbol: string } | undefined;
 
   const { timeframe, days, sinceIso } = parseAnalyticsTimeframe(rawTimeframe);
-  const { funnel, dailyInternal, dailySimAndCpx } = querySurveyFunnelAndDaily({
+  const { funnel, dailyInternal, dailySimAndCpx } = await querySurveyFunnelAndDaily({
     platformId,
     userId,
     sinceIso,
   });
 
   // Lifetime positive earnings (excluding payout_refund)
-  const lifetimeRow = db
+  const lifetimeRow = (await db
     .prepare(
       `SELECT COALESCE(SUM(
         CASE
@@ -918,7 +932,7 @@ export function getUserAnalyticsSnapshot(
       FROM ledger_transactions
       WHERE platform_id = ? AND user_id = ?`
     )
-    .get(platformId, userId) as { total: number };
+    .get(platformId, userId)) as { total: number };
 
   const currentBalanceP = Number(user.balance ?? 0);
   const lifetimeEarnedP = Math.max(Number(lifetimeRow?.total ?? 0), currentBalanceP);
@@ -929,12 +943,12 @@ export function getUserAnalyticsSnapshot(
     : `platform_id = ? AND user_id = ?`;
   const periodArgs = sinceIso ? [platformId, userId, sinceIso] : [platformId, userId];
 
-  const periodBreakdown = db
+  const periodBreakdown = (await db
     .prepare(
       `SELECT
         COALESCE(SUM(CASE WHEN tx_type = 'survey_credit' AND reference_type = 'internal_survey' AND amount > 0 THEN amount ELSE 0 END), 0) AS simulated_surveys_p,
         COALESCE(SUM(CASE WHEN tx_type = 'survey_credit' AND reference_type IN ('internal_survey_tool', 'internal_survey_screenout') AND amount > 0 THEN amount ELSE 0 END), 0) AS internal_surveys_p,
-        COALESCE(SUM(CASE WHEN tx_type = 'survey_credit' AND reference_type = 'cpx_postback' AND amount > 0 THEN amount ELSE 0 END), 0) AS cpx_p,
+        COALESCE(SUM(CASE WHEN tx_type IN ('survey_credit', 'survey_reversal') AND reference_type IN ('cpx_postback', 'cpx_screenout', 'cpx_reversal') THEN amount ELSE 0 END), 0) AS cpx_p,
         COALESCE(SUM(CASE WHEN tx_type = 'perk_credit' AND amount > 0 THEN amount ELSE 0 END), 0) AS perks_p,
         COALESCE(SUM(CASE WHEN tx_type = 'level_reward' AND amount > 0 THEN amount ELSE 0 END), 0) AS level_rewards_p,
         COALESCE(SUM(CASE WHEN tx_type = 'referral_bonus' AND amount > 0 THEN amount ELSE 0 END), 0) AS referrals_p,
@@ -943,7 +957,7 @@ export function getUserAnalyticsSnapshot(
        FROM ledger_transactions
        WHERE ${periodWhere}`
     )
-    .get(...periodArgs) as {
+    .get(...periodArgs)) as {
       simulated_surveys_p: number;
       internal_surveys_p: number;
       cpx_p: number;
@@ -974,7 +988,7 @@ export function getUserAnalyticsSnapshot(
     earningsBySource.adjustmentsP;
 
   // Payout summary
-  const payoutRow = db
+  const payoutRow = (await db
     .prepare(
       `SELECT
         COALESCE(SUM(CASE WHEN status = 'paid' THEN amount ELSE 0 END), 0) AS paid_total,
@@ -982,38 +996,38 @@ export function getUserAnalyticsSnapshot(
        FROM payout_requests
        WHERE platform_id = ? AND user_id = ?`
     )
-    .get(platformId, userId) as { paid_total: number; pending_total: number };
+    .get(platformId, userId)) as { paid_total: number; pending_total: number };
 
   // Streaks & engagement
-  const checkinRows = db
+  const checkinRows = (await db
     .prepare(`SELECT checkin_date FROM user_checkins WHERE platform_id = ? AND user_id = ? ORDER BY checkin_date ASC`)
-    .all(platformId, userId) as Array<{ checkin_date: string }>;
+    .all(platformId, userId)) as Array<{ checkin_date: string }>;
   const streaks = computeCheckinStreaks(checkinRows.map((r) => r.checkin_date));
 
   const periodCheckinsCount = sinceIso
     ? (
-        db
+        (await db
           .prepare(
             `SELECT COUNT(DISTINCT checkin_date) AS count FROM user_checkins WHERE platform_id = ? AND user_id = ? AND checkin_date >= ?`
           )
-          .get(platformId, userId, sinceIso.slice(0, 10)) as { count: number }
+          .get(platformId, userId, sinceIso.slice(0, 10))) as { count: number }
       ).count
     : streaks.activeDays;
 
-  const perksClaimedRow = db
+  const perksClaimedRow = (await db
     .prepare(
       sinceIso
         ? `SELECT COUNT(*) AS count FROM user_perk_progress WHERE platform_id = ? AND user_id = ? AND claimed_at IS NOT NULL AND claimed_at >= ?`
         : `SELECT COUNT(*) AS count FROM user_perk_progress WHERE platform_id = ? AND user_id = ? AND claimed_at IS NOT NULL`
     )
-    .get(...(sinceIso ? [platformId, userId, sinceIso] : [platformId, userId])) as { count: number };
+    .get(...(sinceIso ? [platformId, userId, sinceIso] : [platformId, userId]))) as { count: number };
 
-  const referralsRow = db
+  const referralsRow = (await db
     .prepare(`SELECT COUNT(*) AS count FROM platform_users WHERE platform_id = ? AND referred_by = ?`)
-    .get(platformId, userId) as { count: number };
+    .get(platformId, userId)) as { count: number };
 
   // Daily ledger earnings (all positive earnings per day)
-  const ledgerDailyRows = db
+  const ledgerDailyRows = (await db
     .prepare(
       `SELECT
         substr(created_at, 1, 10) AS day,
@@ -1029,7 +1043,7 @@ export function getUserAnalyticsSnapshot(
        WHERE ${periodWhere}
        GROUP BY day`
     )
-    .all(...periodArgs) as Array<{ day: string; earned_p: number; xp_earned: number }>;
+    .all(...periodArgs)) as Array<{ day: string; earned_p: number; xp_earned: number }>;
 
   const ledgerDailyMap = new Map<string, { earnedP: number; xpEarned: number }>();
   for (const r of ledgerDailyRows) {
@@ -1058,7 +1072,7 @@ export function getUserAnalyticsSnapshot(
   const avgEarnedPerSurveyP = funnel.completed > 0 ? Math.round(surveyEarnedTotal / funnel.completed) : 0;
 
   const totalXp = Number(user.xp ?? 0);
-  const levelProgress = computeLevelStateForXp(platformId, totalXp);
+  const levelProgress = await computeLevelStateForXp(platformId, totalXp);
 
   return {
     platformId,
@@ -1088,11 +1102,11 @@ export function getUserAnalyticsSnapshot(
       memberSince: String(user.created_at),
     },
     dailySeries,
-    arena: queryArenaSlot({ platformId, userId, sinceIso, days }),
+    arena: await queryArenaSlot({ platformId, userId, sinceIso, days }),
   };
 }
 
-function queryCohortCounts(platformId?: string, sinceIso: string | null = null) {
+async function queryCohortCounts(platformId?: string, sinceIso: string | null = null) {
   const now = Date.now();
   const iso1d = new Date(now - 1 * 86_400_000).toISOString().slice(0, 10);
   const iso7d = new Date(now - 7 * 86_400_000).toISOString().slice(0, 10);
@@ -1100,14 +1114,14 @@ function queryCohortCounts(platformId?: string, sinceIso: string | null = null) 
 
   const userWhere = platformId ? `WHERE platform_id = ?` : '';
   const userArgs = platformId ? [platformId] : [];
-  const totals = db
+  const totals = (await db
     .prepare(
       `SELECT
         COUNT(*) AS total_users,
         COALESCE(AVG(profile_completeness_pct), 0) AS avg_completeness
        FROM platform_users ${userWhere}`
     )
-    .get(...userArgs) as { total_users: number; avg_completeness: number };
+    .get(...userArgs)) as { total_users: number; avg_completeness: number };
 
   const newWhere = [
     ...(platformId ? [`platform_id = ?`] : []),
@@ -1117,11 +1131,11 @@ function queryCohortCounts(platformId?: string, sinceIso: string | null = null) 
     ...(platformId ? [platformId] : []),
     ...(sinceIso ? [sinceIso] : []),
   ];
-  const newRow = db
+  const newRow = (await db
     .prepare(`SELECT COUNT(*) AS count FROM platform_users ${newWhere.length ? `WHERE ${newWhere.join(' AND ')}` : ''}`)
-    .get(...newArgs) as { count: number };
+    .get(...newArgs)) as { count: number };
 
-  const checkinCount = (sinceDay: string | null) => {
+  const checkinCount = async (sinceDay: string | null) => {
     const cWhere = [
       ...(platformId ? [`platform_id = ?`] : []),
       ...(sinceDay ? [`checkin_date >= ?`] : []),
@@ -1130,12 +1144,12 @@ function queryCohortCounts(platformId?: string, sinceIso: string | null = null) 
       ...(platformId ? [platformId] : []),
       ...(sinceDay ? [sinceDay] : []),
     ];
-    const r = db
+    const r = (await db
       .prepare(
         `SELECT COUNT(DISTINCT ${platformId ? 'user_id' : "platform_id || ':' || user_id"}) AS count
          FROM user_checkins ${cWhere.length ? `WHERE ${cWhere.join(' AND ')}` : ''}`
       )
-      .get(...cArgs) as { count: number };
+      .get(...cArgs)) as { count: number };
     return Number(r?.count ?? 0);
   };
 
@@ -1143,20 +1157,20 @@ function queryCohortCounts(platformId?: string, sinceIso: string | null = null) 
     totalUsers: Number(totals?.total_users ?? 0),
     newUsersInRange: Number(newRow?.count ?? 0),
     avgProfileCompletenessPct: Math.round(Number(totals?.avg_completeness ?? 0)),
-    dau: checkinCount(iso1d),
-    wau: checkinCount(iso7d),
-    mau: checkinCount(iso30d),
-    activeUsersInRange: checkinCount(sinceIso ? sinceIso.slice(0, 10) : null),
+    dau: await checkinCount(iso1d),
+    wau: await checkinCount(iso7d),
+    mau: await checkinCount(iso30d),
+    activeUsersInRange: await checkinCount(sinceIso ? sinceIso.slice(0, 10) : null),
   };
 }
 
-function buildAdminDailySeries(params: {
+async function buildAdminDailySeries(params: {
   platformId?: string;
   sinceIso: string | null;
   days: number | null;
   dailyInternal: Map<string, { completed: number; screenedOut: number; failedQuality: number; earnedP: number; xp: number }>;
   dailySimAndCpx: Map<string, { completed: number; screenedOut: number; earnedP: number; xp: number }>;
-}): AdminAnalyticsDailyPoint[] {
+}): Promise<AdminAnalyticsDailyPoint[]> {
   const { platformId, sinceIso, days, dailyInternal, dailySimAndCpx } = params;
 
   const finWhere: string[] = [];
@@ -1170,7 +1184,7 @@ function buildAdminDailySeries(params: {
     finArgs.push(sinceIso);
   }
   const finWhereSql = finWhere.length ? `WHERE ${finWhere.join(' AND ')}` : '';
-  const finRows = db
+  const finRows = (await db
     .prepare(
       `SELECT
         substr(created_at, 1, 10) AS day,
@@ -1180,7 +1194,7 @@ function buildAdminDailySeries(params: {
        ${finWhereSql}
        GROUP BY day`
     )
-    .all(...finArgs) as Array<{ day: string; user_earned: number; platform_earned: number }>;
+    .all(...finArgs)) as Array<{ day: string; user_earned: number; platform_earned: number }>;
 
   const finMap = new Map<string, { userEarnedP: number; platformEarnedP: number }>();
   for (const r of finRows) {
@@ -1200,14 +1214,14 @@ function buildAdminDailySeries(params: {
     cWhere.push(`checkin_date >= ?`);
     cArgs.push(sinceIso.slice(0, 10));
   }
-  const checkinRows = db
+  const checkinRows = (await db
     .prepare(
       `SELECT checkin_date AS day, COUNT(DISTINCT ${platformId ? 'user_id' : "platform_id || ':' || user_id"}) AS active_users
        FROM user_checkins
        ${cWhere.length ? `WHERE ${cWhere.join(' AND ')}` : ''}
        GROUP BY day`
     )
-    .all(...cArgs) as Array<{ day: string; active_users: number }>;
+    .all(...cArgs)) as Array<{ day: string; active_users: number }>;
 
   const checkinMap = new Map<string, number>();
   for (const r of checkinRows) {
@@ -1242,25 +1256,25 @@ function buildAdminDailySeries(params: {
   });
 }
 
-export function getPlatformAnalyticsSnapshot(
+export async function getPlatformAnalyticsSnapshot(
   platformId: string,
   rawTimeframe?: unknown
-): PlatformAnalyticsSnapshot | null {
-  const platform = db
+): Promise<PlatformAnalyticsSnapshot | null> {
+  const platform = (await db
     .prepare(`SELECT id, name, currency_symbol FROM platforms WHERE id = ?`)
-    .get(platformId) as { id: string; name: string; currency_symbol: string } | undefined;
+    .get(platformId)) as { id: string; name: string; currency_symbol: string } | undefined;
 
   if (!platform) return null;
 
   const { timeframe, days, sinceIso } = parseAnalyticsTimeframe(rawTimeframe);
-  const cohorts = queryCohortCounts(platformId, sinceIso);
-  const { funnel, dailyInternal, dailySimAndCpx } = querySurveyFunnelAndDaily({
+  const cohorts = await queryCohortCounts(platformId, sinceIso);
+  const { funnel, dailyInternal, dailySimAndCpx } = await querySurveyFunnelAndDaily({
     platformId,
     sinceIso,
   });
 
   // Positive earnings & platform revenue in period
-  const ledgerEarnedRow = db
+  const ledgerEarnedRow = (await db
     .prepare(
       `SELECT COALESCE(SUM(
         CASE
@@ -1272,58 +1286,59 @@ export function getPlatformAnalyticsSnapshot(
       FROM ledger_transactions
       WHERE platform_id = ? ${sinceIso ? 'AND created_at >= ?' : ''}`
     )
-    .get(...(sinceIso ? [platformId, sinceIso] : [platformId])) as { total: number };
+    .get(...(sinceIso ? [platformId, sinceIso] : [platformId]))) as { total: number };
 
-  const finRevRow = db
+  const finRevRow = (await db
     .prepare(
       `SELECT COALESCE(SUM(platform_earned_p), 0) AS total
        FROM platform_financial_ledger
        WHERE platform_id = ? ${sinceIso ? 'AND created_at >= ?' : ''}`
     )
-    .get(...(sinceIso ? [platformId, sinceIso] : [platformId])) as { total: number };
+    .get(...(sinceIso ? [platformId, sinceIso] : [platformId]))) as { total: number };
 
-  const payoutPaidRow = db
+  const payoutPaidRow = (await db
     .prepare(
       `SELECT COALESCE(SUM(amount), 0) AS paid_total
        FROM payout_requests
        WHERE platform_id = ? AND status = 'paid' ${sinceIso ? 'AND processed_at >= ?' : ''}`
     )
-    .get(...(sinceIso ? [platformId, sinceIso] : [platformId])) as { paid_total: number };
+    .get(...(sinceIso ? [platformId, sinceIso] : [platformId]))) as { paid_total: number };
 
-  const pendingRow = db
+  const pendingRow = (await db
     .prepare(
       `SELECT COALESCE(SUM(amount), 0) AS pending_total
        FROM payout_requests
        WHERE platform_id = ? AND status IN ('pending', 'approved')`
     )
-    .get(platformId) as { pending_total: number };
+    .get(platformId)) as { pending_total: number };
 
-  const financeSnap = getPlatformFinanceSnapshot(platformId, { limit: 1 });
+  const financeSnap = await getPlatformFinanceSnapshot(platformId, { limit: 1 });
 
   // Per-survey breakdown: native internal surveys + simulated catalog surveys
-  const internalSurveys = db
+  const internalSurveys = (await db
     .prepare(
       `SELECT id, title, scope, is_active
        FROM internal_surveys
        WHERE (platform_id = ? OR scope = 'global')
        ORDER BY created_at DESC`
     )
-    .all(platformId) as Array<{ id: string; title: string; scope: string; is_active: number }>;
+    .all(platformId)) as Array<{ id: string; title: string; scope: string; is_active: number }>;
 
-  const internalSurveyRows: PlatformSurveyBreakdownRow[] = internalSurveys.map((s) => {
-    const agg = db
-      .prepare(
-        `SELECT
-          COUNT(*) AS attempts,
-          COALESCE(SUM(CASE WHEN outcome = 'completed' THEN 1 ELSE 0 END), 0) AS completed,
-          COALESCE(SUM(CASE WHEN outcome = 'screened_out' THEN 1 ELSE 0 END), 0) AS screened_out,
-          COALESCE(SUM(CASE WHEN outcome = 'failed_quality' THEN 1 ELSE 0 END), 0) AS failed_quality,
-          COALESCE(SUM(reward_credited), 0) AS user_paid,
-          AVG(quality_score) AS avg_quality
-         FROM internal_survey_completions
-         WHERE survey_id = ? AND platform_id = ? ${sinceIso ? 'AND created_at >= ?' : ''}`
-      )
-      .get(...(sinceIso ? [s.id, platformId, sinceIso] : [s.id, platformId])) as {
+  const internalSurveyRows: PlatformSurveyBreakdownRow[] = await Promise.all(
+    internalSurveys.map(async (s) => {
+      const agg = (await db
+        .prepare(
+          `SELECT
+            COUNT(*) AS attempts,
+            COALESCE(SUM(CASE WHEN outcome = 'completed' THEN 1 ELSE 0 END), 0) AS completed,
+            COALESCE(SUM(CASE WHEN outcome = 'screened_out' THEN 1 ELSE 0 END), 0) AS screened_out,
+            COALESCE(SUM(CASE WHEN outcome = 'failed_quality' THEN 1 ELSE 0 END), 0) AS failed_quality,
+            COALESCE(SUM(reward_credited), 0) AS user_paid,
+            AVG(quality_score) AS avg_quality
+           FROM internal_survey_completions
+           WHERE survey_id = ? AND platform_id = ? ${sinceIso ? 'AND created_at >= ?' : ''}`
+        )
+        .get(...(sinceIso ? [s.id, platformId, sinceIso] : [s.id, platformId]))) as {
         attempts: number;
         completed: number;
         screened_out: number;
@@ -1331,54 +1346,57 @@ export function getPlatformAnalyticsSnapshot(
         user_paid: number;
         avg_quality: number | null;
       };
-    const attempts = Number(agg?.attempts ?? 0);
-    const completed = Number(agg?.completed ?? 0);
-    return {
-      id: s.id,
-      title: s.title,
-      source: 'internal',
-      scope: s.scope,
-      attempts,
-      completed,
-      screenedOut: Number(agg?.screened_out ?? 0),
-      failedQuality: Number(agg?.failed_quality ?? 0),
-      completionRatePct: pct(completed, attempts),
-      userPaidP: Number(agg?.user_paid ?? 0),
-      avgQualityScore: agg?.avg_quality !== null && agg?.avg_quality !== undefined ? Math.round(Number(agg.avg_quality)) : null,
-      isActive: Boolean(s.is_active),
-    };
-  });
+      const attempts = Number(agg?.attempts ?? 0);
+      const completed = Number(agg?.completed ?? 0);
+      return {
+        id: s.id,
+        title: s.title,
+        source: 'internal',
+        scope: s.scope,
+        attempts,
+        completed,
+        screenedOut: Number(agg?.screened_out ?? 0),
+        failedQuality: Number(agg?.failed_quality ?? 0),
+        completionRatePct: pct(completed, attempts),
+        userPaidP: Number(agg?.user_paid ?? 0),
+        avgQualityScore: agg?.avg_quality !== null && agg?.avg_quality !== undefined ? Math.round(Number(agg.avg_quality)) : null,
+        isActive: Boolean(s.is_active),
+      };
+    })
+  );
 
-  const simSurveys = db
+  const simSurveys = (await db
     .prepare(`SELECT id, title, is_active FROM surveys WHERE platform_id = ? ORDER BY created_at DESC`)
-    .all(platformId) as Array<{ id: string; title: string; is_active: number }>;
+    .all(platformId)) as Array<{ id: string; title: string; is_active: number }>;
 
-  const simSurveyRows: PlatformSurveyBreakdownRow[] = simSurveys.map((s) => {
-    const agg = db
-      .prepare(
-        `SELECT COUNT(*) AS completed, COALESCE(SUM(amount), 0) AS user_paid
-         FROM ledger_transactions
-         WHERE platform_id = ? AND tx_type = 'survey_credit' AND reference_type = 'internal_survey' AND reference_id = ? ${sinceIso ? 'AND created_at >= ?' : ''}`
-      )
-      .get(...(sinceIso ? [platformId, s.id, sinceIso] : [platformId, s.id])) as {
+  const simSurveyRows: PlatformSurveyBreakdownRow[] = await Promise.all(
+    simSurveys.map(async (s) => {
+      const agg = (await db
+        .prepare(
+          `SELECT COUNT(*) AS completed, COALESCE(SUM(amount), 0) AS user_paid
+           FROM ledger_transactions
+           WHERE platform_id = ? AND tx_type = 'survey_credit' AND reference_type = 'internal_survey' AND reference_id = ? ${sinceIso ? 'AND created_at >= ?' : ''}`
+        )
+        .get(...(sinceIso ? [platformId, s.id, sinceIso] : [platformId, s.id]))) as {
         completed: number;
         user_paid: number;
       };
-    const completed = Number(agg?.completed ?? 0);
-    return {
-      id: s.id,
-      title: s.title,
-      source: 'simulated_catalog',
-      attempts: completed,
-      completed,
-      screenedOut: 0,
-      failedQuality: 0,
-      completionRatePct: completed > 0 ? 100 : 0,
-      userPaidP: Number(agg?.user_paid ?? 0),
-      avgQualityScore: null,
-      isActive: Boolean(s.is_active),
-    };
-  });
+      const completed = Number(agg?.completed ?? 0);
+      return {
+        id: s.id,
+        title: s.title,
+        source: 'simulated_catalog',
+        attempts: completed,
+        completed,
+        screenedOut: 0,
+        failedQuality: 0,
+        completionRatePct: completed > 0 ? 100 : 0,
+        userPaidP: Number(agg?.user_paid ?? 0),
+        avgQualityScore: null,
+        isActive: Boolean(s.is_active),
+      };
+    })
+  );
 
   const topSurveys = [...internalSurveyRows, ...simSurveyRows].sort(
     (a, b) => b.attempts - a.attempts || b.userPaidP - a.userPaidP
@@ -1412,28 +1430,28 @@ export function getPlatformAnalyticsSnapshot(
       healthStatus: financeSnap.healthStatus,
     },
     topSurveys,
-    dailySeries: buildAdminDailySeries({
+    dailySeries: await buildAdminDailySeries({
       platformId,
       sinceIso,
       days,
       dailyInternal,
       dailySimAndCpx,
     }),
-    arena: queryArenaSlot({ platformId, sinceIso, days }),
+    arena: await queryArenaSlot({ platformId, sinceIso, days }),
   };
 }
 
-export function getGlobalAnalyticsSnapshot(rawTimeframe?: unknown): GlobalAnalyticsSnapshot {
+export async function getGlobalAnalyticsSnapshot(rawTimeframe?: unknown): Promise<GlobalAnalyticsSnapshot> {
   const { timeframe, days, sinceIso } = parseAnalyticsTimeframe(rawTimeframe);
 
-  const platformList = db
+  const platformList = (await db
     .prepare(`SELECT id, name, currency_symbol, is_active FROM platforms ORDER BY created_at ASC`)
-    .all() as Array<{ id: string; name: string; currency_symbol: string; is_active: number }>;
+    .all()) as Array<{ id: string; name: string; currency_symbol: string; is_active: number }>;
 
-  const cohorts = queryCohortCounts(undefined, sinceIso);
-  const { funnel, dailyInternal, dailySimAndCpx } = querySurveyFunnelAndDaily({ sinceIso });
+  const cohorts = await queryCohortCounts(undefined, sinceIso);
+  const { funnel, dailyInternal, dailySimAndCpx } = await querySurveyFunnelAndDaily({ sinceIso });
 
-  const ledgerEarnedRow = db
+  const ledgerEarnedRow = (await db
     .prepare(
       `SELECT COALESCE(SUM(
         CASE
@@ -1445,62 +1463,64 @@ export function getGlobalAnalyticsSnapshot(rawTimeframe?: unknown): GlobalAnalyt
       FROM ledger_transactions
       ${sinceIso ? 'WHERE created_at >= ?' : ''}`
     )
-    .get(...(sinceIso ? [sinceIso] : [])) as { total: number };
+    .get(...(sinceIso ? [sinceIso] : []))) as { total: number };
 
-  const finRevRow = db
+  const finRevRow = (await db
     .prepare(
       `SELECT COALESCE(SUM(platform_earned_p), 0) AS total
        FROM platform_financial_ledger
        ${sinceIso ? 'WHERE created_at >= ?' : ''}`
     )
-    .get(...(sinceIso ? [sinceIso] : [])) as { total: number };
+    .get(...(sinceIso ? [sinceIso] : []))) as { total: number };
 
-  const payoutPaidRow = db
+  const payoutPaidRow = (await db
     .prepare(
       `SELECT COALESCE(SUM(amount), 0) AS paid_total
        FROM payout_requests
        WHERE status = 'paid' ${sinceIso ? 'AND processed_at >= ?' : ''}`
     )
-    .get(...(sinceIso ? [sinceIso] : [])) as { paid_total: number };
+    .get(...(sinceIso ? [sinceIso] : []))) as { paid_total: number };
 
-  const pendingRow = db
+  const pendingRow = (await db
     .prepare(
       `SELECT COALESCE(SUM(amount), 0) AS pending_total
        FROM payout_requests
        WHERE status IN ('pending', 'approved')`
     )
-    .get() as { pending_total: number };
+    .get()) as { pending_total: number };
 
   let totalMasterBalanceP = 0;
   let totalAvailableBalanceP = 0;
   let totalUserLiabilityP = 0;
 
-  const platformRows: GlobalPlatformComparisonRow[] = platformList.map((p) => {
-    const pSnap = getPlatformAnalyticsSnapshot(p.id, timeframe);
-    if (pSnap) {
-      totalMasterBalanceP += pSnap.treasury.masterBalanceP;
-      totalAvailableBalanceP += pSnap.treasury.availableBalanceP;
-      totalUserLiabilityP += pSnap.treasury.totalUserLiabilityP;
-    }
-    return {
-      platformId: p.id,
-      platformName: p.name,
-      currencySymbol: p.currency_symbol ?? 'P',
-      isActive: Boolean(p.is_active),
-      totalUsers: pSnap?.summary.totalUsers ?? 0,
-      activeUsersInRange: pSnap?.summary.activeUsersInRange ?? 0,
-      totalAttempts: pSnap?.surveys.totalAttempts ?? 0,
-      completed: pSnap?.surveys.completed ?? 0,
-      screenedOut: pSnap?.surveys.screenedOut ?? 0,
-      failedQuality: pSnap?.surveys.failedQuality ?? 0,
-      completionRatePct: pSnap?.surveys.completionRatePct ?? 0,
-      userEarnedP: pSnap?.summary.totalUserEarnedP ?? 0,
-      platformEarnedP: pSnap?.summary.totalPlatformEarnedP ?? 0,
-      masterBalanceP: pSnap?.treasury.masterBalanceP ?? 0,
-      availableBalanceP: pSnap?.treasury.availableBalanceP ?? 0,
-      healthStatus: pSnap?.treasury.healthStatus ?? 'healthy',
-    };
-  });
+  const platformRows: GlobalPlatformComparisonRow[] = await Promise.all(
+    platformList.map(async (p) => {
+      const pSnap = await getPlatformAnalyticsSnapshot(p.id, timeframe);
+      if (pSnap) {
+        totalMasterBalanceP += pSnap.treasury.masterBalanceP;
+        totalAvailableBalanceP += pSnap.treasury.availableBalanceP;
+        totalUserLiabilityP += pSnap.treasury.totalUserLiabilityP;
+      }
+      return {
+        platformId: p.id,
+        platformName: p.name,
+        currencySymbol: p.currency_symbol ?? 'P',
+        isActive: Boolean(p.is_active),
+        totalUsers: pSnap?.summary.totalUsers ?? 0,
+        activeUsersInRange: pSnap?.summary.activeUsersInRange ?? 0,
+        totalAttempts: pSnap?.surveys.totalAttempts ?? 0,
+        completed: pSnap?.surveys.completed ?? 0,
+        screenedOut: pSnap?.surveys.screenedOut ?? 0,
+        failedQuality: pSnap?.surveys.failedQuality ?? 0,
+        completionRatePct: pSnap?.surveys.completionRatePct ?? 0,
+        userEarnedP: pSnap?.summary.totalUserEarnedP ?? 0,
+        platformEarnedP: pSnap?.summary.totalPlatformEarnedP ?? 0,
+        masterBalanceP: pSnap?.treasury.masterBalanceP ?? 0,
+        availableBalanceP: pSnap?.treasury.availableBalanceP ?? 0,
+        healthStatus: pSnap?.treasury.healthStatus ?? 'healthy',
+      };
+    })
+  );
 
   return {
     timeframe,
@@ -1525,12 +1545,12 @@ export function getGlobalAnalyticsSnapshot(rawTimeframe?: unknown): GlobalAnalyt
     },
     surveys: funnel,
     platforms: platformRows,
-    dailySeries: buildAdminDailySeries({
+    dailySeries: await buildAdminDailySeries({
       sinceIso,
       days,
       dailyInternal,
       dailySimAndCpx,
     }),
-    arena: queryArenaSlot({ sinceIso, days }),
+    arena: await queryArenaSlot({ sinceIso, days }),
   };
 }

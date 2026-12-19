@@ -648,6 +648,8 @@ export type FinancePoolsBalance = Record<FinancePoolKey, number>;
 
 export type FinanceEntryType =
   | 'third_party_revenue'
+  | 'third_party_screenout'
+  | 'third_party_reversal'
   | 'third_party_settlement'
   | 'internal_survey_payout'
   | 'internal_survey_screenout'
@@ -1520,7 +1522,7 @@ export interface AdminSystemEnvStatus {
   appEnv: 'local' | 'test' | 'live';
   devSeedsEnabled: boolean;
   mirrorExportAllowed: boolean;
-  databaseEngine: 'sqlite';
+  databaseEngine: 'postgres' | 'sqlite';
   mirrorConfig: {
     configured: boolean;
     targetHost: string | null;
@@ -1534,5 +1536,92 @@ export interface AdminSystemEnvStatus {
     rowsSynced: number;
     note: string;
   };
+}
+
+export type ThirdPartyProviderId = 'cpx' | 'bitlabs' | 'inbrain' | 'pollfish';
+
+export interface ThirdPartyXpPair {
+  successXp: number;
+  screenoutXp: number;
+}
+
+export type ThirdPartyXpSource =
+  | 'global_master'
+  | 'global_provider'
+  | 'platform_master'
+  | 'platform_provider';
+
+export interface AdminThirdPartyProviderSnapshot {
+  id: ThirdPartyProviderId;
+  name: string;
+  tagline: string;
+  featureKey: string;
+  integrated: boolean;
+  secretEnvName: string | null;
+  secretConfigured: boolean;
+  usdRateConfigured: boolean;
+  usdToLocalRate: number | null;
+  callbackUrlTemplate: string | null;
+  callbackNotes: string;
+  gate: {
+    effective: FeatureSettings;
+    source: 'global' | 'platform';
+    globalValue: FeatureSettings;
+    platformOverride: FeatureSettings | null;
+  };
+  xp: {
+    effective: ThirdPartyXpPair;
+    source: ThirdPartyXpSource;
+    masterBaseline: ThirdPartyXpPair;
+    hasGlobalProviderOverride: boolean;
+    globalProviderOverride: Partial<ThirdPartyXpPair> | null;
+    hasPlatformProviderOverride: boolean;
+    platformProviderOverride: Partial<ThirdPartyXpPair> | null;
+  };
+  stats: {
+    totalEvents: number;
+    credited: number;
+    screenouts: number;
+    reversals: number;
+    rejected: number;
+  };
+}
+
+export interface AdminThirdPartySurveysOverview {
+  scope: 'global' | string;
+  platformId: string | null;
+  platformName: string | null;
+  platformApiHost: string | null;
+  masterGate: {
+    effective: FeatureSettings;
+    source: 'global' | 'platform';
+    globalValue: FeatureSettings;
+    platformOverride: FeatureSettings | null;
+  };
+  masterXp: {
+    effective: ThirdPartyXpPair;
+    source: 'global' | 'platform';
+    globalValue: ThirdPartyXpPair;
+    platformOverride: Partial<ThirdPartyXpPair> | null;
+  };
+  providers: AdminThirdPartyProviderSnapshot[];
+}
+
+export interface AdminPostbackEventRecord {
+  id: string;
+  platformId: string;
+  provider: string;
+  externalTxId: string;
+  userId: string | null;
+  signatureValid: boolean;
+  processingStatus: string;
+  parsedQuery: Record<string, string>;
+  createdAt: string;
+}
+
+export interface AdminPostbackLogResponse {
+  items: AdminPostbackEventRecord[];
+  total: number;
+  statuses: string[];
 }
 

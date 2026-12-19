@@ -110,7 +110,7 @@ All endpoints below require Platform Client context (`requirePlatformClient`) an
 | `GET` | `/v1/levels` | User Bearer | Returns level curve configuration, Milestone Pass levels, user XP progress, unlocks, and claimable rewards. |
 | `POST` | `/v1/levels/:levelNumber/claim` | User Bearer | Body: `{ rewardId }`. Atomically claims a `manual_claim` level reward (currency or XP) with idempotency key protection and finance ledger sync. |
 | `GET` | `/v1/payouts` | User Bearer | Lists the current user's payout requests (`pending`, `approved`, `paid`, `rejected`). |
-| `POST` | `/v1/payouts` | User Bearer, `10/m`, Turnstile | Body: `{ method: "paypal" \| "bank" \| "crypto", destination, amount, turnstileToken? }`. Validates minimums (with level payout-min discount), checks payout holds, atomically debits `payout_hold`, and queues payout. |
+| `POST` | `/v1/payouts` | User Bearer, `10/m`, Turnstile | Body: `{ method: "paypal" \| "bank" \| "crypto", destination, amount, turnstileToken? }`. Enforces `feature.payouts` gate (`403 PAYOUTS_UNAVAILABLE` when `disabled`/`hidden`, including during onboarding lock), validates minimums (with level payout-min discount), checks payout holds, atomically debits `payout_hold`, and queues payout. |
 
 ### 4.3 Internal Surveys (User Flow)
 | Method | Path | Auth / Limits | Request / Notes |
@@ -150,7 +150,7 @@ Guarded by `requirePlatformContext` + `requireSS` (`platformId === "ss"`):
 | `GET` | `/v1/leaderboard` | User Bearer | Returns SocialSurveys global user XP/earnings leaderboard with current user rank. |
 | `GET` | `/v1/chat` | User Bearer | Returns recent global/chat room messages. |
 | `POST` | `/v1/chat` | User Bearer, `30/m` | Body: `{ body, room? }`. Enforces minimum chat level gate, rate limits, and posts sanitized message. |
-| `GET` | `/v1/callbacks/cpx` | CPX HMAC (`hash`) | Public S2S callback for CPX Research survey completions & reversals (`status=1` credit / `status=2` reversal), verifying `CPX_POSTBACK_SECRET` MD5 signature and recording `third_party_revenue`. |
+| `GET` | `/v1/callbacks/cpx` | CPX HMAC (`hash` / `secure_hash`) | Public S2S callback for CPX Research completions (`status=1` → `third_party_revenue`), screenouts (`type`/`event`/`status=screenout`, `status=3`, or `is_screenout=1` → `third_party_screenout`, supporting user credit, platform-only receivable, split, or zero-value log), and chargeback reversals (`status=2` → `third_party_reversal` + `survey_reversal`, capped at available balance with shortfall absorbed from `reserve`). Awards configurable flat XP via 4-tier Master → Provider inheritance (`global master` → `global provider override` → `platform master override` → `platform provider override`). Resolves platform share from explicit platform/gross params, `amount_usd` × `CPX_USD_TO_LOCAL_RATE`, or equal 50/50 fallback; verifies `CPX_POSTBACK_SECRET` MD5 signature before deduplication. |
 
 ---
 
@@ -221,6 +221,13 @@ Requires Staff Bearer JWT (`requireStaffAuth`) with RBAC roles (`super_admin`, `
 | `POST` | `/v1/admin/:platformId/arena/replays/:replayId/review` | `maintainer`+ | Reviews flagged replay (`decision: "approve" \| "void"`), updating entry status and optionally triggering auto-settlement. |
 | `POST` | `/v1/admin/:platformId/arena/legal-docs` | `platform_admin`+ | Publishes new versioned `master_terms`, `game_rules`, `eula`, or `privacy_policy`. |
 
+### 6.5 Third-Party Surveys Studio (`3P`)
+| Method | Path | Min Role | Description |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/v1/admin/3p-surveys/overview?scope=global\|:platformId` | Any Staff (platform-scoped) | Returns master `feature.3p_surveys` gate, Master 3P XP baseline, all registered providers (`cpx`, `bitlabs`, `inbrain`, `pollfish`) with resolved gates, Master-to-Provider XP inheritance, read-only secret/rate readiness booleans, callback URL template, and event counts. |
+| `PUT` | `/v1/admin/3p-surveys/config` | `maintainer`+ (`super_admin` for `global`) | Updates master gate, master XP baseline, and/or per-provider gates & XP overrides (`null` resets to inherited Global/Master value). Writes immutable audit logs (`3p_surveys.config.update`). |
+| `GET` | `/v1/admin/3p-surveys/postbacks` | Any Staff (platform-scoped) | Filterable, paginated postback event log (`?platformId&provider&status&search&limit`, max `100`). Redacts sensitive query params (`hash`, `secure_hash`, `secret`, `token`, `signature`, keys). |
+
 ---
 
 ## 7. Runtime Environment & System Mirror APIs *(Implemented)*
@@ -238,6 +245,8 @@ Environment configuration (`server/env.ts`) and startup Test-DB hydration (`serv
 | `POST` `/v1/system/arena-sweep` | Core Scope + `X-Sweep-Secret` | Scheduled Arena sweep hook for scale-to-zero hosting (e.g. Cloud Scheduler). Body: `{ platformId?: string }` (omit or `"all"` for all active platforms). Fails closed with `503 SWEEP_SECRET_NOT_CONFIGURED` if `ARENA_SWEEP_SECRET` is `< 16` chars, and `403 INVALID_SWEEP_SECRET` on constant-time mismatch. |
 | `ARENA_SWEEP_SECRET` | `>= 16` char Shared Secret | Authenticates `X-Sweep-Secret` on `POST /v1/system/arena-sweep`. |
 | `JWT_SECRET` | `>= 16` char Persistent Secret | Required in `test`/`live` so server restarts preserve sessions and decryption of stored `platform_api_keys` (warns on startup if unset outside `local`). |
-| `SERVE_STATIC` | API Container Flag | Set to `false` on standalone API-only deployments (Cloud Run `Dockerfile`) so Express serves strictly `/v1/*`. |
+| `CPX_POSTBACK_SECRET` | Shared Secret | Shared secret from CPX Research dashboard used to verify MD5 `hash`/`secure_hash` on `GET /v1/callbacks/cpx`. |
+| `CPX_USD_TO_LOCAL_RATE` | Optional Numeric Config | Optional points-per-1-USD conversion rate so `GET /v1/callbacks/cpx` calculates exact platform share from `amount_usd`. |
+| `SERVE_STATIC` | API Container Flag | Set to `false` on standalone API-only deployments (`ci-deploy.yml`) so Express serves strictly `/v1/*`; defaults to `true` in `Dockerfile` so full-stack Cloud Run deploys serve the built SPA. |
 | `VITE_APP_TARGET` | Frontend Build Flag | `all` (default in AI Studio/local) \| `user` (locks out & lazy-excludes Admin UI, hides Staff Portal link) \| `admin` (boots straight into `AdminConsole` at `/` with Back/Exit hidden). |
 

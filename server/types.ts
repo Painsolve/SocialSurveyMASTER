@@ -19,6 +19,17 @@ export interface BoostScheduleRule {
   minLevel?: number;
 }
 
+export type ThirdPartyProviderId = 'cpx' | 'bitlabs' | 'inbrain' | 'pollfish';
+
+export interface ThirdPartyXpPair {
+  successXp: number;
+  screenoutXp: number;
+}
+
+export interface ThirdPartyXpConfig extends ThirdPartyXpPair {
+  providers?: Partial<Record<ThirdPartyProviderId, Partial<ThirdPartyXpPair>>>;
+}
+
 export interface PlatformRatesConfig {
   defaultBoostPct: number;
   boostSchedule?: BoostScheduleRule | null;
@@ -28,6 +39,7 @@ export interface PlatformRatesConfig {
     bank: number;
     crypto: number;
   };
+  thirdPartyXp?: ThirdPartyXpConfig;
 }
 
 export interface ConfigValues {
@@ -65,6 +77,7 @@ export interface ResolvedUserConfig {
       bank: number;
       crypto: number;
     };
+    thirdPartyXp?: ThirdPartyXpConfig;
   };
 }
 
@@ -419,6 +432,8 @@ export type FinancePoolsBalance = Record<FinancePoolKey, number>;
 
 export type FinanceEntryType =
   | 'third_party_revenue'
+  | 'third_party_screenout'
+  | 'third_party_reversal'
   | 'third_party_settlement'
   | 'internal_survey_payout'
   | 'internal_survey_screenout'

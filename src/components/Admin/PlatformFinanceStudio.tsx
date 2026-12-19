@@ -142,6 +142,8 @@ const POOL_META: Record<
 
 const ENTRY_TYPE_LABELS: Record<FinanceEntryType, string> = {
   third_party_revenue: '3P Survey Credited',
+  third_party_screenout: '3P Screen-Out',
+  third_party_reversal: '3P Survey Reversed',
   third_party_settlement: '3P Wire Settlement',
   internal_survey_payout: 'Internal Survey Payout',
   internal_survey_screenout: 'Internal Screen-Out',

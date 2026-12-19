@@ -46,6 +46,7 @@ import FloatingSaveBar from '../FloatingSaveBar';
 import LevelStudio from './LevelStudio';
 import PerkStudio from './PerkStudio';
 import InternalSurveyStudio from './InternalSurveyStudio';
+import ThirdPartySurveyStudio from './ThirdPartySurveyStudio';
 import PlatformFinanceStudio from './PlatformFinanceStudio';
 import AdminAnalyticsStudio from './AdminAnalyticsStudio';
 import PlatformSecurityPanel from './PlatformSecurityPanel';
@@ -92,7 +93,7 @@ type AdminTabId =
   | 'finance'
   | 'analytics'
   | 'arena'
-  | 'internal_surveys'
+  | 'surveys'
   | 'perks'
   | 'levels'
   | 'users'
@@ -105,7 +106,7 @@ const ADMIN_TABS: Array<{ id: AdminTabId; label: string; description: string; ic
   { id: 'finance', label: 'Finance & Treasury', description: 'Master balance, liabilities, 3P splits & low-balance alerts', icon: Landmark },
   { id: 'analytics', label: 'Analytics & Telemetry', description: 'Global & platform survey funnel, earnings & retention metrics', icon: BarChart3 },
   { id: 'arena', label: 'Arena Studio', description: 'Skill competition games, modes, entry tiers, legal CMS & live rooms', icon: Trophy },
-  { id: 'internal_surveys', label: 'Internal Surveys', description: 'Smart screeners, quality checks, quotas & targeted surveys', icon: ClipboardList },
+  { id: 'surveys', label: 'Surveys', description: 'Internal smart surveys and 3P partner routers (CPX, BitLabs, InBrain, Pollfish)', icon: ClipboardList },
   { id: 'perks', label: 'Perks & Missions', description: 'Gifts, polls, missions, and loyalty streaks', icon: Gift },
   { id: 'levels', label: 'Level Studio', description: 'XP curve, milestone pass levels, unlocks & rewards', icon: Award },
   { id: 'users', label: 'Users & Per-User Overrides', description: 'Accounts, risk telemetry, and ledger adjustments', icon: Users },
@@ -146,6 +147,7 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
 
   // Workspace navigation
   const [tab, setTab] = useState<AdminTabId>('configs');
+  const [surveysSubTab, setSurveysSubTab] = useState<'internal' | 'third_party'>('internal');
   const [isTabMenuOpen, setIsTabMenuOpen] = useState(false);
   const tabMenuRef = useRef<HTMLDivElement | null>(null);
   const [platforms, setPlatforms] = useState<AdminPlatformInfo[]>([]);
@@ -158,6 +160,7 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
     boostSchedule: { enabled: true, dayOfWeek: 1, pct: 10, label: 'MONDAY 10% BOOST', minLevel: 1 },
     referralPct: 15,
     payoutMinimums: { paypal: 500, bank: 1000, crypto: 2000 },
+    thirdPartyXp: { successXp: 25, screenoutXp: 5 },
   };
   const [globalFeatures, setGlobalFeatures] = useState<DisplaySettings>({});
   const [savedGlobalFeatures, setSavedGlobalFeatures] = useState<DisplaySettings>({});
@@ -1455,6 +1458,26 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
                     </div>
                   )}
                 </div>
+
+                {/* 3P Survey XP moved to Surveys -> Third-Party (3P) */}
+                <div className="glass-card p-4 rounded-xl flex items-center justify-between gap-3 border border-white/10">
+                  <div>
+                    <span className="text-xs font-bold text-white block">3P Survey XP &amp; Providers</span>
+                    <span className="text-xs text-gray-400">
+                      Master 3P XP, per-provider overrides, and postback logs live in the Surveys tab.
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSurveysSubTab('third_party');
+                      setTab('surveys');
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-[#00d4ff]/15 text-[#00d4ff] text-xs font-semibold hover:bg-[#00d4ff]/25 transition-colors whitespace-nowrap shrink-0"
+                  >
+                    Open 3P Surveys
+                  </button>
+                </div>
               </div>
 
               {/* Feature Display Controls Card */}
@@ -1580,13 +1603,57 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
           />
         )}
 
-        {/* TAB 2A: INTERNAL SURVEY STUDIO */}
-        {tab === 'internal_surveys' && (
-          <InternalSurveyStudio
-            selectedPlatform={selectedPlatform}
-            staffRole={staff.role}
-            onNotify={onNotify}
-          />
+        {/* TAB 2A: UNIFIED SURVEYS STUDIO (Internal + Third-Party 3P) */}
+        {tab === 'surveys' && (
+          <div className="space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="inline-flex items-center gap-1 p-1 bg-white/5 border border-white/10 rounded-xl">
+                <button
+                  type="button"
+                  onClick={() => setSurveysSubTab('internal')}
+                  className={`px-4 py-2 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
+                    surveysSubTab === 'internal'
+                      ? 'bg-[#00d4ff]/20 text-[#00d4ff]'
+                      : 'text-gray-400 hover:text-white'
+                  }`}
+                >
+                  Internal Surveys
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSurveysSubTab('third_party')}
+                  className={`px-4 py-2 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
+                    surveysSubTab === 'third_party'
+                      ? 'bg-[#00d4ff]/20 text-[#00d4ff]'
+                      : 'text-gray-400 hover:text-white'
+                  }`}
+                >
+                  Third-Party (3P)
+                </button>
+              </div>
+              <span className="text-xs text-gray-500">
+                {surveysSubTab === 'internal'
+                  ? 'Owned smart surveys, screeners & quotas'
+                  : 'Partner routers, Master/Provider XP & postbacks'}
+              </span>
+            </div>
+
+            {surveysSubTab === 'internal' ? (
+              <InternalSurveyStudio
+                selectedPlatform={selectedPlatform}
+                staffRole={staff.role}
+                onNotify={onNotify}
+              />
+            ) : (
+              <ThirdPartySurveyStudio
+                platforms={platforms}
+                selectedPlatform={selectedPlatform}
+                staffRole={staff.role}
+                onSelectPlatform={(pid) => setSelectedPlatform(pid)}
+                onNotify={onNotify}
+              />
+            )}
+          </div>
         )}
 
         {/* TAB 2: PERKS & MISSIONS */}
@@ -2188,7 +2255,8 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
                         <option value="third_party">Pool: 3P Buffer</option>
                       </select>
                       <input
-                        type="number"
+                        type="text"
+                        inputMode="text"
                         value={adjustAmount}
                         onChange={(e) => setAdjustAmount(e.target.value)}
                         placeholder="+500 or -200"

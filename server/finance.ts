@@ -76,6 +76,8 @@ export const ALLOWED_OPS_CATEGORIES: FinanceCategory[] = [
 
 export const ALLOWED_FILTER_ENTRY_TYPES: FinanceEntryType[] = [
   'third_party_revenue',
+  'third_party_screenout',
+  'third_party_reversal',
   'third_party_settlement',
   'internal_survey_payout',
   'internal_survey_screenout',
@@ -106,19 +108,20 @@ export function isAnyFinancePool(value: unknown): value is FinancePoolKey {
   return typeof value === 'string' && (ALL_FINANCE_POOLS as string[]).includes(value);
 }
 
-export function ensurePlatformTreasury(platformId: string): void {
+export async function ensurePlatformTreasury(platformId: string): Promise<void> {
   const now = new Date().toISOString();
-  db.prepare(`
-    INSERT OR IGNORE INTO platform_treasury (
+  await db.prepare(`
+    INSERT INTO platform_treasury (
       platform_id, master_balance_p, reserve_pool_p, pools_initialized,
       getting_low_threshold_p, low_threshold_p, pool_thresholds_json, warning_basis, updated_at
     )
     VALUES (?, 0, 0, 1, 0, 0, '{}', 'available_balance', ?)
+    ON CONFLICT (platform_id) DO NOTHING
   `).run(platformId, now);
 
-  const row = db
+  const row = (await db
     .prepare(`SELECT master_balance_p, pools_initialized, getting_low_threshold_p, low_threshold_p, updated_by FROM platform_treasury WHERE platform_id = ?`)
-    .get(platformId) as
+    .get(platformId)) as
     | {
         master_balance_p: number;
         pools_initialized: number;
@@ -134,7 +137,7 @@ export function ensurePlatformTreasury(platformId: string): void {
     Number(row.getting_low_threshold_p) === 25000 &&
     Number(row.low_threshold_p) === 5000
   ) {
-    db.prepare(`
+    await db.prepare(`
       UPDATE platform_treasury
       SET getting_low_threshold_p = 0, low_threshold_p = 0
       WHERE platform_id = ? AND updated_by IS NULL AND getting_low_threshold_p = 25000 AND low_threshold_p = 5000
@@ -142,21 +145,21 @@ export function ensurePlatformTreasury(platformId: string): void {
   }
 
   if (row && Number(row.pools_initialized ?? 0) === 0) {
-    const userBalRow = db
+    const userBalRow = (await db
       .prepare(`SELECT COALESCE(SUM(balance), 0) AS total FROM platform_users WHERE platform_id = ?`)
-      .get(platformId) as { total: number };
-    const pendingRow = db
+      .get(platformId)) as { total: number };
+    const pendingRow = (await db
       .prepare(
         `SELECT COALESCE(SUM(amount), 0) AS total FROM payout_requests WHERE platform_id = ? AND status IN ('pending', 'approved')`
       )
-      .get(platformId) as { total: number };
+      .get(platformId)) as { total: number };
 
     const masterP = Number(row.master_balance_p ?? 0);
     const usersP = Number(userBalRow?.total ?? 0);
     const cashoutP = Number(pendingRow?.total ?? 0);
     const reserveP = masterP - usersP - cashoutP;
 
-    db.prepare(`
+    await db.prepare(`
       UPDATE platform_treasury
       SET reserve_pool_p = ?,
           users_pool_p = ?,
@@ -175,16 +178,16 @@ export function ensurePlatformTreasury(platformId: string): void {
   }
 }
 
-export function ensureDevTreasuryPrefill(platformId: string): void {
-  ensurePlatformTreasury(platformId);
+export async function ensureDevTreasuryPrefill(platformId: string): Promise<void> {
+  await ensurePlatformTreasury(platformId);
   if (!isDevSeedsEnabled()) return;
   const idemKey = `dev_prefill_treasury_v1_${platformId}`;
-  const alreadySeeded = db
-    .prepare(`SELECT 1 FROM platform_financial_ledger WHERE platform_id = ? AND idempotency_key = ?`)
+  const alreadySeeded = await db
+    .prepare(`SELECT 1 AS found FROM platform_financial_ledger WHERE platform_id = ? AND idempotency_key = ?`)
     .get(platformId, idemKey);
   if (alreadySeeded) return;
 
-  recordPlatformFinanceEvent({
+  await recordPlatformFinanceEvent({
     platformId,
     entryType: 'treasury_deposit',
     category: 'capital_deposit',
@@ -338,6 +341,8 @@ function normalizePoolDeltas(
   // Fallback mapping when caller omitted explicit poolDeltas
   switch (input.entryType) {
     case 'third_party_revenue':
+    case 'third_party_screenout':
+    case 'third_party_reversal':
       if (userDeltaP !== 0) {
         clean.third_party = -userDeltaP;
         clean.users = userDeltaP;
@@ -431,15 +436,15 @@ function normalizePoolDeltas(
   return clean;
 }
 
-export function recordPlatformFinanceEvent(input: RecordFinanceEventInput): {
+export async function recordPlatformFinanceEvent(input: RecordFinanceEventInput): Promise<{
   duplicate: boolean;
   masterBalanceAfterP: number;
-} {
-  ensurePlatformTreasury(input.platformId);
+}> {
+  await ensurePlatformTreasury(input.platformId);
 
-  const existing = db
+  const existing = (await db
     .prepare(`SELECT id, master_balance_after_p FROM platform_financial_ledger WHERE platform_id = ? AND idempotency_key = ?`)
-    .get(input.platformId, input.idempotencyKey) as { id: string; master_balance_after_p: number } | undefined;
+    .get(input.platformId, input.idempotencyKey)) as { id: string; master_balance_after_p: number } | undefined;
 
   if (existing) {
     return { duplicate: true, masterBalanceAfterP: Number(existing.master_balance_after_p ?? 0) };
@@ -457,25 +462,22 @@ export function recordPlatformFinanceEvent(input: RecordFinanceEventInput): {
   }
 
   const now = input.createdAt?.trim() || new Date().toISOString();
-  let masterBalanceAfterP = 0;
 
-  db.exec('BEGIN IMMEDIATE');
-  try {
-    const insideExisting = db
+  return db.transaction(async () => {
+    const insideExisting = (await db
       .prepare(`SELECT id, master_balance_after_p FROM platform_financial_ledger WHERE platform_id = ? AND idempotency_key = ?`)
-      .get(input.platformId, input.idempotencyKey) as { id: string; master_balance_after_p: number } | undefined;
+      .get(input.platformId, input.idempotencyKey)) as { id: string; master_balance_after_p: number } | undefined;
 
     if (insideExisting) {
-      db.exec('COMMIT');
       return { duplicate: true, masterBalanceAfterP: Number(insideExisting.master_balance_after_p ?? 0) };
     }
 
-    const row = db
+    const row = (await db
       .prepare(`SELECT master_balance_p FROM platform_treasury WHERE platform_id = ?`)
-      .get(input.platformId) as { master_balance_p: number } | undefined;
+      .get(input.platformId)) as { master_balance_p: number } | undefined;
 
     const currentMaster = Number(row?.master_balance_p ?? 0);
-    masterBalanceAfterP = currentMaster + masterDeltaP;
+    const masterBalanceAfterP = currentMaster + masterDeltaP;
 
     let add3pPlatform = 0;
     let add3pUser = 0;
@@ -489,11 +491,18 @@ export function recordPlatformFinanceEvent(input: RecordFinanceEventInput): {
     let addCapitalDeposit = 0;
 
     switch (input.entryType) {
-      case 'third_party_revenue': {
+      case 'third_party_revenue':
+      case 'third_party_screenout': {
         add3pPlatform = platformEarnedP;
         const from3pPool = Math.max(0, -(poolDeltas.third_party ?? 0));
         add3pUser = from3pPool > 0 ? from3pPool : Math.max(0, userDeltaP);
         addBoosterSpent = Math.max(0, -(poolDeltas.booster ?? 0));
+        break;
+      }
+      case 'third_party_reversal': {
+        add3pPlatform = platformEarnedP; // negative to reverse accrued platform share
+        add3pUser = -Math.max(0, poolDeltas.third_party ?? 0); // reverse 3P pool draw
+        addBoosterSpent = -Math.max(0, poolDeltas.booster ?? 0); // return boost bonus to booster pool
         break;
       }
       case 'third_party_settlement':
@@ -542,7 +551,7 @@ export function recordPlatformFinanceEvent(input: RecordFinanceEventInput): {
         break;
     }
 
-    db.prepare(`
+    await db.prepare(`
       UPDATE platform_treasury
       SET master_balance_p = ?,
           reserve_pool_p = reserve_pool_p + ?,
@@ -595,7 +604,7 @@ export function recordPlatformFinanceEvent(input: RecordFinanceEventInput): {
       input.platformId
     );
 
-    db.prepare(`
+    await db.prepare(`
       INSERT INTO platform_financial_ledger (
         id, platform_id, entry_type, category, master_delta_p, user_delta_p, platform_earned_p,
         master_balance_after_p, pool_deltas_json, user_id, reference_type, reference_id, note, staff_id,
@@ -622,20 +631,11 @@ export function recordPlatformFinanceEvent(input: RecordFinanceEventInput): {
       now
     );
 
-    db.exec('COMMIT');
-  } catch (err) {
-    try {
-      db.exec('ROLLBACK');
-    } catch {
-      // Ignore rollback error
-    }
-    throw err;
-  }
-
-  return { duplicate: false, masterBalanceAfterP };
+    return { duplicate: false, masterBalanceAfterP };
+  });
 }
 
-export function adjustMasterTreasuryBalance(params: {
+export async function adjustMasterTreasuryBalance(params: {
   platformId: string;
   mode: 'delta' | 'set_master';
   amountP: number;
@@ -644,8 +644,8 @@ export function adjustMasterTreasuryBalance(params: {
   reason: string;
   staffId: string;
   idempotencyKey?: string;
-}): { masterBalanceAfterP: number; masterDeltaP: number; entryType: FinanceEntryType; pool: FinancePoolKey } {
-  ensurePlatformTreasury(params.platformId);
+}): Promise<{ masterBalanceAfterP: number; masterDeltaP: number; entryType: FinanceEntryType; pool: FinancePoolKey }> {
+  await ensurePlatformTreasury(params.platformId);
 
   const targetPool: FinancePoolKey =
     params.mode === 'set_master'
@@ -654,9 +654,9 @@ export function adjustMasterTreasuryBalance(params: {
         ? params.pool
         : 'reserve';
 
-  const row = db
+  const row = (await db
     .prepare(`SELECT master_balance_p FROM platform_treasury WHERE platform_id = ?`)
-    .get(params.platformId) as { master_balance_p: number };
+    .get(params.platformId)) as { master_balance_p: number };
 
   const currentMaster = Number(row?.master_balance_p ?? 0);
   const roundedAmountP = Math.trunc(params.amountP);
@@ -679,7 +679,7 @@ export function adjustMasterTreasuryBalance(params: {
 
   const poolDeltas: Partial<Record<FinancePoolKey, number>> = masterDeltaP !== 0 ? { [targetPool]: masterDeltaP } : {};
 
-  const res = recordPlatformFinanceEvent({
+  const res = await recordPlatformFinanceEvent({
     platformId: params.platformId,
     entryType,
     category: params.category,
@@ -709,7 +709,7 @@ export function adjustMasterTreasuryBalance(params: {
   };
 }
 
-export function transferFinancePool(params: {
+export async function transferFinancePool(params: {
   platformId: string;
   fromPool: FinancePoolKey;
   toPool: FinancePoolKey;
@@ -717,8 +717,8 @@ export function transferFinancePool(params: {
   reason: string;
   staffId: string;
   idempotencyKey?: string;
-}): { masterBalanceAfterP: number; fromPool: FinancePoolKey; toPool: FinancePoolKey; amountP: number } {
-  ensurePlatformTreasury(params.platformId);
+}): Promise<{ masterBalanceAfterP: number; fromPool: FinancePoolKey; toPool: FinancePoolKey; amountP: number }> {
+  await ensurePlatformTreasury(params.platformId);
 
   const amountP = Math.trunc(params.amountP);
   if (!isAllocatableFinancePool(params.fromPool) || !isAllocatableFinancePool(params.toPool)) {
@@ -736,7 +736,7 @@ export function transferFinancePool(params: {
       ? params.idempotencyKey.trim()
       : `pool_xfer_${crypto.randomUUID()}`;
 
-  const res = recordPlatformFinanceEvent({
+  const res = await recordPlatformFinanceEvent({
     platformId: params.platformId,
     entryType: 'pool_transfer',
     category: 'pool_transfer',
@@ -768,20 +768,20 @@ export function transferFinancePool(params: {
   };
 }
 
-export function recordThirdPartySettlement(params: {
+export async function recordThirdPartySettlement(params: {
   platformId: string;
   amountP: number;
   overflowPool?: FinancePoolKey;
   reason: string;
   staffId: string;
   idempotencyKey?: string;
-}): {
+}): Promise<{
   masterBalanceAfterP: number;
   repaid3pP: number;
   remainderP: number;
   overflowPool: FinancePoolKey;
-} {
-  ensurePlatformTreasury(params.platformId);
+}> {
+  await ensurePlatformTreasury(params.platformId);
 
   const amountP = Math.trunc(params.amountP);
   if (amountP <= 0) {
@@ -792,9 +792,9 @@ export function recordThirdPartySettlement(params: {
     ? params.overflowPool
     : 'reserve';
 
-  const row = db
+  const row = (await db
     .prepare(`SELECT third_party_pool_p FROM platform_treasury WHERE platform_id = ?`)
-    .get(params.platformId) as { third_party_pool_p: number } | undefined;
+    .get(params.platformId)) as { third_party_pool_p: number } | undefined;
 
   const current3p = Number(row?.third_party_pool_p ?? 0);
   const borrowedDebt = current3p < 0 ? Math.abs(current3p) : 0;
@@ -823,7 +823,7 @@ export function recordThirdPartySettlement(params: {
           ? `Repaid 3P borrowed balance +P${repaid3pP}`
           : `Settled to ${FINANCE_POOL_LABELS[overflowPool]} +P${remainderP}`;
 
-  const res = recordPlatformFinanceEvent({
+  const res = await recordPlatformFinanceEvent({
     platformId: params.platformId,
     entryType: 'third_party_settlement',
     category: 'third_party_settlement',
@@ -865,7 +865,7 @@ export function computeArenaEntrySplit(entryFeeP: number, feeBps: number): {
   return { px, pa, pb };
 }
 
-export function holdArenaWagerFinance(params: {
+export async function holdArenaWagerFinance(params: {
   platformId: string;
   matchId: string;
   userId: string;
@@ -874,7 +874,7 @@ export function holdArenaWagerFinance(params: {
   note?: string;
   staffId?: string | null;
   idempotencyKey?: string;
-}): { px: number; pa: number; pb: number; duplicate: boolean } {
+}): Promise<{ px: number; pa: number; pb: number; duplicate: boolean }> {
   const { px, pa, pb } = computeArenaEntrySplit(params.entryFeeP, params.feeBps);
   if (px <= 0) {
     throw new Error('INVALID_ARENA_ENTRY_AMOUNT');
@@ -884,7 +884,7 @@ export function holdArenaWagerFinance(params: {
       ? params.idempotencyKey.trim()
       : `arena_hold_${params.matchId}_${params.userId}`;
 
-  const res = recordPlatformFinanceEvent({
+  const res = await recordPlatformFinanceEvent({
     platformId: params.platformId,
     entryType: 'arena_entry_hold',
     category: 'arena',
@@ -913,7 +913,7 @@ export function holdArenaWagerFinance(params: {
   return { px, pa, pb, duplicate: res.duplicate };
 }
 
-export function refundArenaWagerFinance(params: {
+export async function refundArenaWagerFinance(params: {
   platformId: string;
   matchId: string;
   userId: string;
@@ -921,7 +921,7 @@ export function refundArenaWagerFinance(params: {
   reason?: string;
   staffId?: string | null;
   idempotencyKey?: string;
-}): { duplicate: boolean; amountP: number } {
+}): Promise<{ duplicate: boolean; amountP: number }> {
   const amountP = Math.trunc(params.amountP);
   if (amountP <= 0) {
     throw new Error('INVALID_ARENA_REFUND_AMOUNT');
@@ -931,7 +931,7 @@ export function refundArenaWagerFinance(params: {
       ? params.idempotencyKey.trim()
       : `arena_refund_${params.matchId}_${params.userId}`;
 
-  const res = recordPlatformFinanceEvent({
+  const res = await recordPlatformFinanceEvent({
     platformId: params.platformId,
     entryType: 'arena_entry_refund',
     category: 'arena',
@@ -957,7 +957,7 @@ export function refundArenaWagerFinance(params: {
   return { duplicate: res.duplicate, amountP };
 }
 
-export function settleArenaMatchFinance(params: {
+export async function settleArenaMatchFinance(params: {
   platformId: string;
   matchId: string;
   totalHeldP: number; // e * Px
@@ -965,8 +965,8 @@ export function settleArenaMatchFinance(params: {
   rakeP: number; // Pz = e * Pb platform fee
   note?: string;
   staffId?: string | null;
-}): { releasedP: number; paidP: number; rakeP: number } {
-  ensurePlatformTreasury(params.platformId);
+}): Promise<{ releasedP: number; paidP: number; rakeP: number }> {
+  await ensurePlatformTreasury(params.platformId);
 
   const totalHeldP = Math.trunc(params.totalHeldP);
   const rakeP = Math.max(0, Math.trunc(params.rakeP));
@@ -979,13 +979,10 @@ export function settleArenaMatchFinance(params: {
     throw new Error('INVALID_ARENA_HELD_AMOUNT');
   }
 
-  // Strict solvency check: Arena budget pool MUST already hold enough funds to pay all guaranteed
-  // fixed prizes BEFORE any held player fees are released from Arena Held.
-  // Skip already-settled idempotent payout keys when calculating remaining payout need.
   let remainingPayoutNeedP = 0;
   for (let i = 0; i < cleanPayouts.length; i++) {
     const idemKey = `arena_win_${params.matchId}_${cleanPayouts[i].userId}_${i}`;
-    const already = db
+    const already = await db
       .prepare(`SELECT id FROM platform_financial_ledger WHERE platform_id = ? AND idempotency_key = ?`)
       .get(params.platformId, idemKey);
     if (!already) {
@@ -993,9 +990,9 @@ export function settleArenaMatchFinance(params: {
     }
   }
 
-  const treasuryRow = db
+  const treasuryRow = (await db
     .prepare(`SELECT arena_pool_p, arena_held_pool_p FROM platform_treasury WHERE platform_id = ?`)
-    .get(params.platformId) as { arena_pool_p: number; arena_held_pool_p: number } | undefined;
+    .get(params.platformId)) as { arena_pool_p: number; arena_held_pool_p: number } | undefined;
   const currentArenaPoolP = Number(treasuryRow?.arena_pool_p ?? 0);
   const currentArenaHeldP = Number(treasuryRow?.arena_held_pool_p ?? 0);
 
@@ -1005,7 +1002,7 @@ export function settleArenaMatchFinance(params: {
     );
   }
 
-  const relAlready = db
+  const relAlready = await db
     .prepare(`SELECT id FROM platform_financial_ledger WHERE platform_id = ? AND idempotency_key = ?`)
     .get(params.platformId, `arena_rel_${params.matchId}`);
   if (totalHeldP > 0 && !relAlready && currentArenaHeldP < totalHeldP) {
@@ -1018,10 +1015,10 @@ export function settleArenaMatchFinance(params: {
   let seqOffsetMs = 0;
   const nextIso = () => new Date(baseMs + seqOffsetMs++).toISOString();
 
-  // Step 1 (CRITICAL AUDIT PROOF): Pay winner(s) guaranteed fixed prizes from pre-funded Arena -> Users FIRST
+  // Step 1: Pay winner(s) guaranteed fixed prizes from pre-funded Arena -> Users FIRST
   for (let i = 0; i < cleanPayouts.length; i++) {
     const payout = cleanPayouts[i];
-    recordPlatformFinanceEvent({
+    await recordPlatformFinanceEvent({
       platformId: params.platformId,
       entryType: 'arena_payout',
       category: 'arena',
@@ -1049,7 +1046,7 @@ export function settleArenaMatchFinance(params: {
 
   // Step 2: Release held entry fees (Arena Held -> Arena) AFTER all prize payouts are recorded
   if (totalHeldP > 0) {
-    recordPlatformFinanceEvent({
+    await recordPlatformFinanceEvent({
       platformId: params.platformId,
       entryType: 'arena_escrow_release',
       category: 'arena',
@@ -1078,9 +1075,9 @@ export function settleArenaMatchFinance(params: {
     });
   }
 
-  // Step 3: Sweep platform fee Pz = e * Pb from Arena -> Reserve (milestone surplus stays in Arena)
+  // Step 3: Sweep platform fee Pz = e * Pb from Arena -> Reserve
   if (rakeP > 0) {
-    recordPlatformFinanceEvent({
+    await recordPlatformFinanceEvent({
       platformId: params.platformId,
       entryType: 'arena_rake',
       category: 'arena',
@@ -1108,21 +1105,21 @@ export function settleArenaMatchFinance(params: {
   return { releasedP: totalHeldP, paidP, rakeP };
 }
 
-export function updateTreasuryThresholds(params: {
+export async function updateTreasuryThresholds(params: {
   platformId: string;
   gettingLowThresholdP: number;
   lowThresholdP: number;
   warningBasis: TreasuryWarningBasis;
   poolThresholds?: Partial<Record<FinancePoolKey, PoolThresholdRule | null>>;
   staffId: string;
-}): void {
-  ensurePlatformTreasury(params.platformId);
+}): Promise<void> {
+  await ensurePlatformTreasury(params.platformId);
   const now = new Date().toISOString();
 
   if (params.poolThresholds !== undefined) {
-    const existingRow = db
+    const existingRow = (await db
       .prepare(`SELECT pool_thresholds_json FROM platform_treasury WHERE platform_id = ?`)
-      .get(params.platformId) as { pool_thresholds_json?: string } | undefined;
+      .get(params.platformId)) as { pool_thresholds_json?: string } | undefined;
     const merged = parseStoredPoolThresholds(existingRow?.pool_thresholds_json);
 
     for (const pool of ALL_FINANCE_POOLS) {
@@ -1141,7 +1138,7 @@ export function updateTreasuryThresholds(params: {
       }
     }
 
-    db.prepare(`
+    await db.prepare(`
       UPDATE platform_treasury
       SET getting_low_threshold_p = ?,
           low_threshold_p = ?,
@@ -1162,7 +1159,7 @@ export function updateTreasuryThresholds(params: {
     return;
   }
 
-  db.prepare(`
+  await db.prepare(`
     UPDATE platform_treasury
     SET getting_low_threshold_p = ?,
         low_threshold_p = ?,
@@ -1180,18 +1177,18 @@ export function updateTreasuryThresholds(params: {
   );
 }
 
-export function upsertPoolWarningThreshold(params: {
+export async function upsertPoolWarningThreshold(params: {
   platformId: string;
   pool: FinancePoolKey;
   enabled: boolean;
   gettingLowThresholdP: number;
   lowThresholdP: number;
   staffId: string;
-}): void {
-  ensurePlatformTreasury(params.platformId);
-  const row = db
+}): Promise<void> {
+  await ensurePlatformTreasury(params.platformId);
+  const row = (await db
     .prepare(`SELECT pool_thresholds_json FROM platform_treasury WHERE platform_id = ?`)
-    .get(params.platformId) as { pool_thresholds_json?: string } | undefined;
+    .get(params.platformId)) as { pool_thresholds_json?: string } | undefined;
 
   const current = parseStoredPoolThresholds(row?.pool_thresholds_json);
   const low = Math.trunc(params.lowThresholdP);
@@ -1203,7 +1200,7 @@ export function upsertPoolWarningThreshold(params: {
     lowThresholdP: low,
   };
 
-  db.prepare(`
+  await db.prepare(`
     UPDATE platform_treasury
     SET pool_thresholds_json = ?,
         updated_by = ?,
@@ -1212,20 +1209,20 @@ export function upsertPoolWarningThreshold(params: {
   `).run(JSON.stringify(current), params.staffId, new Date().toISOString(), params.platformId);
 }
 
-export function deletePoolWarningThreshold(params: {
+export async function deletePoolWarningThreshold(params: {
   platformId: string;
   pool: FinancePoolKey;
   staffId: string;
-}): void {
-  ensurePlatformTreasury(params.platformId);
-  const row = db
+}): Promise<void> {
+  await ensurePlatformTreasury(params.platformId);
+  const row = (await db
     .prepare(`SELECT pool_thresholds_json FROM platform_treasury WHERE platform_id = ?`)
-    .get(params.platformId) as { pool_thresholds_json?: string } | undefined;
+    .get(params.platformId)) as { pool_thresholds_json?: string } | undefined;
 
   const current = parseStoredPoolThresholds(row?.pool_thresholds_json);
   delete current[params.pool];
 
-  db.prepare(`
+  await db.prepare(`
     UPDATE platform_treasury
     SET pool_thresholds_json = ?,
         updated_by = ?,
@@ -1234,16 +1231,16 @@ export function deletePoolWarningThreshold(params: {
   `).run(JSON.stringify(current), params.staffId, new Date().toISOString(), params.platformId);
 }
 
-export function updateTreasuryRates(params: {
+export async function updateTreasuryRates(params: {
   platformId: string;
   pPerGbp: number;
   pPerEur: number;
   pPerUsd: number;
   staffId: string;
-}): void {
-  ensurePlatformTreasury(params.platformId);
+}): Promise<void> {
+  await ensurePlatformTreasury(params.platformId);
   const roundRate = (v: number) => Math.round(v * 10000) / 10000;
-  db.prepare(`
+  await db.prepare(`
     UPDATE platform_treasury
     SET p_per_gbp = ?,
         p_per_eur = ?,
@@ -1261,13 +1258,13 @@ export function updateTreasuryRates(params: {
   );
 }
 
-export function listPlatformFinanceLedger(params: {
+export async function listPlatformFinanceLedger(params: {
   platformId: string;
   entryType?: string;
   category?: string;
   pool?: string;
   limit?: number;
-}): PlatformFinanceEntry[] {
+}): Promise<PlatformFinanceEntry[]> {
   const limit = Math.max(1, Math.min(250, Math.trunc(params.limit ?? 80)));
   const conditions = ['f.platform_id = ?'];
   const args: Array<string | number> = [params.platformId];
@@ -1296,7 +1293,7 @@ export function listPlatformFinanceLedger(params: {
   `;
   args.push(limit);
 
-  const rows = db.prepare(sql).all(...args) as Array<Record<string, unknown>>;
+  const rows = (await db.prepare(sql).all(...args)) as Array<Record<string, unknown>>;
 
   return rows.map((r) => {
     let parsedMeta: Record<string, unknown> = {};
@@ -1334,29 +1331,29 @@ export function listPlatformFinanceLedger(params: {
   });
 }
 
-export function getPlatformFinanceSnapshot(
+export async function getPlatformFinanceSnapshot(
   platformId: string,
   filters?: { entryType?: string; category?: string; pool?: string; limit?: number }
-): PlatformFinanceSummary {
-  ensureDevTreasuryPrefill(platformId);
+): Promise<PlatformFinanceSummary> {
+  await ensureDevTreasuryPrefill(platformId);
 
-  const platformRow = db
+  const platformRow = (await db
     .prepare(`SELECT currency_symbol FROM platforms WHERE id = ?`)
-    .get(platformId) as { currency_symbol: string } | undefined;
+    .get(platformId)) as { currency_symbol: string } | undefined;
 
-  const treasury = db
+  const treasury = (await db
     .prepare(`SELECT * FROM platform_treasury WHERE platform_id = ?`)
-    .get(platformId) as Record<string, unknown>;
+    .get(platformId)) as Record<string, unknown>;
 
-  const userLiabilityRow = db
+  const userLiabilityRow = (await db
     .prepare(`SELECT COALESCE(SUM(balance), 0) AS total FROM platform_users WHERE platform_id = ?`)
-    .get(platformId) as { total: number };
+    .get(platformId)) as { total: number };
 
-  const pendingPayoutRow = db
+  const pendingPayoutRow = (await db
     .prepare(
       `SELECT COALESCE(SUM(amount), 0) AS total FROM payout_requests WHERE platform_id = ? AND status IN ('pending', 'approved')`
     )
-    .get(platformId) as { total: number };
+    .get(platformId)) as { total: number };
 
   const pools: FinancePoolsBalance = {
     reserve: Number(treasury[POOL_COLUMN_MAP.reserve] ?? 0),
@@ -1400,7 +1397,7 @@ export function getPlatformFinanceSnapshot(
     warningBasis,
   });
 
-  const recentEntries = listPlatformFinanceLedger({
+  const recentEntries = await listPlatformFinanceLedger({
     platformId,
     entryType: filters?.entryType,
     category: filters?.category,

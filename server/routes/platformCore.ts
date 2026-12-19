@@ -64,36 +64,36 @@ export const platformCoreRouter = Router();
 
 platformCoreRouter.use('/v1', requirePlatformContext, requirePlatformClient);
 
-function buildUserResponse(platformId: string, userRow: Record<string, unknown>, cpxAppId: number | null) {
+async function buildUserResponse(platformId: string, userRow: Record<string, unknown>, cpxAppId: number | null) {
   const userId = String(userRow.id);
   const level = Number(userRow.level ?? 1);
-  const resolved = resolveConfigForUser(platformId, userId, level);
+  const resolved = await resolveConfigForUser(platformId, userId, level);
 
-  const referralStats = db
+  const referralStats = (await db
     .prepare(`SELECT COUNT(*) AS count FROM platform_users WHERE platform_id = ? AND referred_by = ?`)
-    .get(platformId, userId) as { count: number };
+    .get(platformId, userId)) as { count: number } | undefined;
 
-  const commissionSum = db
+  const commissionSum = (await db
     .prepare(`SELECT COALESCE(SUM(amount), 0) AS total FROM ledger_transactions WHERE platform_id = ? AND user_id = ? AND tx_type = 'referral_bonus'`)
-    .get(platformId, userId) as { total: number };
+    .get(platformId, userId)) as { total: number } | undefined;
 
   const demographics = parseDemographics(userRow.demographics);
   const profileCompletenessPct = Number(
     userRow.profile_completeness_pct ?? computeProfileCompleteness(demographics)
   );
   const xp = Number(userRow.xp ?? 0);
-  const levelProgress = computeLevelStateForXp(platformId, xp);
+  const levelProgress = await computeLevelStateForXp(platformId, xp);
   const effectiveLevel = levelProgress.level;
 
-  const platRow = db
+  const platRow = (await db
     .prepare(`SELECT onboarding_enabled, onboarding_survey_id FROM platforms WHERE id = ?`)
-    .get(platformId) as { onboarding_enabled?: number; onboarding_survey_id?: string | null } | undefined;
+    .get(platformId)) as { onboarding_enabled?: number; onboarding_survey_id?: string | null } | undefined;
 
-  const onboardingActive = Boolean(
-    platRow?.onboarding_enabled &&
-      platRow?.onboarding_survey_id &&
-      db.prepare(`SELECT 1 FROM internal_surveys WHERE id = ? AND is_active = 1`).get(platRow.onboarding_survey_id)
-  );
+  const onboardingSurveyRow =
+    platRow?.onboarding_enabled && platRow?.onboarding_survey_id
+      ? await db.prepare(`SELECT 1 FROM internal_surveys WHERE id = ? AND is_active = 1`).get(platRow.onboarding_survey_id)
+      : undefined;
+  const onboardingActive = Boolean(platRow?.onboarding_enabled && platRow?.onboarding_survey_id && onboardingSurveyRow);
 
   const onboardingCompleted = onboardingActive ? Boolean(userRow.onboarding_completed ?? 1) : true;
   const onboardingRequired = onboardingActive && !onboardingCompleted;
@@ -131,8 +131,8 @@ function buildUserResponse(platformId: string, userRow: Record<string, unknown>,
     demographics,
     profileCompletenessPct,
     referralCode: String(userRow.referral_code),
-    referrals: referralStats.count,
-    commissions: commissionSum.total,
+    referrals: Number(referralStats?.count ?? 0),
+    commissions: Number(commissionSum?.total ?? 0),
     displaySettings,
     boost: resolved.effective.boost,
     rates: resolved.effective.rates,
@@ -148,141 +148,147 @@ platformCoreRouter.post(
   '/v1/auth/register',
   rateLimitPlatform('auth_register', 12),
   requireTurnstileIfEnabled,
-  (req: RequestWithContext, res) => {
-    const platformId = req.platformId!;
-    const { email, password, username, displayName, referralCode, demographics: initialDemoInput } = req.body ?? {};
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const platformId = req.platformId!;
+      const { email, password, username, displayName, referralCode, demographics: initialDemoInput } = req.body ?? {};
 
-    if (
-      typeof email !== 'string' ||
-      !email.includes('@') ||
-      typeof password !== 'string' ||
-      password.length < 6 ||
-      typeof username !== 'string' ||
-      username.trim().length < 3
-    ) {
-      return sendError(
+      if (
+        typeof email !== 'string' ||
+        !email.includes('@') ||
+        typeof password !== 'string' ||
+        password.length < 6 ||
+        typeof username !== 'string' ||
+        username.trim().length < 3
+      ) {
+        return sendError(
+          res,
+          req,
+          400,
+          'INVALID_INPUT',
+          'Valid email, username (3+ chars), and password (6+ chars) are required.'
+        );
+      }
+
+      const normalizedEmail = email.trim().toLowerCase();
+      const cleanUsername = username.trim();
+      const cleanDisplayName =
+        typeof displayName === 'string' && displayName.trim() ? displayName.trim() : cleanUsername;
+
+      const telemetry = extractClientTelemetry(req);
+      const baseDemo = defaultStructuredDemographics();
+      if (telemetry.countryCode) {
+        baseDemo.countryCode = telemetry.countryCode;
+      }
+
+      let finalDemo = baseDemo;
+      if (initialDemoInput && typeof initialDemoInput === 'object') {
+        const merged = validateAndMergeDemographics(baseDemo, initialDemoInput);
+        if ('error' in merged) {
+          return sendError(res, req, 400, merged.error.code, merged.error.message);
+        }
+        finalDemo = merged.data;
+      }
+      const completenessPct = computeProfileCompleteness(finalDemo);
+
+      let referrerId: string | null = null;
+      if (typeof referralCode === 'string' && referralCode.trim()) {
+        const referrer = (await db
+          .prepare(`SELECT id FROM platform_users WHERE platform_id = ? AND referral_code = ?`)
+          .get(platformId, referralCode.trim().toUpperCase())) as { id: string } | undefined;
+        if (referrer) {
+          referrerId = referrer.id;
+        }
+      }
+
+      const userId = crypto.randomUUID();
+      const ownRefCode = `${cleanUsername.replace(/[^a-zA-Z0-9]/g, '').slice(0, 5).toUpperCase() || 'USR'}${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+      const now = new Date().toISOString();
+
+      const platOnboarding = (await db
+        .prepare(`SELECT onboarding_enabled, onboarding_survey_id FROM platforms WHERE id = ?`)
+        .get(platformId)) as { onboarding_enabled?: number; onboarding_survey_id?: string | null } | undefined;
+      const onboardingSurveyActive =
+        platOnboarding?.onboarding_enabled && platOnboarding?.onboarding_survey_id
+          ? await db
+              .prepare(`SELECT 1 FROM internal_surveys WHERE id = ? AND is_active = 1`)
+              .get(platOnboarding.onboarding_survey_id)
+          : undefined;
+      const onboardingActive = Boolean(
+        platOnboarding?.onboarding_enabled && platOnboarding?.onboarding_survey_id && onboardingSurveyActive
+      );
+      const initialOnboardingCompleted = onboardingActive ? 0 : 1;
+
+      try {
+        await db.prepare(`
+          INSERT INTO platform_users (
+            id, platform_id, email, username, password_hash, display_name,
+            location, demographics, profile_completeness_pct, balance, xp, level,
+            referral_code, referred_by, status, onboarding_completed, created_at
+          )
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 1, ?, ?, 'active', ?, ?)
+        `).run(
+          userId,
+          platformId,
+          normalizedEmail,
+          cleanUsername,
+          hashPassword(password),
+          cleanDisplayName,
+          finalDemo.countryCode || 'United Kingdom',
+          JSON.stringify(finalDemo),
+          completenessPct,
+          ownRefCode,
+          referrerId,
+          initialOnboardingCompleted,
+          now
+        );
+      } catch {
+        return sendError(res, req, 409, 'ACCOUNT_EXISTS', 'An account with this email or username already exists on this platform.');
+      }
+
+      // await grantDevStarterBalance(platformId, userId);
+
+      const refreshToken = crypto.randomBytes(32).toString('hex');
+      const expiresAt = new Date(Date.now() + 1000 * 60 * 60 * 24 * 14).toISOString();
+      await db.prepare(`
+        INSERT INTO user_sessions (id, platform_id, user_id, refresh_token_hash, expires_at, created_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+      `).run(crypto.randomUUID(), platformId, userId, sha256Hex(refreshToken), expiresAt, now);
+
+      const accessToken = signJwt({ sub: userId, platformId, username: cleanUsername, type: 'user' });
+      await recordUserCheckin(platformId, userId);
+
+      const secEval = await recordSecurityEventAndEvaluateRisk({
+        req,
+        platformId,
+        userId,
+        eventType: 'register',
+        emailUsed: normalizedEmail,
+        profileCountryCode: finalDemo.countryCode,
+        metadata: { hasReferral: Boolean(referrerId) },
+      });
+
+      if (referrerId) {
+        await checkReferralOverlap(platformId, userId, referrerId, secEval.telemetry);
+      }
+
+      const userRow = (await db
+        .prepare(`SELECT * FROM platform_users WHERE id = ? AND platform_id = ?`)
+        .get(userId, platformId)) as Record<string, unknown>;
+
+      return sendOk(
         res,
         req,
-        400,
-        'INVALID_INPUT',
-        'Valid email, username (3+ chars), and password (6+ chars) are required.'
+        {
+          accessToken,
+          refreshToken,
+          user: await buildUserResponse(platformId, userRow, req.platform?.cpx_app_id ?? null),
+        },
+        201
       );
+    } catch (err) {
+      return next(err);
     }
-
-    const normalizedEmail = email.trim().toLowerCase();
-    const cleanUsername = username.trim();
-    const cleanDisplayName =
-      typeof displayName === 'string' && displayName.trim() ? displayName.trim() : cleanUsername;
-
-    const telemetry = extractClientTelemetry(req);
-    const baseDemo = defaultStructuredDemographics();
-    if (telemetry.countryCode) {
-      baseDemo.countryCode = telemetry.countryCode;
-    }
-
-    let finalDemo = baseDemo;
-    if (initialDemoInput && typeof initialDemoInput === 'object') {
-      const merged = validateAndMergeDemographics(baseDemo, initialDemoInput);
-      if ('error' in merged) {
-        return sendError(res, req, 400, merged.error.code, merged.error.message);
-      }
-      finalDemo = merged.data;
-    }
-    const completenessPct = computeProfileCompleteness(finalDemo);
-
-    let referrerId: string | null = null;
-    if (typeof referralCode === 'string' && referralCode.trim()) {
-      const referrer = db
-        .prepare(`SELECT id FROM platform_users WHERE platform_id = ? AND referral_code = ?`)
-        .get(platformId, referralCode.trim().toUpperCase()) as { id: string } | undefined;
-      if (referrer) {
-        referrerId = referrer.id;
-      }
-    }
-
-    const userId = crypto.randomUUID();
-    const ownRefCode = `${cleanUsername.replace(/[^a-zA-Z0-9]/g, '').slice(0, 5).toUpperCase() || 'USR'}${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
-    const now = new Date().toISOString();
-
-    const platOnboarding = db
-      .prepare(`SELECT onboarding_enabled, onboarding_survey_id FROM platforms WHERE id = ?`)
-      .get(platformId) as { onboarding_enabled?: number; onboarding_survey_id?: string | null } | undefined;
-    const onboardingActive = Boolean(
-      platOnboarding?.onboarding_enabled &&
-        platOnboarding?.onboarding_survey_id &&
-        db
-          .prepare(`SELECT 1 FROM internal_surveys WHERE id = ? AND is_active = 1`)
-          .get(platOnboarding.onboarding_survey_id)
-    );
-    const initialOnboardingCompleted = onboardingActive ? 0 : 1;
-
-    try {
-      db.prepare(`
-        INSERT INTO platform_users (
-          id, platform_id, email, username, password_hash, display_name,
-          location, demographics, profile_completeness_pct, balance, xp, level,
-          referral_code, referred_by, status, onboarding_completed, created_at
-        )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 1, ?, ?, 'active', ?, ?)
-      `).run(
-        userId,
-        platformId,
-        normalizedEmail,
-        cleanUsername,
-        hashPassword(password),
-        cleanDisplayName,
-        finalDemo.countryCode || 'United Kingdom',
-        JSON.stringify(finalDemo),
-        completenessPct,
-        ownRefCode,
-        referrerId,
-        initialOnboardingCompleted,
-        now
-      );
-    } catch {
-      return sendError(res, req, 409, 'ACCOUNT_EXISTS', 'An account with this email or username already exists on this platform.');
-    }
-
-    grantDevStarterBalance(platformId, userId);
-
-    const refreshToken = crypto.randomBytes(32).toString('hex');
-    const expiresAt = new Date(Date.now() + 1000 * 60 * 60 * 24 * 14).toISOString();
-    db.prepare(`
-      INSERT INTO user_sessions (id, platform_id, user_id, refresh_token_hash, expires_at, created_at)
-      VALUES (?, ?, ?, ?, ?, ?)
-    `).run(crypto.randomUUID(), platformId, userId, sha256Hex(refreshToken), expiresAt, now);
-
-    const accessToken = signJwt({ sub: userId, platformId, username: cleanUsername, type: 'user' });
-    recordUserCheckin(platformId, userId);
-
-    const secEval = recordSecurityEventAndEvaluateRisk({
-      req,
-      platformId,
-      userId,
-      eventType: 'register',
-      emailUsed: normalizedEmail,
-      profileCountryCode: finalDemo.countryCode,
-      metadata: { hasReferral: Boolean(referrerId) },
-    });
-
-    if (referrerId) {
-      checkReferralOverlap(platformId, userId, referrerId, secEval.telemetry);
-    }
-
-    const userRow = db
-      .prepare(`SELECT * FROM platform_users WHERE id = ? AND platform_id = ?`)
-      .get(userId, platformId) as Record<string, unknown>;
-
-    return sendOk(
-      res,
-      req,
-      {
-        accessToken,
-        refreshToken,
-        user: buildUserResponse(platformId, userRow, req.platform?.cpx_app_id ?? null),
-      },
-      201
-    );
   }
 );
 
@@ -291,369 +297,382 @@ platformCoreRouter.post(
   '/v1/auth/login',
   rateLimitPlatform('auth_login', 25),
   requireTurnstileIfEnabled,
-  (req: RequestWithContext, res) => {
-    const platformId = req.platformId!;
-    const { email, password } = req.body ?? {};
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const platformId = req.platformId!;
+      const { email, password } = req.body ?? {};
 
-    if (typeof email !== 'string' || typeof password !== 'string') {
-      return sendError(res, req, 400, 'INVALID_INPUT', 'Email and password are required.');
-    }
+      if (typeof email !== 'string' || typeof password !== 'string') {
+        return sendError(res, req, 400, 'INVALID_INPUT', 'Email and password are required.');
+      }
 
-    const normalizedEmail = email.trim().toLowerCase();
-    const userRow = db
-      .prepare(`SELECT * FROM platform_users WHERE platform_id = ? AND email = ?`)
-      .get(platformId, normalizedEmail) as Record<string, unknown> | undefined;
+      const normalizedEmail = email.trim().toLowerCase();
+      const userRow = (await db
+        .prepare(`SELECT * FROM platform_users WHERE platform_id = ? AND email = ?`)
+        .get(platformId, normalizedEmail)) as Record<string, unknown> | undefined;
 
-    if (!userRow || !verifyPassword(password, String(userRow.password_hash))) {
-      recordSecurityEventAndEvaluateRisk({
+      if (!userRow || !verifyPassword(password, String(userRow.password_hash))) {
+        await recordSecurityEventAndEvaluateRisk({
+          req,
+          platformId,
+          userId: userRow ? String(userRow.id) : null,
+          eventType: 'login_failed',
+          metadata: { email: normalizedEmail, accountInactive: userRow ? userRow.status !== 'active' : false },
+        });
+        return sendError(res, req, 401, 'INVALID_CREDENTIALS', 'Invalid email or password.');
+      }
+
+      if (userRow.status !== 'active') {
+        await recordSecurityEventAndEvaluateRisk({
+          req,
+          platformId,
+          userId: String(userRow.id),
+          eventType: 'login_failed',
+          metadata: { email: normalizedEmail, accountInactive: true },
+        });
+        return sendError(res, req, 401, 'ACCOUNT_SUSPENDED', 'Account suspended.');
+      }
+
+      const userId = String(userRow.id);
+      const demo = parseDemographics(userRow.demographics);
+      const secEval = await recordSecurityEventAndEvaluateRisk({
         req,
         platformId,
-        userId: userRow ? String(userRow.id) : null,
-        eventType: 'login_failed',
-        metadata: { email: normalizedEmail, accountInactive: userRow ? userRow.status !== 'active' : false },
+        userId,
+        eventType: 'login_success',
+        profileCountryCode: demo.countryCode,
       });
-      return sendError(res, req, 401, 'INVALID_CREDENTIALS', 'Invalid email or password.');
-    }
 
-    if (userRow.status !== 'active') {
-      recordSecurityEventAndEvaluateRisk({
-        req,
+      if (secEval.riskProfile?.riskStatus === 'blocked') {
+        return sendError(res, req, 401, 'ACCOUNT_RISK_BLOCKED', 'Account suspended.');
+      }
+
+      const refreshToken = crypto.randomBytes(32).toString('hex');
+      const now = new Date().toISOString();
+      const expiresAt = new Date(Date.now() + 1000 * 60 * 60 * 24 * 14).toISOString();
+
+      await db.prepare(`
+        INSERT INTO user_sessions (id, platform_id, user_id, refresh_token_hash, expires_at, created_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+      `).run(crypto.randomUUID(), platformId, userId, sha256Hex(refreshToken), expiresAt, now);
+
+      const accessToken = signJwt({
+        sub: userId,
         platformId,
-        userId: String(userRow.id),
-        eventType: 'login_failed',
-        metadata: { email: normalizedEmail, accountInactive: true },
+        username: String(userRow.username),
+        type: 'user',
       });
-      return sendError(res, req, 401, 'ACCOUNT_SUSPENDED', 'Account suspended.');
+      await recordUserCheckin(platformId, userId);
+
+      return sendOk(res, req, {
+        accessToken,
+        refreshToken,
+        user: await buildUserResponse(platformId, userRow, req.platform?.cpx_app_id ?? null),
+      });
+    } catch (err) {
+      return next(err);
     }
-
-    const userId = String(userRow.id);
-    const demo = parseDemographics(userRow.demographics);
-    const secEval = recordSecurityEventAndEvaluateRisk({
-      req,
-      platformId,
-      userId,
-      eventType: 'login_success',
-      profileCountryCode: demo.countryCode,
-    });
-
-    if (secEval.riskProfile?.riskStatus === 'blocked') {
-      return sendError(res, req, 401, 'ACCOUNT_RISK_BLOCKED', 'Account suspended.');
-    }
-
-    const refreshToken = crypto.randomBytes(32).toString('hex');
-    const now = new Date().toISOString();
-    const expiresAt = new Date(Date.now() + 1000 * 60 * 60 * 24 * 14).toISOString();
-
-    db.prepare(`
-      INSERT INTO user_sessions (id, platform_id, user_id, refresh_token_hash, expires_at, created_at)
-      VALUES (?, ?, ?, ?, ?, ?)
-    `).run(crypto.randomUUID(), platformId, userId, sha256Hex(refreshToken), expiresAt, now);
-
-    const accessToken = signJwt({
-      sub: userId,
-      platformId,
-      username: String(userRow.username),
-      type: 'user',
-    });
-    recordUserCheckin(platformId, userId);
-
-    return sendOk(res, req, {
-      accessToken,
-      refreshToken,
-      user: buildUserResponse(platformId, userRow, req.platform?.cpx_app_id ?? null),
-    });
   }
 );
 
-platformCoreRouter.post('/v1/auth/refresh', rateLimitPlatform('auth_refresh', 30), (req: RequestWithContext, res) => {
-  const platformId = req.platformId!;
-  const { refreshToken } = req.body ?? {};
-  if (typeof refreshToken !== 'string' || !refreshToken) {
-    return sendError(res, req, 400, 'INVALID_INPUT', 'Refresh token is required.');
+platformCoreRouter.post('/v1/auth/refresh', rateLimitPlatform('auth_refresh', 30), async (req: RequestWithContext, res, next) => {
+  try {
+    const platformId = req.platformId!;
+    const { refreshToken } = req.body ?? {};
+    if (typeof refreshToken !== 'string' || !refreshToken) {
+      return sendError(res, req, 400, 'INVALID_INPUT', 'Refresh token is required.');
+    }
+
+    const session = (await db
+      .prepare(`
+        SELECT s.id, s.user_id, s.expires_at, s.revoked_at, u.username, u.status
+        FROM user_sessions s
+        JOIN platform_users u ON u.id = s.user_id AND u.platform_id = s.platform_id
+        WHERE s.platform_id = ? AND s.refresh_token_hash = ?
+      `)
+      .get(platformId, sha256Hex(refreshToken))) as
+      | { id: string; user_id: string; expires_at: string; revoked_at: string | null; username: string; status: string }
+      | undefined;
+
+    if (!session || session.revoked_at || session.status !== 'active' || new Date(session.expires_at).getTime() <= Date.now()) {
+      return sendError(res, req, 401, 'INVALID_REFRESH', 'Refresh token is invalid or expired.');
+    }
+
+    const nextRefresh = crypto.randomBytes(32).toString('hex');
+    await db.prepare(`UPDATE user_sessions SET revoked_at = ? WHERE id = ?`).run(new Date().toISOString(), session.id);
+    await db.prepare(`
+      INSERT INTO user_sessions (id, platform_id, user_id, refresh_token_hash, expires_at, created_at)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `).run(
+      crypto.randomUUID(),
+      platformId,
+      session.user_id,
+      sha256Hex(nextRefresh),
+      new Date(Date.now() + 1000 * 60 * 60 * 24 * 14).toISOString(),
+      new Date().toISOString()
+    );
+
+    const accessToken = signJwt({
+      sub: session.user_id,
+      platformId,
+      username: session.username,
+      type: 'user',
+    });
+
+    return sendOk(res, req, { accessToken, refreshToken: nextRefresh });
+  } catch (err) {
+    return next(err);
   }
-
-  const session = db
-    .prepare(`
-      SELECT s.id, s.user_id, s.expires_at, s.revoked_at, u.username, u.status
-      FROM user_sessions s
-      JOIN platform_users u ON u.id = s.user_id AND u.platform_id = s.platform_id
-      WHERE s.platform_id = ? AND s.refresh_token_hash = ?
-    `)
-    .get(platformId, sha256Hex(refreshToken)) as
-    | { id: string; user_id: string; expires_at: string; revoked_at: string | null; username: string; status: string }
-    | undefined;
-
-  if (!session || session.revoked_at || session.status !== 'active' || new Date(session.expires_at).getTime() <= Date.now()) {
-    return sendError(res, req, 401, 'INVALID_REFRESH', 'Refresh token is invalid or expired.');
-  }
-
-  const nextRefresh = crypto.randomBytes(32).toString('hex');
-  db.prepare(`UPDATE user_sessions SET revoked_at = ? WHERE id = ?`).run(new Date().toISOString(), session.id);
-  db.prepare(`
-    INSERT INTO user_sessions (id, platform_id, user_id, refresh_token_hash, expires_at, created_at)
-    VALUES (?, ?, ?, ?, ?, ?)
-  `).run(
-    crypto.randomUUID(),
-    platformId,
-    session.user_id,
-    sha256Hex(nextRefresh),
-    new Date(Date.now() + 1000 * 60 * 60 * 24 * 14).toISOString(),
-    new Date().toISOString()
-  );
-
-  const accessToken = signJwt({
-    sub: session.user_id,
-    platformId,
-    username: session.username,
-    type: 'user',
-  });
-
-  return sendOk(res, req, { accessToken, refreshToken: nextRefresh });
 });
 
-platformCoreRouter.post('/v1/auth/logout', requireUserAuth, (req: RequestWithContext, res) => {
-  const { refreshToken } = req.body ?? {};
-  if (typeof refreshToken === 'string' && refreshToken) {
-    db.prepare(`UPDATE user_sessions SET revoked_at = ? WHERE platform_id = ? AND user_id = ? AND refresh_token_hash = ?`).run(
-      new Date().toISOString(),
-      req.platformId!,
-      req.userClaims!.sub,
-      sha256Hex(refreshToken)
-    );
+platformCoreRouter.post('/v1/auth/logout', requireUserAuth, async (req: RequestWithContext, res, next) => {
+  try {
+    const { refreshToken } = req.body ?? {};
+    if (typeof refreshToken === 'string' && refreshToken) {
+      await db.prepare(`UPDATE user_sessions SET revoked_at = ? WHERE platform_id = ? AND user_id = ? AND refresh_token_hash = ?`).run(
+        new Date().toISOString(),
+        req.platformId!,
+        req.userClaims!.sub,
+        sha256Hex(refreshToken)
+      );
+    }
+    return sendOk(res, req, { loggedOut: true });
+  } catch (err) {
+    return next(err);
   }
-  return sendOk(res, req, { loggedOut: true });
 });
 
 // Profile & Resolved Config
-platformCoreRouter.get('/v1/me', requireUserAuth, (req: RequestWithContext, res) => {
-  const platformId = req.platformId!;
-  const userRow = db
-    .prepare(`SELECT * FROM platform_users WHERE platform_id = ? AND id = ?`)
-    .get(platformId, req.userClaims!.sub) as Record<string, unknown> | undefined;
+platformCoreRouter.get('/v1/me', requireUserAuth, async (req: RequestWithContext, res, next) => {
+  try {
+    const platformId = req.platformId!;
+    const userRow = (await db
+      .prepare(`SELECT * FROM platform_users WHERE platform_id = ? AND id = ?`)
+      .get(platformId, req.userClaims!.sub)) as Record<string, unknown> | undefined;
 
-  if (!userRow) {
-    return sendError(res, req, 404, 'USER_NOT_FOUND', 'User profile not found.');
+    if (!userRow) {
+      return sendError(res, req, 404, 'USER_NOT_FOUND', 'User profile not found.');
+    }
+
+    await recordUserCheckin(platformId, req.userClaims!.sub);
+    return sendOk(res, req, await buildUserResponse(platformId, userRow, req.platform?.cpx_app_id ?? null));
+  } catch (err) {
+    return next(err);
   }
-
-  recordUserCheckin(platformId, req.userClaims!.sub);
-  return sendOk(res, req, buildUserResponse(platformId, userRow, req.platform?.cpx_app_id ?? null));
 });
 
-platformCoreRouter.patch('/v1/me', requireUserAuth, rateLimitPlatform('profile_update', 30), (req: RequestWithContext, res) => {
-  const platformId = req.platformId!;
-  const userId = req.userClaims!.sub;
-  const { displayName, location, demographics } = req.body ?? {};
+platformCoreRouter.patch('/v1/me', requireUserAuth, rateLimitPlatform('profile_update', 30), async (req: RequestWithContext, res, next) => {
+  try {
+    const platformId = req.platformId!;
+    const userId = req.userClaims!.sub;
+    const { displayName, location, demographics } = req.body ?? {};
 
-  const existing = db
-    .prepare(`SELECT * FROM platform_users WHERE platform_id = ? AND id = ?`)
-    .get(platformId, userId) as Record<string, unknown> | undefined;
+    const existing = (await db
+      .prepare(`SELECT * FROM platform_users WHERE platform_id = ? AND id = ?`)
+      .get(platformId, userId)) as Record<string, unknown> | undefined;
 
-  if (!existing) {
-    return sendError(res, req, 404, 'USER_NOT_FOUND', 'User not found.');
+    if (!existing) {
+      return sendError(res, req, 404, 'USER_NOT_FOUND', 'User not found.');
+    }
+
+    const merged = validateAndMergeDemographics(existing.demographics, demographics ?? {});
+    if ('error' in merged) {
+      return sendError(res, req, 400, merged.error.code, merged.error.message);
+    }
+
+    await db.prepare(`
+      UPDATE platform_users
+      SET display_name = ?, location = ?, demographics = ?, profile_completeness_pct = ?
+      WHERE platform_id = ? AND id = ?
+    `).run(
+      typeof displayName === 'string' && displayName.trim() ? displayName.trim() : String(existing.display_name),
+      typeof location === 'string' ? location.trim() : String(existing.location ?? ''),
+      JSON.stringify(merged.data),
+      merged.completenessPct,
+      platformId,
+      userId
+    );
+
+    await recordSecurityEventAndEvaluateRisk({
+      req,
+      platformId,
+      userId,
+      eventType: 'profile_update',
+      profileCountryCode: merged.data.countryCode,
+      metadata: { completenessPct: merged.completenessPct },
+    });
+
+    const updated = (await db
+      .prepare(`SELECT * FROM platform_users WHERE platform_id = ? AND id = ?`)
+      .get(platformId, userId)) as Record<string, unknown>;
+
+    return sendOk(res, req, await buildUserResponse(platformId, updated, req.platform?.cpx_app_id ?? null));
+  } catch (err) {
+    return next(err);
   }
-
-  const merged = validateAndMergeDemographics(existing.demographics, demographics ?? {});
-  if ('error' in merged) {
-    return sendError(res, req, 400, merged.error.code, merged.error.message);
-  }
-
-  db.prepare(`
-    UPDATE platform_users
-    SET display_name = ?, location = ?, demographics = ?, profile_completeness_pct = ?
-    WHERE platform_id = ? AND id = ?
-  `).run(
-    typeof displayName === 'string' && displayName.trim() ? displayName.trim() : String(existing.display_name),
-    typeof location === 'string' ? location.trim() : String(existing.location ?? ''),
-    JSON.stringify(merged.data),
-    merged.completenessPct,
-    platformId,
-    userId
-  );
-
-  recordSecurityEventAndEvaluateRisk({
-    req,
-    platformId,
-    userId,
-    eventType: 'profile_update',
-    profileCountryCode: merged.data.countryCode,
-    metadata: { completenessPct: merged.completenessPct },
-  });
-
-  const updated = db
-    .prepare(`SELECT * FROM platform_users WHERE platform_id = ? AND id = ?`)
-    .get(platformId, userId) as Record<string, unknown>;
-
-  return sendOk(res, req, buildUserResponse(platformId, updated, req.platform?.cpx_app_id ?? null));
 });
 
 // Ledger History
-platformCoreRouter.get('/v1/ledger', requireUserAuth, (req: RequestWithContext, res) => {
-  const rows = db
-    .prepare(`
-      SELECT id, tx_type, amount, xp_delta, balance_after, reference_type, reference_id, metadata, created_at
-      FROM ledger_transactions
-      WHERE platform_id = ? AND user_id = ?
-      ORDER BY created_at DESC LIMIT 50
-    `)
-    .all(req.platformId!, req.userClaims!.sub) as Array<Record<string, unknown>>;
+platformCoreRouter.get('/v1/ledger', requireUserAuth, async (req: RequestWithContext, res, next) => {
+  try {
+    const rows = (await db
+      .prepare(`
+        SELECT id, tx_type, amount, xp_delta, balance_after, reference_type, reference_id, metadata, created_at
+        FROM ledger_transactions
+        WHERE platform_id = ? AND user_id = ?
+        ORDER BY created_at DESC LIMIT 50
+      `)
+      .all(req.platformId!, req.userClaims!.sub)) as Array<Record<string, unknown>>;
 
-  return sendOk(
-    res,
-    req,
-    rows.map((r) => {
-      let metadata: Record<string, unknown> = {};
-      try {
-        metadata = JSON.parse(String(r.metadata ?? '{}')) as Record<string, unknown>;
-      } catch {
-        metadata = {};
-      }
-      return {
-        id: String(r.id),
-        tx_type: String(r.tx_type),
-        amount: Number(r.amount ?? 0),
-        xp_delta: Number(r.xp_delta ?? 0),
-        balance_after: Number(r.balance_after ?? 0),
-        reference_type: r.reference_type ? String(r.reference_type) : null,
-        reference_id: r.reference_id ? String(r.reference_id) : null,
-        metadata,
-        created_at: String(r.created_at),
-      };
-    })
-  );
+    return sendOk(
+      res,
+      req,
+      rows.map((r) => {
+        let metadata: Record<string, unknown> = {};
+        try {
+          metadata = JSON.parse(String(r.metadata ?? '{}')) as Record<string, unknown>;
+        } catch {
+          metadata = {};
+        }
+        return {
+          id: String(r.id),
+          tx_type: String(r.tx_type),
+          amount: Number(r.amount ?? 0),
+          xp_delta: Number(r.xp_delta ?? 0),
+          balance_after: Number(r.balance_after ?? 0),
+          reference_type: r.reference_type ? String(r.reference_type) : null,
+          reference_id: r.reference_id ? String(r.reference_id) : null,
+          metadata,
+          created_at: String(r.created_at),
+        };
+      })
+    );
+  } catch (err) {
+    return next(err);
+  }
 });
 
 // Personal User Analytics
-platformCoreRouter.get('/v1/analytics', requireUserAuth, (req: RequestWithContext, res) => {
-  const platformId = req.platformId!;
-  const userId = req.userClaims!.sub;
-  const rawRange = req.query.range ?? req.query.days ?? '30d';
-  const snapshot = getUserAnalyticsSnapshot(platformId, userId, rawRange);
-  if (!snapshot) {
-    return sendError(res, req, 404, 'USER_NOT_FOUND', 'User not found.');
+platformCoreRouter.get('/v1/analytics', requireUserAuth, async (req: RequestWithContext, res, next) => {
+  try {
+    const platformId = req.platformId!;
+    const userId = req.userClaims!.sub;
+    const rawRange = req.query.range ?? req.query.days ?? '30d';
+    const snapshot = await getUserAnalyticsSnapshot(platformId, userId, rawRange);
+    if (!snapshot) {
+      return sendError(res, req, 404, 'USER_NOT_FOUND', 'User not found.');
+    }
+    return sendOk(res, req, snapshot);
+  } catch (err) {
+    return next(err);
   }
-  return sendOk(res, req, snapshot);
 });
 
 // Levels & Milestone Pass (Core Per-Platform Progression)
-platformCoreRouter.get('/v1/levels', requireUserAuth, (req: RequestWithContext, res) => {
-  const platformId = req.platformId!;
-  const userId = req.userClaims!.sub;
+platformCoreRouter.get('/v1/levels', requireUserAuth, async (req: RequestWithContext, res, next) => {
+  try {
+    const platformId = req.platformId!;
+    const userId = req.userClaims!.sub;
 
-  const userRow = db
-    .prepare(`SELECT id, xp, level FROM platform_users WHERE platform_id = ? AND id = ?`)
-    .get(platformId, userId) as { id: string; xp: number; level: number } | undefined;
+    const userRow = (await db
+      .prepare(`SELECT id, xp, level FROM platform_users WHERE platform_id = ? AND id = ?`)
+      .get(platformId, userId)) as { id: string; xp: number; level: number } | undefined;
 
-  if (!userRow) {
-    return sendError(res, req, 404, 'USER_NOT_FOUND', 'User not found.');
+    if (!userRow) {
+      return sendError(res, req, 404, 'USER_NOT_FOUND', 'User not found.');
+    }
+
+    return sendOk(res, req, await buildMilestonePassForUser(platformId, userId, Number(userRow.xp ?? 0)));
+  } catch (err) {
+    return next(err);
   }
-
-  return sendOk(res, req, buildMilestonePassForUser(platformId, userId, Number(userRow.xp ?? 0)));
 });
 
 platformCoreRouter.post(
   '/v1/levels/:levelNumber/claim',
   requireUserAuth,
   rateLimitPlatform('level_claim', 20),
-  (req: RequestWithContext, res) => {
-    const platformId = req.platformId!;
-    const userId = req.userClaims!.sub;
-    const targetLevel = Math.trunc(Number(req.params.levelNumber));
-    const requestedRewardId =
-      typeof req.body?.rewardId === 'string' && req.body.rewardId.trim() ? req.body.rewardId.trim() : null;
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const platformId = req.platformId!;
+      const userId = req.userClaims!.sub;
+      const targetLevel = Math.trunc(Number(req.params.levelNumber));
+      const requestedRewardId =
+        typeof req.body?.rewardId === 'string' && req.body.rewardId.trim() ? req.body.rewardId.trim() : null;
 
-    if (!Number.isFinite(targetLevel) || targetLevel < 1) {
-      return sendError(res, req, 400, 'INVALID_LEVEL', 'Level number must be a positive integer.');
-    }
+      if (!Number.isFinite(targetLevel) || targetLevel < 1) {
+        return sendError(res, req, 400, 'INVALID_LEVEL', 'Level number must be a positive integer.');
+      }
 
-    const config = ensurePlatformLevelConfig(platformId);
-    if (!config.isEnabled) {
-      return sendError(res, req, 403, 'LEVELS_DISABLED', 'Level progression is currently disabled on this platform.');
-    }
+      const config = await ensurePlatformLevelConfig(platformId);
+      if (!config.isEnabled) {
+        return sendError(res, req, 403, 'LEVELS_DISABLED', 'Level progression is currently disabled on this platform.');
+      }
 
-    const userRow = db
-      .prepare(`SELECT * FROM platform_users WHERE platform_id = ? AND id = ?`)
-      .get(platformId, userId) as Record<string, unknown> | undefined;
+      const userRow = (await db
+        .prepare(`SELECT * FROM platform_users WHERE platform_id = ? AND id = ?`)
+        .get(platformId, userId)) as Record<string, unknown> | undefined;
 
-    if (!userRow) {
-      return sendError(res, req, 404, 'USER_NOT_FOUND', 'User not found.');
-    }
+      if (!userRow) {
+        return sendError(res, req, 404, 'USER_NOT_FOUND', 'User not found.');
+      }
 
-    const progress = computeLevelStateForXp(platformId, Number(userRow.xp ?? 0), config);
-    if (progress.level < targetLevel) {
-      return sendError(
-        res,
-        req,
-        403,
-        'LEVEL_LOCKED',
-        `Reach Level ${targetLevel} before claiming these Milestone Pass rewards.`
+      const progress = await computeLevelStateForXp(platformId, Number(userRow.xp ?? 0), config);
+      if (progress.level < targetLevel) {
+        return sendError(
+          res,
+          req,
+          403,
+          'LEVEL_LOCKED',
+          `Reach Level ${targetLevel} before claiming these Milestone Pass rewards.`
+        );
+      }
+
+      const definitions = await getPlatformLevelDefinitions(platformId);
+      const levelDef = definitions.find((d) => d.levelNumber === targetLevel);
+      if (!levelDef) {
+        return sendError(res, req, 404, 'LEVEL_NOT_FOUND', 'No Milestone Pass rewards configured for this level.');
+      }
+
+      const eligibleRewards = levelDef.rewards.filter(
+        (r) => r.grantMode === 'manual_claim' && (!requestedRewardId || r.id === requestedRewardId)
       );
-    }
 
-    const definitions = getPlatformLevelDefinitions(platformId);
-    const levelDef = definitions.find((d) => d.levelNumber === targetLevel);
-    if (!levelDef) {
-      return sendError(res, req, 404, 'LEVEL_NOT_FOUND', 'No Milestone Pass rewards configured for this level.');
-    }
+      if (eligibleRewards.length === 0) {
+        return sendError(
+          res,
+          req,
+          404,
+          'NO_CLAIMABLE_REWARD',
+          'No manual-claim reward found for this level.'
+        );
+      }
 
-    const eligibleRewards = levelDef.rewards.filter(
-      (r) => r.grantMode === 'manual_claim' && (!requestedRewardId || r.id === requestedRewardId)
-    );
+      let creditedReward = 0;
+      let creditedExp = 0;
+      const claimedRewards: Array<{ id: string; title: string; amount: number; exp: number }> = [];
 
-    if (eligibleRewards.length === 0) {
-      return sendError(
-        res,
-        req,
-        404,
-        'NO_CLAIMABLE_REWARD',
-        'No manual-claim reward found for this level.'
-      );
-    }
-
-    let creditedReward = 0;
-    let creditedExp = 0;
-    const claimedRewards: Array<{ id: string; title: string; amount: number; exp: number }> = [];
-
-    for (const rw of eligibleRewards) {
-      const inserted = recordLevelRewardClaim({
-        platformId,
-        userId,
-        levelNumber: targetLevel,
-        rewardId: rw.id,
-        grantMode: 'manual_claim',
-      });
-      if (!inserted) continue;
-
-      const resolvedVal = resolveRewardValue(platformId, rw);
-      if (resolvedVal.creditAmount > 0 || resolvedVal.creditXp > 0) {
-        const lvlTx = executeAtomicLedgerMutation({
+      for (const rw of eligibleRewards) {
+        const inserted = await recordLevelRewardClaim({
           platformId,
           userId,
-          txType: 'level_reward',
-          amount: resolvedVal.creditAmount,
-          xpDelta: resolvedVal.creditXp,
-          referenceType: 'level_reward',
-          referenceId: `L${targetLevel}_${rw.id}`,
-          idempotencyKey: `lvl_reward_${userId}_L${targetLevel}_${rw.id}`,
-          metadata: {
-            level: targetLevel,
-            rewardId: rw.id,
-            title: resolvedVal.resolvedTitle,
-            grantMode: 'manual_claim',
-          },
+          levelNumber: targetLevel,
+          rewardId: rw.id,
+          grantMode: 'manual_claim',
         });
-        if (!lvlTx.duplicate && resolvedVal.creditAmount > 0) {
-          recordPlatformFinanceEvent({
+        if (!inserted) continue;
+
+        const resolvedVal = await resolveRewardValue(platformId, rw);
+        if (resolvedVal.creditAmount > 0 || resolvedVal.creditXp > 0) {
+          const lvlTx = await executeAtomicLedgerMutation({
             platformId,
-            entryType: 'level_reward_payout',
-            category: 'level_reward',
-            masterDeltaP: 0,
-            userDeltaP: resolvedVal.creditAmount,
-            poolDeltas: { perks: -resolvedVal.creditAmount, users: resolvedVal.creditAmount },
             userId,
+            txType: 'level_reward',
+            amount: resolvedVal.creditAmount,
+            xpDelta: resolvedVal.creditXp,
             referenceType: 'level_reward',
             referenceId: `L${targetLevel}_${rw.id}`,
-            note: `Manual milestone reward: Level ${targetLevel} (${resolvedVal.resolvedTitle}) — Perks -P${resolvedVal.creditAmount} → Users +P${resolvedVal.creditAmount}`,
-            idempotencyKey: `fin_lvl_${userId}_L${targetLevel}_${rw.id}`,
+            idempotencyKey: `lvl_reward_${userId}_L${targetLevel}_${rw.id}`,
             metadata: {
               level: targetLevel,
               rewardId: rw.id,
@@ -661,54 +680,81 @@ platformCoreRouter.post(
               grantMode: 'manual_claim',
             },
           });
+          if (!lvlTx.duplicate && resolvedVal.creditAmount > 0) {
+            await recordPlatformFinanceEvent({
+              platformId,
+              entryType: 'level_reward_payout',
+              category: 'level_reward',
+              masterDeltaP: 0,
+              userDeltaP: resolvedVal.creditAmount,
+              poolDeltas: { perks: -resolvedVal.creditAmount, users: resolvedVal.creditAmount },
+              userId,
+              referenceType: 'level_reward',
+              referenceId: `L${targetLevel}_${rw.id}`,
+              note: `Manual milestone reward: Level ${targetLevel} (${resolvedVal.resolvedTitle}) — Perks -P${resolvedVal.creditAmount} → Users +P${resolvedVal.creditAmount}`,
+              idempotencyKey: `fin_lvl_${userId}_L${targetLevel}_${rw.id}`,
+              metadata: {
+                level: targetLevel,
+                rewardId: rw.id,
+                title: resolvedVal.resolvedTitle,
+                grantMode: 'manual_claim',
+              },
+            });
+          }
         }
+        creditedReward += resolvedVal.creditAmount;
+        creditedExp += resolvedVal.creditXp;
+        claimedRewards.push({
+          id: rw.id,
+          title: resolvedVal.resolvedTitle,
+          amount: resolvedVal.creditAmount,
+          exp: resolvedVal.creditXp,
+        });
       }
-      creditedReward += resolvedVal.creditAmount;
-      creditedExp += resolvedVal.creditXp;
-      claimedRewards.push({
-        id: rw.id,
-        title: resolvedVal.resolvedTitle,
-        amount: resolvedVal.creditAmount,
-        exp: resolvedVal.creditXp,
+
+      if (claimedRewards.length === 0) {
+        return sendError(res, req, 409, 'ALREADY_CLAIMED', 'These level rewards have already been claimed.');
+      }
+
+      const updatedUserRow = (await db
+        .prepare(`SELECT * FROM platform_users WHERE platform_id = ? AND id = ?`)
+        .get(platformId, userId)) as Record<string, unknown>;
+
+      const userResp = await buildUserResponse(platformId, updatedUserRow, req.platform?.cpx_app_id ?? null);
+      const milestonePass = await buildMilestonePassForUser(platformId, userId, Number(updatedUserRow.xp ?? 0));
+
+      return sendOk(res, req, {
+        creditedReward,
+        creditedExp,
+        claimedRewards,
+        balance: userResp.balance,
+        xp: userResp.xp,
+        level: userResp.level,
+        user: userResp,
+        milestonePass,
       });
+    } catch (err) {
+      return next(err);
     }
-
-    if (claimedRewards.length === 0) {
-      return sendError(res, req, 409, 'ALREADY_CLAIMED', 'These level rewards have already been claimed.');
-    }
-
-    const updatedUserRow = db
-      .prepare(`SELECT * FROM platform_users WHERE platform_id = ? AND id = ?`)
-      .get(platformId, userId) as Record<string, unknown>;
-
-    const userResp = buildUserResponse(platformId, updatedUserRow, req.platform?.cpx_app_id ?? null);
-    const milestonePass = buildMilestonePassForUser(platformId, userId, Number(updatedUserRow.xp ?? 0));
-
-    return sendOk(res, req, {
-      creditedReward,
-      creditedExp,
-      claimedRewards,
-      balance: userResp.balance,
-      xp: userResp.xp,
-      level: userResp.level,
-      user: userResp,
-      milestonePass,
-    });
   }
 );
 
 // Payouts (Shared Core Mechanics)
-platformCoreRouter.get('/v1/payouts', requireUserAuth, (req: RequestWithContext, res) => {
-  const rows = db
-    .prepare(`
-      SELECT id, method, destination_masked, amount, status, review_note, created_at, processed_at
-      FROM payout_requests
-      WHERE platform_id = ? AND user_id = ?
-      ORDER BY created_at DESC LIMIT 30
-    `)
-    .all(req.platformId!, req.userClaims!.sub);
+platformCoreRouter.get('/v1/payouts', requireUserAuth, async (req: RequestWithContext, res, next) => {
+  try {
+    const rows = await db
+      .prepare(`
+        SELECT id, method, destination_masked, amount, status, review_note, created_at, processed_at
+        FROM payout_requests
+        WHERE platform_id = ? AND user_id = ?
+        ORDER BY created_at DESC LIMIT 30
+      `)
+      .all(req.platformId!, req.userClaims!.sub);
 
-  return sendOk(res, req, rows);
+    return sendOk(res, req, rows);
+  } catch (err) {
+    return next(err);
+  }
 });
 
 platformCoreRouter.post(
@@ -716,7 +762,7 @@ platformCoreRouter.post(
   requireUserAuth,
   rateLimitPlatform('payout_request', 10),
   requireTurnstileIfEnabled,
-  (req: RequestWithContext, res) => {
+  async (req: RequestWithContext, res) => {
     const platformId = req.platformId!;
     const userId = req.userClaims!.sub;
     const { method, destination, amount } = req.body ?? {};
@@ -730,16 +776,16 @@ platformCoreRouter.post(
       return sendError(res, req, 400, 'INVALID_AMOUNT', 'Withdrawal amount must be a positive integer.');
     }
 
-    const user = db
+    const user = (await db
       .prepare(`SELECT balance, level, demographics FROM platform_users WHERE platform_id = ? AND id = ?`)
-      .get(platformId, userId) as { balance: number; level: number; demographics: string } | undefined;
+      .get(platformId, userId)) as { balance: number; level: number; demographics: string } | undefined;
 
     if (!user) {
       return sendError(res, req, 404, 'USER_NOT_FOUND', 'User not found.');
     }
 
     const demo = parseDemographics(user.demographics);
-    const secEval = recordSecurityEventAndEvaluateRisk({
+    const secEval = await recordSecurityEventAndEvaluateRisk({
       req,
       platformId,
       userId,
@@ -758,7 +804,7 @@ platformCoreRouter.post(
       );
     }
 
-    const resolved = resolveConfigForUser(platformId, userId, user.level);
+    const resolved = await resolveConfigForUser(platformId, userId, user.level);
     const payoutsGate = resolved.effective.displaySettings['feature.payouts'];
     if (payoutsGate?.type === 'hidden' || payoutsGate?.type === 'disabled') {
       return sendError(
@@ -779,9 +825,9 @@ platformCoreRouter.post(
       });
     }
 
-    if (user.balance < parsedAmount) {
+    if (Number(user.balance) < parsedAmount) {
       return sendError(res, req, 400, 'INSUFFICIENT_BALANCE', 'Available balance is insufficient for this withdrawal.', {
-        available: user.balance,
+        available: Number(user.balance),
         requested: parsedAmount,
       });
     }
@@ -794,7 +840,7 @@ platformCoreRouter.post(
       : '';
 
     try {
-      const ledgerRes = executeAtomicLedgerMutation({
+      const ledgerRes = await executeAtomicLedgerMutation({
         platformId,
         userId,
         txType: 'payout_hold',
@@ -805,14 +851,14 @@ platformCoreRouter.post(
         metadata: { method, destinationMasked: masked, riskHold: Boolean(secEval.riskProfile?.payoutHold) },
       });
 
-      db.prepare(`
+      await db.prepare(`
         INSERT INTO payout_requests (
           id, platform_id, user_id, method, destination_masked, destination_detail, amount, status, review_note, created_at
         )
         VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)
       `).run(payoutId, platformId, userId, method, masked, destination.trim(), parsedAmount, holdNote, now);
 
-      recordPlatformFinanceEvent({
+      await recordPlatformFinanceEvent({
         platformId,
         entryType: 'payout_queued',
         category: 'payout',
@@ -852,67 +898,75 @@ platformCoreRouter.post(
 );
 
 // Internal Survey Tools (Global, Platform, and User-targeted native surveys)
-platformCoreRouter.get('/v1/internal-surveys', requireUserAuth, (req: RequestWithContext, res) => {
-  const platformId = req.platformId!;
-  const userId = req.userClaims!.sub;
+platformCoreRouter.get('/v1/internal-surveys', requireUserAuth, async (req: RequestWithContext, res, next) => {
+  try {
+    const platformId = req.platformId!;
+    const userId = req.userClaims!.sub;
 
-  const userRow = db
-    .prepare(`SELECT level, onboarding_completed FROM platform_users WHERE platform_id = ? AND id = ?`)
-    .get(platformId, userId) as { level: number; onboarding_completed?: number } | undefined;
-  const platRow = db
-    .prepare(`SELECT onboarding_enabled, onboarding_survey_id FROM platforms WHERE id = ?`)
-    .get(platformId) as { onboarding_enabled?: number; onboarding_survey_id?: string | null } | undefined;
-  const inOnboarding = Boolean(
-    platRow?.onboarding_enabled &&
-      platRow?.onboarding_survey_id &&
-      (userRow?.onboarding_completed ?? 1) === 0
-  );
+    const userRow = (await db
+      .prepare(`SELECT level, onboarding_completed FROM platform_users WHERE platform_id = ? AND id = ?`)
+      .get(platformId, userId)) as { level: number; onboarding_completed?: number } | undefined;
+    const platRow = (await db
+      .prepare(`SELECT onboarding_enabled, onboarding_survey_id FROM platforms WHERE id = ?`)
+      .get(platformId)) as { onboarding_enabled?: number; onboarding_survey_id?: string | null } | undefined;
+    const inOnboarding = Boolean(
+      platRow?.onboarding_enabled &&
+        platRow?.onboarding_survey_id &&
+        (userRow?.onboarding_completed ?? 1) === 0
+    );
 
-  const resolved = resolveConfigForUser(platformId, userId, userRow?.level ?? 1);
-  if (!inOnboarding && resolved.effective.displaySettings['feature.internal_surveys']?.type === 'hidden') {
-    return sendOk(res, req, []);
+    const resolved = await resolveConfigForUser(platformId, userId, userRow?.level ?? 1);
+    if (!inOnboarding && resolved.effective.displaySettings['feature.internal_surveys']?.type === 'hidden') {
+      return sendOk(res, req, []);
+    }
+
+    return sendOk(res, req, await listVisibleInternalSurveysForUser(platformId, userId));
+  } catch (err) {
+    return next(err);
   }
-
-  return sendOk(res, req, listVisibleInternalSurveysForUser(platformId, userId));
 });
 
-platformCoreRouter.get('/v1/internal-surveys/:surveyId', requireUserAuth, (req: RequestWithContext, res) => {
-  const platformId = req.platformId!;
-  const userId = req.userClaims!.sub;
-  const { surveyId } = req.params;
-
-  const userRow = db
-    .prepare(`SELECT level, onboarding_completed FROM platform_users WHERE platform_id = ? AND id = ?`)
-    .get(platformId, userId) as { level: number; onboarding_completed?: number } | undefined;
-  const platRow = db
-    .prepare(`SELECT onboarding_enabled, onboarding_survey_id FROM platforms WHERE id = ?`)
-    .get(platformId) as { onboarding_enabled?: number; onboarding_survey_id?: string | null } | undefined;
-  const isOnboardingSurvey = Boolean(
-    platRow?.onboarding_enabled &&
-      platRow?.onboarding_survey_id === surveyId &&
-      (userRow?.onboarding_completed ?? 1) === 0
-  );
-
-  const resolved = resolveConfigForUser(platformId, userId, userRow?.level ?? 1);
-  const gate = resolved.effective.displaySettings['feature.internal_surveys'];
-  if (!isOnboardingSurvey && (gate?.type === 'hidden' || gate?.type === 'disabled')) {
-    return sendError(
-      res,
-      req,
-      422,
-      'FEATURE_DISABLED',
-      gate.unlockRequirement || 'Internal surveys are currently unavailable for your account.'
-    );
-  }
-
+platformCoreRouter.get('/v1/internal-surveys/:surveyId', requireUserAuth, async (req: RequestWithContext, res, next) => {
   try {
-    const detail = getInternalSurveyDetailForUser(platformId, userId, surveyId);
-    return sendOk(res, req, detail);
-  } catch (err) {
-    if (err instanceof InternalSurveyError) {
-      return sendError(res, req, err.status, err.code, err.message);
+    const platformId = req.platformId!;
+    const userId = req.userClaims!.sub;
+    const { surveyId } = req.params;
+
+    const userRow = (await db
+      .prepare(`SELECT level, onboarding_completed FROM platform_users WHERE platform_id = ? AND id = ?`)
+      .get(platformId, userId)) as { level: number; onboarding_completed?: number } | undefined;
+    const platRow = (await db
+      .prepare(`SELECT onboarding_enabled, onboarding_survey_id FROM platforms WHERE id = ?`)
+      .get(platformId)) as { onboarding_enabled?: number; onboarding_survey_id?: string | null } | undefined;
+    const isOnboardingSurvey = Boolean(
+      platRow?.onboarding_enabled &&
+        platRow?.onboarding_survey_id === surveyId &&
+        (userRow?.onboarding_completed ?? 1) === 0
+    );
+
+    const resolved = await resolveConfigForUser(platformId, userId, userRow?.level ?? 1);
+    const gate = resolved.effective.displaySettings['feature.internal_surveys'];
+    if (!isOnboardingSurvey && (gate?.type === 'hidden' || gate?.type === 'disabled')) {
+      return sendError(
+        res,
+        req,
+        422,
+        'FEATURE_DISABLED',
+        gate.unlockRequirement || 'Internal surveys are currently unavailable for your account.'
+      );
     }
-    return sendError(res, req, 500, 'INTERNAL_SURVEY_LOAD_FAILED', 'Unable to load internal survey.');
+
+    try {
+      const detail = await getInternalSurveyDetailForUser(platformId, userId, surveyId);
+      return sendOk(res, req, detail);
+    } catch (err) {
+      if (err instanceof InternalSurveyError) {
+        return sendError(res, req, err.status, err.code, err.message);
+      }
+      return sendError(res, req, 500, 'INTERNAL_SURVEY_LOAD_FAILED', 'Unable to load internal survey.');
+    }
+  } catch (err) {
+    return next(err);
   }
 });
 
@@ -920,7 +974,7 @@ platformCoreRouter.post(
   '/v1/surveys/internal/:surveyId/check-step',
   requireUserAuth,
   rateLimitPlatform('internal_survey_step', 60),
-  (req: RequestWithContext, res) => {
+  async (req: RequestWithContext, res) => {
     const platformId = req.platformId!;
     const userId = req.userClaims!.sub;
     const { surveyId } = req.params;
@@ -933,7 +987,7 @@ platformCoreRouter.post(
     }
 
     try {
-      const result = checkInternalSurveyStep({
+      const result = await checkInternalSurveyStep({
         req,
         platformId,
         userId,
@@ -956,7 +1010,7 @@ platformCoreRouter.post(
   '/v1/surveys/internal/:surveyId/submit',
   requireUserAuth,
   rateLimitPlatform('internal_survey_submit', 20),
-  (req: RequestWithContext, res) => {
+  async (req: RequestWithContext, res) => {
     const platformId = req.platformId!;
     const userId = req.userClaims!.sub;
     const { surveyId } = req.params;
@@ -967,7 +1021,7 @@ platformCoreRouter.post(
     }
 
     try {
-      const result = submitInternalSurveyResponse({
+      const result = await submitInternalSurveyResponse({
         req,
         platformId,
         userId,
@@ -985,32 +1039,40 @@ platformCoreRouter.post(
 );
 
 // Challenge Arena Core (Skill Competition Hub, Legal Consent, Significant Terms & Room Entry)
-platformCoreRouter.get('/v1/arena/overview', requireUserAuth, (req: RequestWithContext, res) => {
-  const platformId = req.platformId!;
-  const userId = req.userClaims!.sub;
-  return sendOk(res, req, getUserArenaOverview(platformId, userId));
+platformCoreRouter.get('/v1/arena/overview', requireUserAuth, async (req: RequestWithContext, res, next) => {
+  try {
+    const platformId = req.platformId!;
+    const userId = req.userClaims!.sub;
+    return sendOk(res, req, await getUserArenaOverview(platformId, userId));
+  } catch (err) {
+    return next(err);
+  }
 });
 
-platformCoreRouter.get('/v1/arena/hall-of-fame', requireUserAuth, (req: RequestWithContext, res) => {
-  const platformId = req.platformId!;
-  const userId = req.userClaims!.sub;
-  return sendOk(res, req, getArenaHallOfFame(platformId, userId));
+platformCoreRouter.get('/v1/arena/hall-of-fame', requireUserAuth, async (req: RequestWithContext, res, next) => {
+  try {
+    const platformId = req.platformId!;
+    const userId = req.userClaims!.sub;
+    return sendOk(res, req, await getArenaHallOfFame(platformId, userId));
+  } catch (err) {
+    return next(err);
+  }
 });
 
 platformCoreRouter.post(
   '/v1/arena/legal-accept',
   requireUserAuth,
   rateLimitPlatform('arena_legal_accept', 20),
-  (req: RequestWithContext, res) => {
+  async (req: RequestWithContext, res) => {
     const platformId = req.platformId!;
     const userId = req.userClaims!.sub;
     const docIds = Array.isArray(req.body?.docIds) ? req.body.docIds.map(String) : [];
 
     try {
-      const result = recordArenaLegalAcceptance({ req, platformId, userId, docIds });
+      const result = await recordArenaLegalAcceptance({ req, platformId, userId, docIds });
       return sendOk(res, req, {
         ...result,
-        overview: getUserArenaOverview(platformId, userId),
+        overview: await getUserArenaOverview(platformId, userId),
       });
     } catch (err) {
       if (err instanceof ArenaCoreError) {
@@ -1024,13 +1086,13 @@ platformCoreRouter.post(
 platformCoreRouter.get(
   '/v1/arena/tournaments/:tournamentId/terms',
   requireUserAuth,
-  (req: RequestWithContext, res) => {
+  async (req: RequestWithContext, res) => {
     const platformId = req.platformId!;
     const userId = req.userClaims!.sub;
     const { tournamentId } = req.params;
 
     try {
-      return sendOk(res, req, getTournamentTermsForUser({ platformId, tournamentId, userId }));
+      return sendOk(res, req, await getTournamentTermsForUser({ platformId, tournamentId, userId }));
     } catch (err) {
       if (err instanceof ArenaCoreError) {
         return sendError(res, req, err.status, err.code, err.message);
@@ -1043,13 +1105,13 @@ platformCoreRouter.get(
 platformCoreRouter.get(
   '/v1/arena/tiers/:tierId/terms',
   requireUserAuth,
-  (req: RequestWithContext, res) => {
+  async (req: RequestWithContext, res) => {
     const platformId = req.platformId!;
     const userId = req.userClaims!.sub;
     const { tierId } = req.params;
 
     try {
-      return sendOk(res, req, getTournamentTermsForUser({ platformId, tierId, userId }));
+      return sendOk(res, req, await getTournamentTermsForUser({ platformId, tierId, userId }));
     } catch (err) {
       if (err instanceof ArenaCoreError) {
         return sendError(res, req, err.status, err.code, err.message);
@@ -1063,14 +1125,14 @@ platformCoreRouter.post(
   '/v1/arena/tournaments/:tournamentId/enter',
   requireUserAuth,
   rateLimitPlatform('arena_enter', 20),
-  (req: RequestWithContext, res) => {
+  async (req: RequestWithContext, res) => {
     const platformId = req.platformId!;
     const userId = req.userClaims!.sub;
     const { tournamentId } = req.params;
     const { acceptedDocIds, idempotencyKey } = req.body ?? {};
 
     try {
-      const result = enterArenaTournamentCore({
+      const result = await enterArenaTournamentCore({
         req,
         platformId,
         userId,
@@ -1093,14 +1155,14 @@ platformCoreRouter.post(
   '/v1/arena/tiers/:tierId/enter',
   requireUserAuth,
   rateLimitPlatform('arena_enter', 20),
-  (req: RequestWithContext, res) => {
+  async (req: RequestWithContext, res) => {
     const platformId = req.platformId!;
     const userId = req.userClaims!.sub;
     const { tierId } = req.params;
     const { acceptedDocIds, idempotencyKey } = req.body ?? {};
 
     try {
-      const result = enterArenaTierOrOpenRoom({
+      const result = await enterArenaTierOrOpenRoom({
         req,
         platformId,
         userId,
@@ -1123,7 +1185,7 @@ platformCoreRouter.post(
   '/v1/arena/entries/:entryId/start',
   requireUserAuth,
   rateLimitPlatform('arena_session_start', 30),
-  (req: RequestWithContext, res) => {
+  async (req: RequestWithContext, res) => {
     const platformId = req.platformId!;
     const userId = req.userClaims!.sub;
     const { entryId } = req.params;
@@ -1131,7 +1193,7 @@ platformCoreRouter.post(
       typeof req.body?.clientEngineVersion === 'string' ? req.body.clientEngineVersion : undefined;
 
     try {
-      const session = startArenaEntrySession({
+      const session = await startArenaEntrySession({
         platformId,
         userId,
         entryId,
@@ -1151,7 +1213,7 @@ platformCoreRouter.post(
   '/v1/arena/entries/:entryId/checkpoint',
   requireUserAuth,
   rateLimitPlatform('arena_session_checkpoint', 120),
-  (req: RequestWithContext, res) => {
+  async (req: RequestWithContext, res) => {
     const platformId = req.platformId!;
     const userId = req.userClaims!.sub;
     const { entryId } = req.params;
@@ -1160,7 +1222,7 @@ platformCoreRouter.post(
       typeof req.body?.clientEngineVersion === 'string' ? req.body.clientEngineVersion : undefined;
 
     try {
-      const result = checkpointArenaEntrySession({
+      const result = await checkpointArenaEntrySession({
         platformId,
         userId,
         entryId,
@@ -1181,7 +1243,7 @@ platformCoreRouter.post(
   '/v1/arena/entries/:entryId/submit',
   requireUserAuth,
   rateLimitPlatform('arena_session_submit', 40),
-  (req: RequestWithContext, res) => {
+  async (req: RequestWithContext, res) => {
     const platformId = req.platformId!;
     const userId = req.userClaims!.sub;
     const { entryId } = req.params;
@@ -1197,7 +1259,7 @@ platformCoreRouter.post(
         : 'completed';
 
     try {
-      const result = submitArenaEntrySession({
+      const result = await submitArenaEntrySession({
         platformId,
         userId,
         entryId,
@@ -1219,13 +1281,13 @@ platformCoreRouter.post(
 platformCoreRouter.get(
   '/v1/arena/tournaments/:tournamentId/leaderboard',
   requireUserAuth,
-  (req: RequestWithContext, res) => {
+  async (req: RequestWithContext, res) => {
     const platformId = req.platformId!;
     const userId = req.userClaims!.sub;
     const { tournamentId } = req.params;
 
     try {
-      const leaderboard = getTournamentLeaderboard({
+      const leaderboard = await getTournamentLeaderboard({
         platformId,
         tournamentId,
         currentUserId: userId,

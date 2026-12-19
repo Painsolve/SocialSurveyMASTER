@@ -79,13 +79,19 @@ export function getMirrorConfig(): MirrorConfig {
   }
 }
 
+export type DatabaseEngine = 'postgres' | 'sqlite';
+
+export function getDatabaseEngine(): DatabaseEngine {
+  return process.env.DATABASE_URL?.trim() ? 'postgres' : 'sqlite';
+}
+
 export function getRuntimeEnvSummary() {
   const mirror = getMirrorConfig();
   return {
     appEnv: getAppEnv(),
     devSeedsEnabled: isDevSeedsEnabled(),
     mirrorExportAllowed: isMirrorExportAllowed(),
-    databaseEngine: 'sqlite' as const,
+    databaseEngine: getDatabaseEngine(),
     mirrorConfig: {
       configured: mirror.configured,
       targetHost: mirror.targetHost,
