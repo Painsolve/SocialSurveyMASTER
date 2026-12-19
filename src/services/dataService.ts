@@ -6,7 +6,9 @@ import type {
   AdminOnboardingConfig,
   AdminPerk,
   AdminPlatformInfo,
+  AdminPostbackLogResponse,
   AdminSystemEnvStatus,
+  AdminThirdPartySurveysOverview,
   AnalyticsTimeframe,
   ArenaEntryRecord,
   ArenaEntryTier,
@@ -1426,6 +1428,57 @@ class DataService {
       this.adminApiBase,
       `/v1/admin/${encodeURIComponent(platformId)}/arena/legal-docs`,
       { method: 'POST', body: JSON.stringify(payload) },
+      this.staffToken
+    );
+  }
+
+  async getAdminThirdPartyOverview(scope: 'global' | string): Promise<AdminThirdPartySurveysOverview> {
+    return this.request<AdminThirdPartySurveysOverview>(
+      this.adminApiBase,
+      `/v1/admin/3p-surveys/overview?scope=${encodeURIComponent(scope)}`,
+      { method: 'GET' },
+      this.staffToken
+    );
+  }
+
+  async updateAdminThirdPartyConfig(payload: {
+    scope: 'global' | string;
+    masterGate?: { type: 'display' | 'disabled' | 'hidden'; unlockRequirement?: string } | null;
+    masterXp?: { successXp?: number; screenoutXp?: number } | null;
+    providers?: Record<
+      string,
+      {
+        gate?: { type: 'display' | 'disabled' | 'hidden'; unlockRequirement?: string } | null;
+        xp?: { successXp?: number; screenoutXp?: number } | null;
+      }
+    >;
+  }): Promise<AdminThirdPartySurveysOverview> {
+    return this.request<AdminThirdPartySurveysOverview>(
+      this.adminApiBase,
+      `/v1/admin/3p-surveys/config`,
+      { method: 'PUT', body: JSON.stringify(payload) },
+      this.staffToken
+    );
+  }
+
+  async getAdminPostbackEvents(params?: {
+    platformId?: string;
+    provider?: string;
+    status?: string;
+    search?: string;
+    limit?: number;
+  }): Promise<AdminPostbackLogResponse> {
+    const qs = new URLSearchParams();
+    if (params?.platformId) qs.set('platformId', params.platformId);
+    if (params?.provider) qs.set('provider', params.provider);
+    if (params?.status) qs.set('status', params.status);
+    if (params?.search) qs.set('search', params.search);
+    if (params?.limit) qs.set('limit', String(params.limit));
+    const query = qs.toString();
+    return this.request<AdminPostbackLogResponse>(
+      this.adminApiBase,
+      `/v1/admin/3p-surveys/postbacks${query ? `?${query}` : ''}`,
+      { method: 'GET' },
       this.staffToken
     );
   }

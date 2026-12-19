@@ -21,6 +21,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
+import MobileTileDropdown from '../Common/MobileTileDropdown';
 import { dataService } from '../../services/dataService';
 import {
   isArenaPerkMetric,
@@ -791,7 +792,146 @@ export default function Arena({
                 <p className="text-xs text-gray-500 py-4">No active competition modes configured for this game yet.</p>
               ) : (
                 <>
-                  <div className="flex flex-wrap gap-2">
+                  {/* Mobile Competition Mode Large-Tile Dropdown */}
+                  <MobileTileDropdown
+                    label="Selected Mode"
+                    ariaLabel="Select competition mode"
+                    triggerClassName="glass-card border-[#eb008b]/40"
+                    chevronClassName="text-[#eb008b]"
+                    zIndexClassName="z-20"
+                    triggerContent={
+                      selectedMode ? (() => {
+                        const modeControl =
+                          selectedGame.engineType === 'tile_blitz'
+                            ? selectedMode.ruleOverrides?.controlMode === 'tap' || selectedMode.ruleOverrides?.controlMode === 'swipe'
+                              ? String(selectedMode.ruleOverrides.controlMode)
+                              : typeof selectedGame.defaultRules?.controlMode === 'string'
+                                ? String(selectedGame.defaultRules.controlMode)
+                                : 'swipe'
+                            : null;
+                        const isModeSolo = selectedMode.format === 'solo_pve_ladder';
+                        const isModeDuel = selectedMode.format === 'duel_1v1_live' || selectedMode.format === 'duel_1v1_async';
+                        const modeTargetScore = Number(selectedMode.ruleOverrides?.targetScore ?? 0);
+                        return (
+                          <div className="space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-xs font-extrabold uppercase text-white truncate">
+                                {selectedMode.title}
+                              </span>
+                              {modeControl && (
+                                <span
+                                  className={`px-1.5 py-0.5 rounded text-[0.55rem] font-extrabold uppercase border ${
+                                    modeControl === 'tap'
+                                      ? 'bg-[#eb008b]/15 border-[#eb008b]/40 text-[#eb008b]'
+                                      : 'bg-[#00d4ff]/15 border-[#00d4ff]/40 text-[#00d4ff]'
+                                  }`}
+                                >
+                                  {modeControl === 'tap' ? 'Tap' : 'Swipe'}
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[0.65rem] font-mono text-[#00d4ff]">
+                              {isModeSolo ? (
+                                <>
+                                  <Target size={11} className="inline mr-1 text-[#00ff88]" />
+                                  Solo{modeTargetScore > 0 ? ` · ${modeTargetScore.toLocaleString()} pts` : ''}
+                                </>
+                              ) : isModeDuel ? (
+                                <>
+                                  <Swords size={11} className="inline mr-1 text-[#eb008b]" />
+                                  1v1 Duel
+                                </>
+                              ) : (
+                                <>
+                                  <Users size={11} className="inline mr-1" />
+                                  {selectedMode.minEntrants}–{selectedMode.maxEntrants}
+                                </>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })() : (
+                        <span className="text-xs text-gray-400">Select Mode...</span>
+                      )
+                    }
+                  >
+                    {(close) =>
+                      modesForGame.map((m) => {
+                        const modeControl =
+                          selectedGame.engineType === 'tile_blitz'
+                            ? m.ruleOverrides?.controlMode === 'tap' || m.ruleOverrides?.controlMode === 'swipe'
+                              ? String(m.ruleOverrides.controlMode)
+                              : typeof selectedGame.defaultRules?.controlMode === 'string'
+                                ? String(selectedGame.defaultRules.controlMode)
+                                : 'swipe'
+                            : null;
+                        const isModeSolo = m.format === 'solo_pve_ladder';
+                        const isModeDuel = m.format === 'duel_1v1_live' || m.format === 'duel_1v1_async';
+                        const modeTargetScore = Number(m.ruleOverrides?.targetScore ?? 0);
+                        const isSelected = selectedMode?.id === m.id;
+                        return (
+                          <button
+                            key={m.id}
+                            type="button"
+                            onClick={() => {
+                              setSelectedModeId(m.id);
+                              close();
+                            }}
+                            className={`w-full text-left p-3 rounded-xl border transition-colors flex items-center justify-between gap-3 ${
+                              isSelected
+                                ? 'bg-[#eb008b]/15 border-[#eb008b]/60 text-white'
+                                : 'bg-black/40 border-white/10 hover:border-white/25 text-gray-300'
+                            }`}
+                          >
+                            <div className="min-w-0 flex-1 space-y-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="text-xs font-bold truncate">{m.title}</span>
+                                {modeControl && (
+                                  <span
+                                    className={`px-1.5 py-0.5 rounded text-[0.55rem] font-extrabold uppercase border ${
+                                      modeControl === 'tap'
+                                        ? 'bg-[#eb008b]/15 border-[#eb008b]/40 text-[#eb008b]'
+                                        : 'bg-[#00d4ff]/15 border-[#00d4ff]/40 text-[#00d4ff]'
+                                    }`}
+                                  >
+                                    {modeControl === 'tap' ? 'Tap' : 'Swipe'}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[0.62rem] font-mono text-[#00d4ff]">
+                                {isModeSolo ? (
+                                  <>
+                                    <Target size={11} className="inline mr-1 text-[#00ff88]" />
+                                    Solo{modeTargetScore > 0 ? ` · ${modeTargetScore.toLocaleString()} pts` : ''}
+                                  </>
+                                ) : isModeDuel ? (
+                                  <>
+                                    <Swords size={11} className="inline mr-1 text-[#eb008b]" />
+                                    1v1 Duel
+                                  </>
+                                ) : (
+                                  <>
+                                    <Users size={11} className="inline mr-1" />
+                                    {m.minEntrants}–{m.maxEntrants}
+                                  </>
+                                )}
+                              </div>
+                            </div>
+                            <span
+                              className={`text-[0.6rem] uppercase font-bold shrink-0 ${
+                                isSelected ? 'text-[#00ff88]' : 'text-gray-400'
+                              }`}
+                            >
+                              {isSelected ? 'Selected' : 'Select'}
+                            </span>
+                          </button>
+                        );
+                      })
+                    }
+                  </MobileTileDropdown>
+
+                  {/* Desktop Competition Mode Row */}
+                  <div className="hidden md:flex md:flex-wrap gap-2">
                     {modesForGame.map((m) => {
                       const modeControl =
                         selectedGame.engineType === 'tile_blitz'

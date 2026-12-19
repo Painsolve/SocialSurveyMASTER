@@ -27,44 +27,51 @@ async function startServer() {
   );
 
   // Scoped CORS allowlist (never wildcard on authenticated routes)
-  app.use((req, res, next) => {
-    const origin = req.headers.origin;
-    if (origin) {
-      const appUrl = process.env.APP_URL?.trim();
-      const platformRows = db.prepare(`SELECT web_origins FROM platforms WHERE is_active = 1`).all() as Array<{ web_origins: string }>;
-      const allowedOrigins = new Set<string>();
-      if (appUrl) allowedOrigins.add(appUrl);
-      for (const row of platformRows) {
-        try {
-          const list = JSON.parse(row.web_origins) as string[];
-          list.forEach((o) => allowedOrigins.add(o));
-        } catch {
-          // ignore invalid JSON
+  app.use(async (req, res, next) => {
+    try {
+      const origin = req.headers.origin;
+      if (origin) {
+        const appUrl = process.env.APP_URL?.trim();
+        const platformRows = (await db
+          .prepare(`SELECT web_origins FROM platforms WHERE is_active = 1`)
+          .all()) as Array<{ web_origins: string }>;
+        const allowedOrigins = new Set<string>();
+        if (appUrl) allowedOrigins.add(appUrl);
+        for (const row of platformRows) {
+          try {
+            const list = JSON.parse(row.web_origins) as string[];
+            list.forEach((o) => allowedOrigins.add(o));
+          } catch {
+            // ignore invalid JSON
+          }
+        }
+
+        const isLocal = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
+        const isRunApp = /^https:\/\/[a-z0-9-]+\.run\.app$/i.test(origin);
+        const isPagesDev = /^https:\/\/[a-z0-9-]+\.pages\.dev$/i.test(origin);
+        const originPermitted = isLiveEnv()
+          ? allowedOrigins.has(origin)
+          : allowedOrigins.has(origin) || isLocal || isRunApp || isPagesDev;
+
+        if (originPermitted) {
+          res.setHeader('Access-Control-Allow-Origin', origin);
+          res.setHeader('Vary', 'Origin');
+          res.setHeader('Access-Control-Allow-Credentials', 'true');
+          res.setHeader(
+            'Access-Control-Allow-Headers',
+            'Content-Type, Authorization, X-Platform-Id, X-Platform-Key-Id, X-Platform-Timestamp, X-Platform-Nonce, X-Platform-Signature, X-Device-Fingerprint, X-Timezone, X-Turnstile-Token'
+          );
+          res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
         }
       }
 
-      const isLocal = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
-      const isRunApp = /^https:\/\/[a-z0-9-]+\.run\.app$/i.test(origin);
-      const originPermitted = isLiveEnv()
-        ? allowedOrigins.has(origin)
-        : allowedOrigins.has(origin) || isLocal || isRunApp;
-
-      if (originPermitted) {
-        res.setHeader('Access-Control-Allow-Origin', origin);
-        res.setHeader('Vary', 'Origin');
-        res.setHeader('Access-Control-Allow-Credentials', 'true');
-        res.setHeader(
-          'Access-Control-Allow-Headers',
-          'Content-Type, Authorization, X-Platform-Id, X-Platform-Key-Id, X-Platform-Timestamp, X-Platform-Nonce, X-Platform-Signature, X-Device-Fingerprint, X-Timezone, X-Turnstile-Token'
-        );
-        res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+      if (req.method === 'OPTIONS') {
+        return res.status(204).end();
       }
+      return next();
+    } catch (err) {
+      return next(err);
     }
-
-    if (req.method === 'OPTIONS') {
-      return res.status(204).end();
-    }
-    return next();
   });
 
   app.use(attachRequestContext);

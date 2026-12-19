@@ -37,7 +37,7 @@ function isTimezoneMismatch(countryCode: string, timezone: string): boolean {
   return false;
 }
 
-export function addFraudSignal(params: {
+export async function addFraudSignal(params: {
   platformId: string;
   userId: string;
   source: FraudSignalSource;
@@ -46,7 +46,7 @@ export function addFraudSignal(params: {
   scoreDelta: number;
   details?: Record<string, unknown>;
   dedupeWindowMinutes?: number;
-}): boolean {
+}): Promise<boolean> {
   const {
     platformId,
     userId,
@@ -59,19 +59,19 @@ export function addFraudSignal(params: {
   } = params;
 
   const sinceIso = new Date(Date.now() - dedupeWindowMinutes * 60_000).toISOString();
-  const recentSame = db
+  const recentSame = (await db
     .prepare(`
       SELECT id FROM fraud_signals
       WHERE platform_id = ? AND user_id = ? AND signal_code = ? AND resolved_at IS NULL AND created_at >= ?
       LIMIT 1
     `)
-    .get(platformId, userId, signalCode, sinceIso) as { id: string } | undefined;
+    .get(platformId, userId, signalCode, sinceIso)) as { id: string } | undefined;
 
   if (recentSame) {
     return false;
   }
 
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO fraud_signals (
       id, platform_id, user_id, source, signal_code, severity, score_delta, details, created_at
     )
@@ -90,19 +90,19 @@ export function addFraudSignal(params: {
   return true;
 }
 
-export function recomputeUserRiskProfile(
+export async function recomputeUserRiskProfile(
   platformId: string,
   userId: string,
   telemetry?: ClientTelemetry
-): {
+): Promise<{
   riskScore: number;
   riskStatus: RiskStatus;
   payoutHold: boolean;
   flags: string[];
-} {
-  const existing = db
+}> {
+  const existing = (await db
     .prepare(`SELECT * FROM user_risk_profiles WHERE platform_id = ? AND user_id = ?`)
-    .get(platformId, userId) as
+    .get(platformId, userId)) as
     | {
         signup_ip_hash: string;
         last_ip_hash: string;
@@ -116,13 +116,13 @@ export function recomputeUserRiskProfile(
       }
     | undefined;
 
-  const activeSignals = db
+  const activeSignals = (await db
     .prepare(`
       SELECT signal_code, score_delta
       FROM fraud_signals
       WHERE platform_id = ? AND user_id = ? AND resolved_at IS NULL
     `)
-    .all(platformId, userId) as Array<{ signal_code: string; score_delta: number }>;
+    .all(platformId, userId)) as Array<{ signal_code: string; score_delta: number }>;
 
   const rawScore = activeSignals.reduce((sum, s) => sum + Number(s.score_delta ?? 0), 0);
   const riskScore = Math.max(0, Math.min(100, rawScore));
@@ -159,7 +159,7 @@ export function recomputeUserRiskProfile(
   const lastCountry = telemetry?.countryCode || existing?.last_country || '';
   const lastTimezone = telemetry?.timezone || existing?.last_timezone || '';
 
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO user_risk_profiles (
       platform_id, user_id, signup_ip_hash, last_ip_hash, last_ip_subnet,
       last_device_hash, last_country, last_timezone, risk_score, risk_status,
@@ -197,42 +197,42 @@ export function recomputeUserRiskProfile(
   return { riskScore, riskStatus, payoutHold, flags };
 }
 
-export function checkReferralOverlap(
+export async function checkReferralOverlap(
   platformId: string,
   refereeId: string,
   referrerId: string,
   telemetry?: ClientTelemetry
-): { hasOverlap: boolean; reason?: string } {
+): Promise<{ hasOverlap: boolean; reason?: string }> {
   const refIpRow = telemetry?.ipHash
-    ? (db
+    ? ((await db
         .prepare(`
-          SELECT 1 FROM user_security_events
+          SELECT 1 AS matched FROM user_security_events
           WHERE platform_id = ? AND user_id = ? AND ip_hash = ?
           LIMIT 1
         `)
-        .get(platformId, referrerId, telemetry.ipHash) as { 1: number } | undefined)
+        .get(platformId, referrerId, telemetry.ipHash)) as { matched: number } | undefined)
     : undefined;
 
   const refDeviceRow = telemetry?.deviceHash
-    ? (db
+    ? ((await db
         .prepare(`
-          SELECT 1 FROM user_security_events
+          SELECT 1 AS matched FROM user_security_events
           WHERE platform_id = ? AND user_id = ? AND device_hash = ?
           LIMIT 1
         `)
-        .get(platformId, referrerId, telemetry.deviceHash) as { 1: number } | undefined)
+        .get(platformId, referrerId, telemetry.deviceHash)) as { matched: number } | undefined)
     : undefined;
 
   // Also check stored risk profile overlap if telemetry wasn't passed (e.g. during postback/survey credit)
   let sharedStoredIp = false;
   let sharedStoredDevice = false;
   if (!telemetry) {
-    const refereeRisk = db
+    const refereeRisk = (await db
       .prepare(`SELECT signup_ip_hash, last_ip_hash, last_device_hash FROM user_risk_profiles WHERE platform_id = ? AND user_id = ?`)
-      .get(platformId, refereeId) as { signup_ip_hash: string; last_ip_hash: string; last_device_hash: string } | undefined;
-    const referrerRisk = db
+      .get(platformId, refereeId)) as { signup_ip_hash: string; last_ip_hash: string; last_device_hash: string } | undefined;
+    const referrerRisk = (await db
       .prepare(`SELECT signup_ip_hash, last_ip_hash, last_device_hash FROM user_risk_profiles WHERE platform_id = ? AND user_id = ?`)
-      .get(platformId, referrerId) as { signup_ip_hash: string; last_ip_hash: string; last_device_hash: string } | undefined;
+      .get(platformId, referrerId)) as { signup_ip_hash: string; last_ip_hash: string; last_device_hash: string } | undefined;
 
     if (refereeRisk && referrerRisk) {
       const refereeIp = refereeRisk.signup_ip_hash || refereeRisk.last_ip_hash;
@@ -247,7 +247,7 @@ export function checkReferralOverlap(
   }
 
   if (refDeviceRow || sharedStoredDevice) {
-    addFraudSignal({
+    await addFraudSignal({
       platformId,
       userId: refereeId,
       source: 'referral',
@@ -256,7 +256,7 @@ export function checkReferralOverlap(
       scoreDelta: 35,
       details: { referrerId },
     });
-    addFraudSignal({
+    await addFraudSignal({
       platformId,
       userId: referrerId,
       source: 'referral',
@@ -265,13 +265,13 @@ export function checkReferralOverlap(
       scoreDelta: 30,
       details: { refereeId },
     });
-    recomputeUserRiskProfile(platformId, refereeId, telemetry);
-    recomputeUserRiskProfile(platformId, referrerId);
+    await recomputeUserRiskProfile(platformId, refereeId, telemetry);
+    await recomputeUserRiskProfile(platformId, referrerId);
     return { hasOverlap: true, reason: 'shared_device_referral' };
   }
 
   if (refIpRow || sharedStoredIp) {
-    addFraudSignal({
+    await addFraudSignal({
       platformId,
       userId: refereeId,
       source: 'referral',
@@ -280,7 +280,7 @@ export function checkReferralOverlap(
       scoreDelta: 25,
       details: { referrerId },
     });
-    addFraudSignal({
+    await addFraudSignal({
       platformId,
       userId: referrerId,
       source: 'referral',
@@ -289,15 +289,15 @@ export function checkReferralOverlap(
       scoreDelta: 20,
       details: { refereeId },
     });
-    recomputeUserRiskProfile(platformId, refereeId, telemetry);
-    recomputeUserRiskProfile(platformId, referrerId);
+    await recomputeUserRiskProfile(platformId, refereeId, telemetry);
+    await recomputeUserRiskProfile(platformId, referrerId);
     return { hasOverlap: true, reason: 'shared_ip_referral' };
   }
 
   return { hasOverlap: false };
 }
 
-export function recordSecurityEventAndEvaluateRisk(params: {
+export async function recordSecurityEventAndEvaluateRisk(params: {
   req: Request;
   platformId: string;
   userId?: string | null;
@@ -320,7 +320,7 @@ export function recordSecurityEventAndEvaluateRisk(params: {
       const domain = emailUsed.split('@')[1]?.toLowerCase() ?? '';
       if (DISPOSABLE_EMAIL_DOMAINS.has(domain)) {
         if (
-          addFraudSignal({
+          await addFraudSignal({
             platformId,
             userId,
             source: 'auth',
@@ -337,17 +337,17 @@ export function recordSecurityEventAndEvaluateRisk(params: {
 
     // 2. Shared device fingerprint across multiple accounts
     if (telemetry.deviceHash) {
-      const otherDeviceUsers = db
+      const otherDeviceUsers = (await db
         .prepare(`
           SELECT DISTINCT user_id FROM user_security_events
           WHERE platform_id = ? AND device_hash = ? AND user_id IS NOT NULL AND user_id != ?
           LIMIT 5
         `)
-        .all(platformId, telemetry.deviceHash, userId) as Array<{ user_id: string }>;
+        .all(platformId, telemetry.deviceHash, userId)) as Array<{ user_id: string }>;
 
       if (otherDeviceUsers.length > 0 && !loopback) {
         if (
-          addFraudSignal({
+          await addFraudSignal({
             platformId,
             userId,
             source: 'auth',
@@ -364,17 +364,17 @@ export function recordSecurityEventAndEvaluateRisk(params: {
 
     // 3. Shared IP clustering (skip strict penalty on local loopback dev preview)
     if (telemetry.ipHash && !loopback) {
-      const otherIpUsers = db
+      const otherIpUsers = (await db
         .prepare(`
           SELECT DISTINCT user_id FROM user_security_events
           WHERE platform_id = ? AND ip_hash = ? AND user_id IS NOT NULL AND user_id != ?
           LIMIT 5
         `)
-        .all(platformId, telemetry.ipHash, userId) as Array<{ user_id: string }>;
+        .all(platformId, telemetry.ipHash, userId)) as Array<{ user_id: string }>;
 
       if (otherIpUsers.length >= 2) {
         if (
-          addFraudSignal({
+          await addFraudSignal({
             platformId,
             userId,
             source: 'auth',
@@ -393,7 +393,7 @@ export function recordSecurityEventAndEvaluateRisk(params: {
     const countryToCompare = profileCountryCode || telemetry.countryCode;
     if (isTimezoneMismatch(countryToCompare, telemetry.timezone)) {
       if (
-        addFraudSignal({
+        await addFraudSignal({
           platformId,
           userId,
           source: 'auth',
@@ -410,15 +410,17 @@ export function recordSecurityEventAndEvaluateRisk(params: {
 
     // 5. Velocity checks (last 10 minutes)
     const tenMinsAgo = new Date(Date.now() - 10 * 60_000).toISOString();
-    const recentCount = (
-      db
-        .prepare(`
-          SELECT COUNT(*) AS count
-          FROM user_security_events
-          WHERE platform_id = ? AND user_id = ? AND event_type = ? AND created_at >= ?
-        `)
-        .get(platformId, userId, eventType, tenMinsAgo) as { count: number }
-    ).count;
+    const recentCount = Number(
+      (
+        (await db
+          .prepare(`
+            SELECT COUNT(*) AS count
+            FROM user_security_events
+            WHERE platform_id = ? AND user_id = ? AND event_type = ? AND created_at >= ?
+          `)
+          .get(platformId, userId, eventType, tenMinsAgo)) as { count: number }
+      ).count
+    );
 
     if (
       (eventType === 'login_failed' && recentCount >= 4) ||
@@ -428,7 +430,7 @@ export function recordSecurityEventAndEvaluateRisk(params: {
       const source: FraudSignalSource =
         eventType === 'payout_request' ? 'payout' : eventType === 'survey_complete' ? 'survey' : 'auth';
       if (
-        addFraudSignal({
+        await addFraudSignal({
           platformId,
           userId,
           source,
@@ -444,7 +446,7 @@ export function recordSecurityEventAndEvaluateRisk(params: {
     }
   }
 
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO user_security_events (
       id, platform_id, user_id, event_type, ip_address, ip_hash, ip_subnet,
       country_code, user_agent, device_hash, timezone, risk_delta, metadata, created_at
@@ -467,16 +469,16 @@ export function recordSecurityEventAndEvaluateRisk(params: {
     now
   );
 
-  const riskProfile = userId ? recomputeUserRiskProfile(platformId, userId, telemetry) : null;
+  const riskProfile = userId ? await recomputeUserRiskProfile(platformId, userId, telemetry) : null;
   return { telemetry, riskProfile };
 }
 
-export function getUserRiskSummaryForAdmin(platformId: string, userId: string) {
-  const profile = db
+export async function getUserRiskSummaryForAdmin(platformId: string, userId: string) {
+  const profile = (await db
     .prepare(`SELECT * FROM user_risk_profiles WHERE platform_id = ? AND user_id = ?`)
-    .get(platformId, userId) as Record<string, unknown> | undefined;
+    .get(platformId, userId)) as Record<string, unknown> | undefined;
 
-  const events = db
+  const events = (await db
     .prepare(`
       SELECT id, event_type, ip_address, ip_subnet, ip_hash, country_code, user_agent, device_hash, timezone, risk_delta, metadata, created_at
       FROM user_security_events
@@ -484,9 +486,9 @@ export function getUserRiskSummaryForAdmin(platformId: string, userId: string) {
       ORDER BY created_at DESC
       LIMIT 25
     `)
-    .all(platformId, userId) as Array<Record<string, unknown>>;
+    .all(platformId, userId)) as Array<Record<string, unknown>>;
 
-  const signals = db
+  const signals = (await db
     .prepare(`
       SELECT id, source, signal_code, severity, score_delta, details, resolved_at, resolved_by, created_at
       FROM fraud_signals
@@ -494,7 +496,7 @@ export function getUserRiskSummaryForAdmin(platformId: string, userId: string) {
       ORDER BY created_at DESC
       LIMIT 25
     `)
-    .all(platformId, userId) as Array<Record<string, unknown>>;
+    .all(platformId, userId)) as Array<Record<string, unknown>>;
 
   const knownIps = Array.from(new Set(events.map((e) => String(e.ip_hash || '')).filter(Boolean))).length;
   const knownDevices = Array.from(new Set(events.map((e) => String(e.device_hash || '')).filter(Boolean))).length;
@@ -505,7 +507,7 @@ export function getUserRiskSummaryForAdmin(platformId: string, userId: string) {
   const matchedAccountMap = new Map<string, { id: string; username: string; email: string; matchType: string }>();
 
   for (const iph of ipHashes.slice(0, 5)) {
-    const rows = db
+    const rows = (await db
       .prepare(`
         SELECT DISTINCT u.id, u.username, u.email
         FROM user_security_events e
@@ -513,14 +515,14 @@ export function getUserRiskSummaryForAdmin(platformId: string, userId: string) {
         WHERE e.platform_id = ? AND e.ip_hash = ? AND e.user_id != ?
         LIMIT 10
       `)
-      .all(platformId, iph, userId) as Array<{ id: string; username: string; email: string }>;
+      .all(platformId, iph, userId)) as Array<{ id: string; username: string; email: string }>;
     for (const r of rows) {
       matchedAccountMap.set(r.id, { ...r, matchType: 'shared_ip' });
     }
   }
 
   for (const dh of deviceHashes.slice(0, 5)) {
-    const rows = db
+    const rows = (await db
       .prepare(`
         SELECT DISTINCT u.id, u.username, u.email
         FROM user_security_events e
@@ -528,7 +530,7 @@ export function getUserRiskSummaryForAdmin(platformId: string, userId: string) {
         WHERE e.platform_id = ? AND e.device_hash = ? AND e.user_id != ?
         LIMIT 10
       `)
-      .all(platformId, dh, userId) as Array<{ id: string; username: string; email: string }>;
+      .all(platformId, dh, userId)) as Array<{ id: string; username: string; email: string }>;
     for (const r of rows) {
       const prev = matchedAccountMap.get(r.id);
       matchedAccountMap.set(r.id, {
@@ -594,7 +596,7 @@ export function getUserRiskSummaryForAdmin(platformId: string, userId: string) {
   };
 }
 
-export function applyStaffRiskAction(params: {
+export async function applyStaffRiskAction(params: {
   platformId: string;
   userId: string;
   action: 'clear' | 'watchlist' | 'hold_payouts' | 'release_payouts' | 'block' | 'unblock';
@@ -605,58 +607,58 @@ export function applyStaffRiskAction(params: {
   const now = new Date().toISOString();
 
   // Ensure profile row exists
-  recomputeUserRiskProfile(platformId, userId);
+  await recomputeUserRiskProfile(platformId, userId);
 
   if (action === 'clear') {
-    db.prepare(`
+    await db.prepare(`
       UPDATE fraud_signals
       SET resolved_at = ?, resolved_by = ?
       WHERE platform_id = ? AND user_id = ? AND resolved_at IS NULL
     `).run(now, staffId, platformId, userId);
-    db.prepare(`
+    await db.prepare(`
       UPDATE user_risk_profiles
       SET risk_score = 0, risk_status = 'clear', flags = '[]', payout_hold = 0, manual_override_reason = '', last_evaluated_at = ?
       WHERE platform_id = ? AND user_id = ?
     `).run(now, platformId, userId);
-    db.prepare(`UPDATE platform_users SET status = 'active' WHERE platform_id = ? AND id = ?`).run(platformId, userId);
+    await db.prepare(`UPDATE platform_users SET status = 'active' WHERE platform_id = ? AND id = ?`).run(platformId, userId);
   } else if (action === 'watchlist') {
-    db.prepare(`
+    await db.prepare(`
       UPDATE user_risk_profiles
       SET risk_status = 'watchlist', manual_override_reason = 'manual:watchlist', last_evaluated_at = ?
       WHERE platform_id = ? AND user_id = ?
     `).run(now, platformId, userId);
   } else if (action === 'hold_payouts') {
-    db.prepare(`
+    await db.prepare(`
       UPDATE user_risk_profiles
       SET payout_hold = 1, manual_override_reason = 'manual:hold_payouts', last_evaluated_at = ?
       WHERE platform_id = ? AND user_id = ?
     `).run(now, platformId, userId);
   } else if (action === 'release_payouts') {
-    db.prepare(`
+    await db.prepare(`
       UPDATE user_risk_profiles
       SET payout_hold = 0, manual_override_reason = 'manual:release_payouts', last_evaluated_at = ?
       WHERE platform_id = ? AND user_id = ?
     `).run(now, platformId, userId);
   } else if (action === 'block') {
-    db.prepare(`
+    await db.prepare(`
       UPDATE user_risk_profiles
       SET risk_status = 'blocked', payout_hold = 1, manual_override_reason = 'manual:blocked', last_evaluated_at = ?
       WHERE platform_id = ? AND user_id = ?
     `).run(now, platformId, userId);
-    db.prepare(`UPDATE platform_users SET status = 'suspended' WHERE platform_id = ? AND id = ?`).run(platformId, userId);
-    db.prepare(`
+    await db.prepare(`UPDATE platform_users SET status = 'suspended' WHERE platform_id = ? AND id = ?`).run(platformId, userId);
+    await db.prepare(`
       UPDATE user_sessions
       SET revoked_at = ?
       WHERE platform_id = ? AND user_id = ? AND revoked_at IS NULL
     `).run(now, platformId, userId);
   } else if (action === 'unblock') {
-    db.prepare(`
+    await db.prepare(`
       UPDATE user_risk_profiles
       SET risk_status = 'watchlist', manual_override_reason = '', last_evaluated_at = ?
       WHERE platform_id = ? AND user_id = ?
     `).run(now, platformId, userId);
-    db.prepare(`UPDATE platform_users SET status = 'active' WHERE platform_id = ? AND id = ?`).run(platformId, userId);
-    recomputeUserRiskProfile(platformId, userId);
+    await db.prepare(`UPDATE platform_users SET status = 'active' WHERE platform_id = ? AND id = ?`).run(platformId, userId);
+    await recomputeUserRiskProfile(platformId, userId);
   }
 
   return getUserRiskSummaryForAdmin(platformId, userId);

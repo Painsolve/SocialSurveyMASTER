@@ -89,12 +89,13 @@ export function utcDateString(date = new Date()): string {
   return date.toISOString().slice(0, 10);
 }
 
-export function recordUserCheckin(platformId: string, userId: string): void {
+export async function recordUserCheckin(platformId: string, userId: string): Promise<void> {
   const today = utcDateString();
   const now = new Date().toISOString();
-  db.prepare(`
-    INSERT OR IGNORE INTO user_checkins (platform_id, user_id, checkin_date, created_at)
+  await db.prepare(`
+    INSERT INTO user_checkins (platform_id, user_id, checkin_date, created_at)
     VALUES (?, ?, ?, ?)
+    ON CONFLICT (platform_id, user_id, checkin_date) DO NOTHING
   `).run(platformId, userId, today, now);
 }
 
@@ -427,15 +428,15 @@ function safeParseJsonObj(raw: unknown): Record<string, unknown> {
   }
 }
 
-function loadEligibleArenaEntriesForMission(
+async function loadEligibleArenaEntriesForMission(
   platformId: string,
   userId: string,
   sinceIso: string | null,
   requireCleanReplay: boolean
-): VerifiedArenaMissionEntry[] {
+): Promise<VerifiedArenaMissionEntry[]> {
   const rows = (
     sinceIso
-      ? db
+      ? await db
           .prepare(`
             SELECT
               e.id, e.status, e.final_rank, e.prize_awarded_p,
@@ -449,7 +450,7 @@ function loadEligibleArenaEntriesForMission(
             ORDER BY e.created_at ASC
           `)
           .all(platformId, userId, sinceIso)
-      : db
+      : await db
           .prepare(`
             SELECT
               e.id, e.status, e.final_rank, e.prize_awarded_p,
@@ -467,14 +468,14 @@ function loadEligibleArenaEntriesForMission(
 
   if (rows.length === 0) return [];
 
-  const replayRows = db
+  const replayRows = (await db
     .prepare(`
       SELECT entry_id, review_status, score_mismatch, anti_cheat_flags_json, replay_summary_json, created_at
       FROM arena_replays
       WHERE platform_id = ? AND user_id = ?
       ORDER BY created_at DESC
     `)
-    .all(platformId, userId) as Array<Record<string, unknown>>;
+    .all(platformId, userId)) as Array<Record<string, unknown>>;
 
   // Keep only the latest replay row per entry so multiple records never double-count
   const latestReplayByEntry = new Map<string, Record<string, unknown>>();
@@ -537,18 +538,18 @@ function loadEligibleArenaEntriesForMission(
   return eligible;
 }
 
-function measureCriterionMetric(
+async function measureCriterionMetric(
   platformId: string,
   user: { id: string; level: number; created_at: string },
   metric: PerkCriterionMetric,
   scope: PerkCriterionScope,
   perkStartsAt: string | null,
   requireCleanReplay = false
-): number {
+): Promise<number> {
   const sinceIso = scope === 'since_perk_start' && perkStartsAt ? perkStartsAt : null;
 
   if (isArenaMetric(metric)) {
-    const entries = loadEligibleArenaEntriesForMission(platformId, user.id, sinceIso, requireCleanReplay);
+    const entries = await loadEligibleArenaEntriesForMission(platformId, user.id, sinceIso, requireCleanReplay);
     switch (metric) {
       case 'arena_matches_played':
         return entries.length;
@@ -581,100 +582,110 @@ function measureCriterionMetric(
 
   switch (metric) {
     case 'total_earned': {
-      const row = sinceIso
-        ? (db
-            .prepare(`
-              SELECT COALESCE(SUM(amount), 0) AS total
-              FROM ledger_transactions
-              WHERE platform_id = ? AND user_id = ? AND amount > 0
-                AND tx_type IN ('survey_credit', 'perk_credit', 'referral_bonus', 'arena_win', 'arena_prize', 'admin_adjust')
-                AND created_at >= ?
-            `)
-            .get(platformId, user.id, sinceIso) as { total: number })
-        : (db
-            .prepare(`
-              SELECT COALESCE(SUM(amount), 0) AS total
-              FROM ledger_transactions
-              WHERE platform_id = ? AND user_id = ? AND amount > 0
-                AND tx_type IN ('survey_credit', 'perk_credit', 'referral_bonus', 'arena_win', 'arena_prize', 'admin_adjust')
-            `)
-            .get(platformId, user.id) as { total: number });
+      const row = (
+        sinceIso
+          ? await db
+              .prepare(`
+                SELECT COALESCE(SUM(amount), 0) AS total
+                FROM ledger_transactions
+                WHERE platform_id = ? AND user_id = ? AND amount > 0
+                  AND tx_type IN ('survey_credit', 'perk_credit', 'referral_bonus', 'arena_win', 'arena_prize', 'admin_adjust')
+                  AND created_at >= ?
+              `)
+              .get(platformId, user.id, sinceIso)
+          : await db
+              .prepare(`
+                SELECT COALESCE(SUM(amount), 0) AS total
+                FROM ledger_transactions
+                WHERE platform_id = ? AND user_id = ? AND amount > 0
+                  AND tx_type IN ('survey_credit', 'perk_credit', 'referral_bonus', 'arena_win', 'arena_prize', 'admin_adjust')
+              `)
+              .get(platformId, user.id)
+      ) as { total: number };
       return Number(row?.total ?? 0);
     }
 
     case 'surveys_completed': {
-      const row = sinceIso
-        ? (db
-            .prepare(`
-              SELECT COUNT(*) AS count
-              FROM ledger_transactions
-              WHERE platform_id = ? AND user_id = ? AND tx_type = 'survey_credit' AND created_at >= ?
-            `)
-            .get(platformId, user.id, sinceIso) as { count: number })
-        : (db
-            .prepare(`
-              SELECT COUNT(*) AS count
-              FROM ledger_transactions
-              WHERE platform_id = ? AND user_id = ? AND tx_type = 'survey_credit'
-            `)
-            .get(platformId, user.id) as { count: number });
+      const row = (
+        sinceIso
+          ? await db
+              .prepare(`
+                SELECT COUNT(*) AS count
+                FROM ledger_transactions
+                WHERE platform_id = ? AND user_id = ? AND tx_type = 'survey_credit' AND created_at >= ?
+              `)
+              .get(platformId, user.id, sinceIso)
+          : await db
+              .prepare(`
+                SELECT COUNT(*) AS count
+                FROM ledger_transactions
+                WHERE platform_id = ? AND user_id = ? AND tx_type = 'survey_credit'
+              `)
+              .get(platformId, user.id)
+      ) as { count: number };
       return Number(row?.count ?? 0);
     }
 
     case 'survey_screenouts': {
-      const row = sinceIso
-        ? (db
-            .prepare(`
-              SELECT COUNT(*) AS count
-              FROM internal_survey_completions
-              WHERE platform_id = ? AND user_id = ? AND outcome = 'screened_out' AND created_at >= ?
-            `)
-            .get(platformId, user.id, sinceIso) as { count: number })
-        : (db
-            .prepare(`
-              SELECT COUNT(*) AS count
-              FROM internal_survey_completions
-              WHERE platform_id = ? AND user_id = ? AND outcome = 'screened_out'
-            `)
-            .get(platformId, user.id) as { count: number });
+      const row = (
+        sinceIso
+          ? await db
+              .prepare(`
+                SELECT COUNT(*) AS count
+                FROM internal_survey_completions
+                WHERE platform_id = ? AND user_id = ? AND outcome = 'screened_out' AND created_at >= ?
+              `)
+              .get(platformId, user.id, sinceIso)
+          : await db
+              .prepare(`
+                SELECT COUNT(*) AS count
+                FROM internal_survey_completions
+                WHERE platform_id = ? AND user_id = ? AND outcome = 'screened_out'
+              `)
+              .get(platformId, user.id)
+      ) as { count: number };
       return Number(row?.count ?? 0);
     }
 
     case 'perks_claimed': {
-      const row = sinceIso
-        ? (db
-            .prepare(`
-              SELECT COUNT(*) AS count
-              FROM ledger_transactions
-              WHERE platform_id = ? AND user_id = ? AND tx_type = 'perk_credit' AND created_at >= ?
-            `)
-            .get(platformId, user.id, sinceIso) as { count: number })
-        : (db
-            .prepare(`
-              SELECT COUNT(*) AS count
-              FROM ledger_transactions
-              WHERE platform_id = ? AND user_id = ? AND tx_type = 'perk_credit'
-            `)
-            .get(platformId, user.id) as { count: number });
+      const row = (
+        sinceIso
+          ? await db
+              .prepare(`
+                SELECT COUNT(*) AS count
+                FROM ledger_transactions
+                WHERE platform_id = ? AND user_id = ? AND tx_type = 'perk_credit' AND created_at >= ?
+              `)
+              .get(platformId, user.id, sinceIso)
+          : await db
+              .prepare(`
+                SELECT COUNT(*) AS count
+                FROM ledger_transactions
+                WHERE platform_id = ? AND user_id = ? AND tx_type = 'perk_credit'
+              `)
+              .get(platformId, user.id)
+      ) as { count: number };
       return Number(row?.count ?? 0);
     }
 
     case 'referrals_count': {
-      const row = sinceIso
-        ? (db
-            .prepare(`
-              SELECT COUNT(*) AS count
-              FROM platform_users
-              WHERE platform_id = ? AND referred_by = ? AND created_at >= ?
-            `)
-            .get(platformId, user.id, sinceIso) as { count: number })
-        : (db
-            .prepare(`
-              SELECT COUNT(*) AS count
-              FROM platform_users
-              WHERE platform_id = ? AND referred_by = ?
-            `)
-            .get(platformId, user.id) as { count: number });
+      const row = (
+        sinceIso
+          ? await db
+              .prepare(`
+                SELECT COUNT(*) AS count
+                FROM platform_users
+                WHERE platform_id = ? AND referred_by = ? AND created_at >= ?
+              `)
+              .get(platformId, user.id, sinceIso)
+          : await db
+              .prepare(`
+                SELECT COUNT(*) AS count
+                FROM platform_users
+                WHERE platform_id = ? AND referred_by = ?
+              `)
+              .get(platformId, user.id)
+      ) as { count: number };
       return Number(row?.count ?? 0);
     }
 
@@ -688,28 +699,30 @@ function measureCriterionMetric(
       return Number(user.level ?? 1);
 
     case 'chat_messages': {
-      const row = sinceIso
-        ? (db
-            .prepare(`
-              SELECT COUNT(*) AS count
-              FROM chat_messages
-              WHERE platform_id = ? AND user_id = ? AND is_deleted = 0 AND created_at >= ?
-            `)
-            .get(platformId, user.id, sinceIso) as { count: number })
-        : (db
-            .prepare(`
-              SELECT COUNT(*) AS count
-              FROM chat_messages
-              WHERE platform_id = ? AND user_id = ? AND is_deleted = 0
-            `)
-            .get(platformId, user.id) as { count: number });
+      const row = (
+        sinceIso
+          ? await db
+              .prepare(`
+                SELECT COUNT(*) AS count
+                FROM chat_messages
+                WHERE platform_id = ? AND user_id = ? AND is_deleted = 0 AND created_at >= ?
+              `)
+              .get(platformId, user.id, sinceIso)
+          : await db
+              .prepare(`
+                SELECT COUNT(*) AS count
+                FROM chat_messages
+                WHERE platform_id = ? AND user_id = ? AND is_deleted = 0
+              `)
+              .get(platformId, user.id)
+      ) as { count: number };
       return Number(row?.count ?? 0);
     }
 
     case 'profile_completeness': {
-      const row = db
+      const row = (await db
         .prepare(`SELECT profile_completeness_pct FROM platform_users WHERE platform_id = ? AND id = ?`)
-        .get(platformId, user.id) as { profile_completeness_pct: number } | undefined;
+        .get(platformId, user.id)) as { profile_completeness_pct: number } | undefined;
       return Number(row?.profile_completeness_pct ?? 0);
     }
 
@@ -742,11 +755,11 @@ export interface EvaluatedPerk {
   eligibilityRules?: PerkEligibilityRules;
 }
 
-export function evaluatePerkForUser(
+export async function evaluatePerkForUser(
   platformId: string,
   user: { id: string; level: number; created_at: string },
   p: Record<string, unknown>
-): EvaluatedPerk {
+): Promise<EvaluatedPerk> {
   const type = String(p.type) as PerkType;
   const parsedCriteria = JSON.parse(String(p.criteria ?? '[]'));
   const parsedOptions = JSON.parse(String(p.options ?? '[]')) as PerkOptionDefinition[];
@@ -762,27 +775,29 @@ export function evaluatePerkForUser(
     const rawList = Array.isArray(parsedCriteria) ? (parsedCriteria as Array<Record<string, unknown>>) : [];
     const defaultScope: PerkCriterionScope = type === 'assignment' ? 'since_perk_start' : 'lifetime';
 
-    const evaluatedCriteria: PerkCriterionEvaluated[] = rawList.map((raw) => {
-      const metric = inferMetricFromLegacyCriterion(raw);
-      const scope: PerkCriterionScope =
-        raw.scope === 'lifetime' || raw.scope === 'since_perk_start' ? raw.scope : defaultScope;
-      const target = Math.max(metric === 'arena_peak_multiplier' ? 0.1 : 1, Number(raw.target ?? 1));
-      const requireCleanReplay = isArenaMetric(metric) ? Boolean(raw.requireCleanReplay) : false;
-      const measured = measureCriterionMetric(platformId, user, metric, scope, startsAt, requireCleanReplay);
-      const unit = raw.unit ? String(raw.unit) : defaultUnitForMetric(metric) || undefined;
+    const evaluatedCriteria: PerkCriterionEvaluated[] = await Promise.all(
+      rawList.map(async (raw) => {
+        const metric = inferMetricFromLegacyCriterion(raw);
+        const scope: PerkCriterionScope =
+          raw.scope === 'lifetime' || raw.scope === 'since_perk_start' ? raw.scope : defaultScope;
+        const target = Math.max(metric === 'arena_peak_multiplier' ? 0.1 : 1, Number(raw.target ?? 1));
+        const requireCleanReplay = isArenaMetric(metric) ? Boolean(raw.requireCleanReplay) : false;
+        const measured = await measureCriterionMetric(platformId, user, metric, scope, startsAt, requireCleanReplay);
+        const unit = raw.unit ? String(raw.unit) : defaultUnitForMetric(metric) || undefined;
 
-      return {
-        type: criterionTypeForMetric(metric),
-        metric,
-        scope,
-        target,
-        label: String(raw.label ?? metric),
-        ...(unit ? { unit } : {}),
-        ...(requireCleanReplay ? { requireCleanReplay: true } : {}),
-        current: Math.min(measured, target),
-        completed: measured >= target,
-      };
-    });
+        return {
+          type: criterionTypeForMetric(metric),
+          metric,
+          scope,
+          target,
+          label: String(raw.label ?? metric),
+          ...(unit ? { unit } : {}),
+          ...(requireCleanReplay ? { requireCleanReplay: true } : {}),
+          current: Math.min(measured, target),
+          completed: measured >= target,
+        };
+      })
+    );
 
     const allCompleted = evaluatedCriteria.length > 0 && evaluatedCriteria.every((c) => c.completed);
     const progressPct =
@@ -827,23 +842,25 @@ export function evaluatePerkForUser(
       rawObj.mode === 'total_active_days' ? 'total_active_days' : 'consecutive_streak';
     const sinceDate = startsAt ? startsAt.slice(0, 10) : null;
 
-    const checkinRows = sinceDate
-      ? (db
-          .prepare(`
-            SELECT checkin_date
-            FROM user_checkins
-            WHERE platform_id = ? AND user_id = ? AND checkin_date >= ?
-            ORDER BY checkin_date ASC
-          `)
-          .all(platformId, user.id, sinceDate) as Array<{ checkin_date: string }>)
-      : (db
-          .prepare(`
-            SELECT checkin_date
-            FROM user_checkins
-            WHERE platform_id = ? AND user_id = ?
-            ORDER BY checkin_date ASC
-          `)
-          .all(platformId, user.id) as Array<{ checkin_date: string }>);
+    const checkinRows = (
+      sinceDate
+        ? await db
+            .prepare(`
+              SELECT checkin_date
+              FROM user_checkins
+              WHERE platform_id = ? AND user_id = ? AND checkin_date >= ?
+              ORDER BY checkin_date ASC
+            `)
+            .all(platformId, user.id, sinceDate)
+        : await db
+            .prepare(`
+              SELECT checkin_date
+              FROM user_checkins
+              WHERE platform_id = ? AND user_id = ?
+              ORDER BY checkin_date ASC
+            `)
+            .all(platformId, user.id)
+    ) as Array<{ checkin_date: string }>;
 
     const datesAsc = checkinRows.map((r) => r.checkin_date);
     const activeDays =

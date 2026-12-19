@@ -1,5 +1,5 @@
-import { db } from './db.ts';
-import { getAppEnv, getMirrorConfig, isDevSeedsEnabled, isMirrorExportAllowed } from './env.ts';
+import { db, initDatabase } from './db.ts';
+import { getAppEnv, getDatabaseEngine, getMirrorConfig, isDevSeedsEnabled, isMirrorExportAllowed } from './env.ts';
 import { applyDevSeedPrefillsOnStartup } from './ledger.ts';
 
 // Strictly ordered parent-to-child table allowlist excluding secrets and ephemeral session/nonce tables
@@ -75,15 +75,26 @@ export function getMirrorSyncStatus(): MirrorSyncStatus {
   return { ...currentMirrorStatus };
 }
 
-function getLocalTableColumns(tableName: string): string[] {
+async function getTableColumns(tableName: string): Promise<string[]> {
   if (!MIRROR_TABLE_SET.has(tableName) || !SAFE_SQL_IDENTIFIER.test(tableName)) {
     throw new Error(`Disallowed mirror table: ${tableName}`);
   }
-  const cols = db.prepare(`PRAGMA table_info(${tableName})`).all() as Array<{ name: string }>;
+  if (getDatabaseEngine() === 'postgres') {
+    const cols = (await db
+      .prepare(`
+        SELECT column_name AS name
+        FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = ?
+        ORDER BY ordinal_position ASC
+      `)
+      .all(tableName)) as Array<{ name: string }>;
+    return cols.map((c) => c.name).filter((col) => SAFE_SQL_IDENTIFIER.test(col));
+  }
+  const cols = (await db.prepare(`PRAGMA table_info(${tableName})`).all()) as Array<{ name: string }>;
   return cols.map((c) => c.name).filter((col) => SAFE_SQL_IDENTIFIER.test(col));
 }
 
-export function exportTestMirrorSnapshot(): MirrorSnapshot {
+export async function exportTestMirrorSnapshot(): Promise<MirrorSnapshot> {
   if (!isMirrorExportAllowed()) {
     throw new Error('MIRROR_DISABLED_IN_LIVE');
   }
@@ -92,13 +103,13 @@ export function exportTestMirrorSnapshot(): MirrorSnapshot {
   const tables: Record<string, Array<Record<string, unknown>>> = {};
 
   for (const tableName of MIRROR_TABLE_ORDER) {
-    const cols = getLocalTableColumns(tableName);
+    const cols = await getTableColumns(tableName);
     if (cols.length === 0) {
       tables[tableName] = [];
       continue;
     }
     const selectList = cols.join(', ');
-    const rows = db.prepare(`SELECT ${selectList} FROM ${tableName}`).all() as Array<Record<string, unknown>>;
+    const rows = (await db.prepare(`SELECT ${selectList} FROM ${tableName}`).all()) as Array<Record<string, unknown>>;
     tables[tableName] = rows;
   }
 
@@ -110,87 +121,89 @@ export function exportTestMirrorSnapshot(): MirrorSnapshot {
   };
 }
 
-export function applyMirrorSnapshotToSqlite(snapshot: MirrorSnapshot): { tablesSynced: number; rowsSynced: number } {
+export async function applyMirrorSnapshotToSqlite(snapshot: MirrorSnapshot): Promise<{ tablesSynced: number; rowsSynced: number }> {
   if (!snapshot || snapshot.version !== 1 || !snapshot.tables || typeof snapshot.tables !== 'object') {
     throw new Error('INVALID_MIRROR_SNAPSHOT');
   }
 
   let tablesSynced = 0;
   let rowsSynced = 0;
+  const engine = getDatabaseEngine();
 
-  db.exec('PRAGMA foreign_keys = OFF;');
-  db.exec('BEGIN IMMEDIATE;');
+  if (engine === 'sqlite') {
+    await db.exec('PRAGMA foreign_keys = OFF;');
+  }
+
   try {
-    // Clear ephemeral local auth/nonce caches that depend on prior tenant/user state
-    db.exec('DELETE FROM request_nonces;');
-    db.exec('DELETE FROM user_sessions;');
+    await db.transaction(async () => {
+      await db.prepare('DELETE FROM request_nonces').run();
+      await db.prepare('DELETE FROM user_sessions').run();
 
-    // Clear mirrored tables in reverse child-to-parent order
-    for (let i = MIRROR_TABLE_ORDER.length - 1; i >= 0; i -= 1) {
-      const tableName = MIRROR_TABLE_ORDER[i];
-      if (!SAFE_SQL_IDENTIFIER.test(tableName)) continue;
-      db.exec(`DELETE FROM ${tableName};`);
-    }
+      // Clear mirrored tables in reverse child-to-parent order
+      for (let i = MIRROR_TABLE_ORDER.length - 1; i >= 0; i -= 1) {
+        const tableName = MIRROR_TABLE_ORDER[i];
+        if (!SAFE_SQL_IDENTIFIER.test(tableName)) continue;
+        await db.prepare(`DELETE FROM ${tableName}`).run();
+      }
 
-    // Hydrate tables in parent-to-child order using parameterized prepared statements
-    for (const tableName of MIRROR_TABLE_ORDER) {
-      const incomingRows = snapshot.tables[tableName];
-      if (!Array.isArray(incomingRows) || incomingRows.length === 0) {
+      // Hydrate tables in parent-to-child order using parameterized prepared statements
+      for (const tableName of MIRROR_TABLE_ORDER) {
+        const incomingRows = snapshot.tables[tableName];
+        if (!Array.isArray(incomingRows) || incomingRows.length === 0) {
+          tablesSynced += 1;
+          continue;
+        }
+
+        const localCols = await getTableColumns(tableName);
+        if (localCols.length === 0) continue;
+
+        const sampleRow = incomingRows[0];
+        if (!sampleRow || typeof sampleRow !== 'object') continue;
+
+        const insertCols = localCols.filter((col) => Object.prototype.hasOwnProperty.call(sampleRow, col));
+        if (insertCols.length === 0) continue;
+
+        const placeholders = insertCols.map(() => '?').join(', ');
+        const stmt = db.prepare(`INSERT INTO ${tableName} (${insertCols.join(', ')}) VALUES (${placeholders})`);
+
+        for (const row of incomingRows) {
+          if (!row || typeof row !== 'object') continue;
+          const values = insertCols.map((col) => {
+            const v = (row as Record<string, unknown>)[col];
+            if (v === undefined) return null;
+            if (v === null || typeof v === 'string' || typeof v === 'number' || typeof v === 'bigint') {
+              return v;
+            }
+            if (typeof v === 'boolean') return v ? 1 : 0;
+            return JSON.stringify(v);
+          });
+          await stmt.run(...(values as Array<string | number | null | bigint>));
+          rowsSynced += 1;
+        }
+
         tablesSynced += 1;
-        continue;
       }
 
-      const localCols = getLocalTableColumns(tableName);
-      if (localCols.length === 0) continue;
-
-      const sampleRow = incomingRows[0];
-      if (!sampleRow || typeof sampleRow !== 'object') continue;
-
-      const insertCols = localCols.filter((col) => Object.prototype.hasOwnProperty.call(sampleRow, col));
-      if (insertCols.length === 0) continue;
-
-      const placeholders = insertCols.map(() => '?').join(', ');
-      const stmt = db.prepare(`INSERT INTO ${tableName} (${insertCols.join(', ')}) VALUES (${placeholders})`);
-
-      for (const row of incomingRows) {
-        if (!row || typeof row !== 'object') continue;
-        const values = insertCols.map((col) => {
-          const v = (row as Record<string, unknown>)[col];
-          if (v === undefined) return null;
-          if (v === null || typeof v === 'string' || typeof v === 'number' || typeof v === 'bigint') {
-            return v;
-          }
-          if (typeof v === 'boolean') return v ? 1 : 0;
-          return JSON.stringify(v);
-        });
-        stmt.run(...(values as Array<string | number | null | bigint>));
-        rowsSynced += 1;
-      }
-
-      tablesSynced += 1;
-    }
-
-    // Prune any local gateway keys whose platform no longer exists in mirrored snapshot
-    db.exec('DELETE FROM platform_api_keys WHERE platform_id NOT IN (SELECT id FROM platforms);');
-    db.exec('COMMIT;');
-  } catch (err) {
-    try {
-      db.exec('ROLLBACK;');
-    } catch {
-      // Ignore rollback error
-    }
-    throw err;
+      // Prune any local gateway keys whose platform no longer exists in mirrored snapshot
+      await db.prepare('DELETE FROM platform_api_keys WHERE platform_id NOT IN (SELECT id FROM platforms)').run();
+    });
   } finally {
-    db.exec('PRAGMA foreign_keys = ON;');
+    if (engine === 'sqlite') {
+      await db.exec('PRAGMA foreign_keys = ON;');
+    }
   }
 
   return { tablesSynced, rowsSynced };
 }
 
-function runFallbackDevSeedsIfAllowed(note: string, sourceHost: string | null, attemptAt: string | null): MirrorSyncStatus {
+async function runFallbackDevSeedsIfAllowed(
+  note: string,
+  sourceHost: string | null,
+  attemptAt: string | null
+): Promise<MirrorSyncStatus> {
   const devSeedsAllowed = isDevSeedsEnabled();
   if (devSeedsAllowed) {
-    applyDevSeedPrefillsOnStartup();
+    await applyDevSeedPrefillsOnStartup();
     currentMirrorStatus = {
       state: 'fallback_local_seed',
       sourceHost,
@@ -213,13 +226,14 @@ function runFallbackDevSeedsIfAllowed(note: string, sourceHost: string | null, a
 }
 
 export async function initializeStartupDatabaseState(): Promise<MirrorSyncStatus> {
+  await initDatabase();
   const appEnv = getAppEnv();
   const mirrorCfg = getMirrorConfig();
   const nowIso = new Date().toISOString();
 
   if (appEnv !== 'local') {
     if (isDevSeedsEnabled()) {
-      applyDevSeedPrefillsOnStartup();
+      await applyDevSeedPrefillsOnStartup();
     }
     currentMirrorStatus = {
       state: 'not_applicable',
@@ -237,7 +251,7 @@ export async function initializeStartupDatabaseState(): Promise<MirrorSyncStatus
 
   if (!mirrorCfg.configured) {
     return runFallbackDevSeedsIfAllowed(
-      'TEST_DB_MIRROR_URL not configured; using local SQLite dev seeds.',
+      `TEST_DB_MIRROR_URL not configured; using local ${getDatabaseEngine() === 'postgres' ? 'PostgreSQL' : 'SQLite'} dev seeds.`,
       null,
       null
     );
@@ -273,7 +287,7 @@ export async function initializeStartupDatabaseState(): Promise<MirrorSyncStatus
         ? payload.data
         : (payload as MirrorSnapshot);
 
-    const { tablesSynced, rowsSynced } = applyMirrorSnapshotToSqlite(snapshot);
+    const { tablesSynced, rowsSynced } = await applyMirrorSnapshotToSqlite(snapshot);
     currentMirrorStatus = {
       state: 'synced_from_test',
       sourceHost: mirrorCfg.targetHost,

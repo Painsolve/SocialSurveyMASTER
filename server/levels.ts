@@ -21,10 +21,10 @@ function safeJsonParse<T>(raw: unknown, fallback: T): T {
   }
 }
 
-export function ensurePlatformLevelConfig(platformId: string): PlatformLevelConfig {
-  const existing = db
+export async function ensurePlatformLevelConfig(platformId: string): Promise<PlatformLevelConfig> {
+  const existing = (await db
     .prepare(`SELECT * FROM platform_level_configs WHERE platform_id = ?`)
-    .get(platformId) as Record<string, unknown> | undefined;
+    .get(platformId)) as Record<string, unknown> | undefined;
 
   if (existing) {
     return {
@@ -37,25 +37,26 @@ export function ensurePlatformLevelConfig(platformId: string): PlatformLevelConf
   }
 
   const now = new Date().toISOString();
-  db.prepare(`
-    INSERT OR IGNORE INTO platform_level_configs (
+  await db.prepare(`
+    INSERT INTO platform_level_configs (
       platform_id, is_enabled, curve_base_xp, curve_growth_factor, updated_by, updated_at
     )
     VALUES (?, 1, 250, 1.35, NULL, ?)
+    ON CONFLICT (platform_id) DO NOTHING
   `).run(platformId, now);
 
-  // Ensure a baseline Level 1 definition exists for newly registered platforms
-  const lvlCount = db
+  const lvlCount = (await db
     .prepare(`SELECT COUNT(*) AS count FROM platform_level_definitions WHERE platform_id = ?`)
-    .get(platformId) as { count: number };
+    .get(platformId)) as { count: number };
 
-  if (lvlCount.count === 0) {
-    db.prepare(`
-      INSERT OR IGNORE INTO platform_level_definitions (
+  if (Number(lvlCount.count) === 0) {
+    await db.prepare(`
+      INSERT INTO platform_level_definitions (
         id, platform_id, level_number, title, xp_required_override,
         feature_unlocks, rewards, rate_bonuses, updated_by, updated_at
       )
       VALUES (?, ?, 1, 'Initiate', NULL, '[]', '[]', '{}', NULL, ?)
+      ON CONFLICT (platform_id, level_number) DO NOTHING
     `).run(crypto.randomUUID(), platformId, now);
   }
 
@@ -68,15 +69,15 @@ export function ensurePlatformLevelConfig(platformId: string): PlatformLevelConf
   };
 }
 
-export function getPlatformLevelDefinitions(platformId: string): LevelDefinition[] {
-  const rows = db
+export async function getPlatformLevelDefinitions(platformId: string): Promise<LevelDefinition[]> {
+  const rows = (await db
     .prepare(`
       SELECT *
       FROM platform_level_definitions
       WHERE platform_id = ?
       ORDER BY level_number ASC
     `)
-    .all(platformId) as Array<Record<string, unknown>>;
+    .all(platformId)) as Array<Record<string, unknown>>;
 
   return rows.map((row) => ({
     id: String(row.id),
@@ -130,14 +131,14 @@ export function getXpRequiredForLevel(
   return table.get(target) ?? 0;
 }
 
-export function computeLevelStateForXp(
+export async function computeLevelStateForXp(
   platformId: string,
   totalXp: number,
   preloadedConfig?: PlatformLevelConfig,
   preloadedDefinitions?: LevelDefinition[]
-): UserLevelProgress {
-  const config = preloadedConfig ?? ensurePlatformLevelConfig(platformId);
-  const definitions = preloadedDefinitions ?? getPlatformLevelDefinitions(platformId);
+): Promise<UserLevelProgress> {
+  const config = preloadedConfig ?? (await ensurePlatformLevelConfig(platformId));
+  const definitions = preloadedDefinitions ?? (await getPlatformLevelDefinitions(platformId));
   const defsByLevel = new Map(definitions.map((d) => [d.levelNumber, d]));
 
   const safeXp = Math.max(0, Math.trunc(Number(totalXp) || 0));
@@ -174,15 +175,14 @@ export function computeLevelStateForXp(
   };
 }
 
-export function getLevelFeatureGates(platformId: string): Map<
-  string,
-  { unlockLevel: number; lockedMode: LevelFeatureLockedMode; label?: string }
+export async function getLevelFeatureGates(platformId: string): Promise<
+  Map<string, { unlockLevel: number; lockedMode: LevelFeatureLockedMode; label?: string }>
 > {
-  const config = ensurePlatformLevelConfig(platformId);
+  const config = await ensurePlatformLevelConfig(platformId);
   const gates = new Map<string, { unlockLevel: number; lockedMode: LevelFeatureLockedMode; label?: string }>();
   if (!config.isEnabled) return gates;
 
-  const definitions = getPlatformLevelDefinitions(platformId);
+  const definitions = await getPlatformLevelDefinitions(platformId);
   for (const def of definitions) {
     for (const rule of def.featureUnlocks) {
       if (!rule.featureKey) continue;
@@ -200,16 +200,16 @@ export function getLevelFeatureGates(platformId: string): Map<
   return gates;
 }
 
-export function getCumulativeLevelBonuses(
+export async function getCumulativeLevelBonuses(
   platformId: string,
   userLevel: number
-): { boostPctBonus: number; referralPctBonus: number; payoutMinDiscountPct: number } {
-  const config = ensurePlatformLevelConfig(platformId);
+): Promise<{ boostPctBonus: number; referralPctBonus: number; payoutMinDiscountPct: number }> {
+  const config = await ensurePlatformLevelConfig(platformId);
   if (!config.isEnabled) {
     return { boostPctBonus: 0, referralPctBonus: 0, payoutMinDiscountPct: 0 };
   }
 
-  const definitions = getPlatformLevelDefinitions(platformId);
+  const definitions = await getPlatformLevelDefinitions(platformId);
   let boostPctBonus = 0;
   let referralPctBonus = 0;
   let payoutMinDiscountPct = 0;
@@ -237,10 +237,10 @@ export interface PendingLevelRewardItem {
   resolvedTitle: string;
 }
 
-export function resolveRewardValue(
+export async function resolveRewardValue(
   platformId: string,
   reward: LevelRewardDefinition
-): { creditAmount: number; creditXp: number; resolvedTitle: string } {
+): Promise<{ creditAmount: number; creditXp: number; resolvedTitle: string }> {
   if (reward.type === 'xp') {
     return {
       creditAmount: 0,
@@ -250,9 +250,9 @@ export function resolveRewardValue(
   }
 
   if (reward.type === 'perk' && reward.perkId) {
-    const perkRow = db
+    const perkRow = (await db
       .prepare(`SELECT title, reward, exp FROM perk_definitions WHERE platform_id = ? AND id = ?`)
-      .get(platformId, reward.perkId) as { title: string; reward: number; exp: number } | undefined;
+      .get(platformId, reward.perkId)) as { title: string; reward: number; exp: number } | undefined;
 
     if (perkRow) {
       return {
@@ -270,24 +270,24 @@ export function resolveRewardValue(
   };
 }
 
-export function getPendingAutoGrantRewards(
+export async function getPendingAutoGrantRewards(
   platformId: string,
   userId: string,
   userLevel: number
-): PendingLevelRewardItem[] {
-  const config = ensurePlatformLevelConfig(platformId);
+): Promise<PendingLevelRewardItem[]> {
+  const config = await ensurePlatformLevelConfig(platformId);
   if (!config.isEnabled) return [];
 
-  const definitions = getPlatformLevelDefinitions(platformId).filter((d) => d.levelNumber <= userLevel);
+  const definitions = (await getPlatformLevelDefinitions(platformId)).filter((d) => d.levelNumber <= userLevel);
   if (definitions.length === 0) return [];
 
-  const claimRows = db
+  const claimRows = (await db
     .prepare(`
       SELECT level_number, reward_id
       FROM user_level_reward_claims
       WHERE platform_id = ? AND user_id = ?
     `)
-    .all(platformId, userId) as Array<{ level_number: number; reward_id: string }>;
+    .all(platformId, userId)) as Array<{ level_number: number; reward_id: string }>;
 
   const claimedSet = new Set(claimRows.map((c) => `${c.level_number}:${c.reward_id}`));
   const pending: PendingLevelRewardItem[] = [];
@@ -296,7 +296,7 @@ export function getPendingAutoGrantRewards(
     for (const reward of def.rewards) {
       if (reward.grantMode !== 'auto_grant') continue;
       if (claimedSet.has(`${def.levelNumber}:${reward.id}`)) continue;
-      const val = resolveRewardValue(platformId, reward);
+      const val = await resolveRewardValue(platformId, reward);
       pending.push({
         levelNumber: def.levelNumber,
         reward,
@@ -310,37 +310,38 @@ export function getPendingAutoGrantRewards(
   return pending;
 }
 
-export function recordLevelRewardClaim(params: {
+export async function recordLevelRewardClaim(params: {
   platformId: string;
   userId: string;
   levelNumber: number;
   rewardId: string;
   grantMode: LevelRewardGrantMode;
-}): boolean {
+}): Promise<boolean> {
   const now = new Date().toISOString();
-  const res = db
+  const res = await db
     .prepare(`
-      INSERT OR IGNORE INTO user_level_reward_claims (
+      INSERT INTO user_level_reward_claims (
         platform_id, user_id, level_number, reward_id, grant_mode, claimed_at
       )
       VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT (platform_id, user_id, level_number, reward_id) DO NOTHING
     `)
     .run(params.platformId, params.userId, params.levelNumber, params.rewardId, params.grantMode, now);
   return res.changes > 0;
 }
 
-export function buildMilestonePassForUser(platformId: string, userId: string, totalXp: number) {
-  const config = ensurePlatformLevelConfig(platformId);
-  const definitions = getPlatformLevelDefinitions(platformId);
-  const progress = computeLevelStateForXp(platformId, totalXp, config, definitions);
+export async function buildMilestonePassForUser(platformId: string, userId: string, totalXp: number) {
+  const config = await ensurePlatformLevelConfig(platformId);
+  const definitions = await getPlatformLevelDefinitions(platformId);
+  const progress = await computeLevelStateForXp(platformId, totalXp, config, definitions);
 
-  const claimRows = db
+  const claimRows = (await db
     .prepare(`
       SELECT level_number, reward_id, grant_mode, claimed_at
       FROM user_level_reward_claims
       WHERE platform_id = ? AND user_id = ?
     `)
-    .all(platformId, userId) as Array<{
+    .all(platformId, userId)) as Array<{
     level_number: number;
     reward_id: string;
     grant_mode: string;
@@ -358,9 +359,9 @@ export function buildMilestonePassForUser(platformId: string, userId: string, to
   const thresholdTable = buildLevelThresholdTable(config, definitions, maxPassLevel + 2);
 
   // Lookup active perks for resolving linked perk titles/rewards
-  const perkRows = db
+  const perkRows = (await db
     .prepare(`SELECT id, title, reward, exp FROM perk_definitions WHERE platform_id = ?`)
-    .all(platformId) as Array<{ id: string; title: string; reward: number; exp: number }>;
+    .all(platformId)) as Array<{ id: string; title: string; reward: number; exp: number }>;
   const perkMap = new Map(perkRows.map((p) => [p.id, p]));
 
   const nodes = [];
@@ -406,7 +407,7 @@ export function buildMilestonePassForUser(platformId: string, userId: string, to
     });
   }
 
-  const activeBonuses = getCumulativeLevelBonuses(platformId, progress.level);
+  const activeBonuses = await getCumulativeLevelBonuses(platformId, progress.level);
 
   return {
     config,
@@ -416,7 +417,7 @@ export function buildMilestonePassForUser(platformId: string, userId: string, to
   };
 }
 
-export function validateAndSavePlatformLevels(params: {
+export async function validateAndSavePlatformLevels(params: {
   platformId: string;
   staffId: string;
   config: {
@@ -425,13 +426,14 @@ export function validateAndSavePlatformLevels(params: {
     curveGrowthFactor?: unknown;
   };
   levels: unknown[];
-}):
+}): Promise<
   | {
       config: PlatformLevelConfig;
       levels: Array<LevelDefinition & { xpRequired: number }>;
       usersRecomputed: number;
     }
-  | { error: { code: string; message: string } } {
+  | { error: { code: string; message: string } }
+> {
   const isEnabled = params.config.isEnabled !== undefined ? Boolean(params.config.isEnabled) : true;
   const curveBaseXp = Math.trunc(Number(params.config.curveBaseXp ?? 250));
   const curveGrowthFactor = Number(params.config.curveGrowthFactor ?? 1.35);
@@ -591,9 +593,8 @@ export function validateAndSavePlatformLevels(params: {
   normalizedDefs.sort((a, b) => a.levelNumber - b.levelNumber);
   const now = new Date().toISOString();
 
-  db.exec('BEGIN IMMEDIATE');
-  try {
-    db.prepare(`
+  await db.transaction(async () => {
+    await db.prepare(`
       INSERT INTO platform_level_configs (
         platform_id, is_enabled, curve_base_xp, curve_growth_factor, updated_by, updated_at
       )
@@ -606,7 +607,7 @@ export function validateAndSavePlatformLevels(params: {
         updated_at = excluded.updated_at
     `).run(params.platformId, isEnabled ? 1 : 0, curveBaseXp, curveGrowthFactor, params.staffId, now);
 
-    db.prepare(`DELETE FROM platform_level_definitions WHERE platform_id = ?`).run(params.platformId);
+    await db.prepare(`DELETE FROM platform_level_definitions WHERE platform_id = ?`).run(params.platformId);
 
     const insertDef = db.prepare(`
       INSERT INTO platform_level_definitions (
@@ -617,7 +618,7 @@ export function validateAndSavePlatformLevels(params: {
     `);
 
     for (const def of normalizedDefs) {
-      insertDef.run(
+      await insertDef.run(
         def.id,
         params.platformId,
         def.levelNumber,
@@ -630,26 +631,21 @@ export function validateAndSavePlatformLevels(params: {
         now
       );
     }
-
-    db.exec('COMMIT');
-  } catch (err) {
-    db.exec('ROLLBACK');
-    throw err;
-  }
+  });
 
   // Recompute stored levels for users on this platform to keep XP thresholds synced
-  const savedConfig = ensurePlatformLevelConfig(params.platformId);
-  const savedDefs = getPlatformLevelDefinitions(params.platformId);
-  const platformUsers = db
+  const savedConfig = await ensurePlatformLevelConfig(params.platformId);
+  const savedDefs = await getPlatformLevelDefinitions(params.platformId);
+  const platformUsers = (await db
     .prepare(`SELECT id, xp, level FROM platform_users WHERE platform_id = ?`)
-    .all(params.platformId) as Array<{ id: string; xp: number; level: number }>;
+    .all(params.platformId)) as Array<{ id: string; xp: number; level: number }>;
 
   let usersRecomputed = 0;
   const updateLevelStmt = db.prepare(`UPDATE platform_users SET level = ? WHERE platform_id = ? AND id = ?`);
   for (const u of platformUsers) {
-    const computedLevel = computeLevelStateForXp(params.platformId, u.xp, savedConfig, savedDefs).level;
+    const computedLevel = (await computeLevelStateForXp(params.platformId, u.xp, savedConfig, savedDefs)).level;
     if (computedLevel !== u.level) {
-      updateLevelStmt.run(computedLevel, params.platformId, u.id);
+      await updateLevelStmt.run(computedLevel, params.platformId, u.id);
       usersRecomputed += 1;
     }
   }

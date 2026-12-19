@@ -127,10 +127,10 @@ function isQuotaReached(quota: unknown, completionsCount: unknown): boolean {
   return Number(completionsCount ?? 0) >= q;
 }
 
-export function validateAndNormalizeInternalSurveyInput(
+export async function validateAndNormalizeInternalSurveyInput(
   body: Record<string, unknown>,
   contextPlatformId: string
-): NormalizedInternalSurveyInput {
+): Promise<NormalizedInternalSurveyInput> {
   const scopeRaw = typeof body.scope === 'string' ? body.scope.trim() : 'platform';
   if (scopeRaw !== 'global' && scopeRaw !== 'platform' && scopeRaw !== 'user') {
     throw new InternalSurveyError(400, 'INVALID_SCOPE', 'Scope must be global, platform, or user.');
@@ -233,7 +233,7 @@ export function validateAndNormalizeInternalSurveyInput(
       throw new InternalSurveyError(400, 'INVALID_TARGET_USER', 'Target user is required when scope is user.');
     }
 
-    const userRow = db
+    const userRow = (await db
       .prepare(
         `SELECT id, username, email
          FROM platform_users
@@ -241,7 +241,7 @@ export function validateAndNormalizeInternalSurveyInput(
            AND (id = ? OR LOWER(email) = LOWER(?) OR LOWER(username) = LOWER(?))
          LIMIT 1`
       )
-      .get(contextPlatformId, rawTarget, rawTarget, rawTarget) as
+      .get(contextPlatformId, rawTarget, rawTarget, rawTarget)) as
       | { id: string; username: string; email: string }
       | undefined;
 
@@ -385,18 +385,18 @@ export function validateAndNormalizeInternalSurveyInput(
   };
 }
 
-function hydrateAdminSurvey(row: Record<string, unknown>): AdminInternalSurvey {
+async function hydrateAdminSurvey(row: Record<string, unknown>): Promise<AdminInternalSurvey> {
   const surveyId = String(row.id);
-  const questionRows = db
+  const questionRows = (await db
     .prepare(
       `SELECT id, sort_order, question_text, question_type, answer_format, options_json, expected_answer, quality_weight
        FROM internal_survey_questions
        WHERE survey_id = ?
        ORDER BY sort_order ASC`
     )
-    .all(surveyId) as Array<Record<string, unknown>>;
+    .all(surveyId)) as Array<Record<string, unknown>>;
 
-  const stats = db
+  const stats = (await db
     .prepare(
       `SELECT
          SUM(CASE WHEN outcome = 'screened_out' THEN 1 ELSE 0 END) AS screened_out_count,
@@ -404,7 +404,7 @@ function hydrateAdminSurvey(row: Record<string, unknown>): AdminInternalSurvey {
        FROM internal_survey_completions
        WHERE survey_id = ?`
     )
-    .get(surveyId) as { screened_out_count: number | null; failed_quality_count: number | null } | undefined;
+    .get(surveyId)) as { screened_out_count: number | null; failed_quality_count: number | null } | undefined;
 
   const questions: AdminInternalSurveyQuestion[] = questionRows.map((q) => ({
     id: String(q.id),
@@ -447,8 +447,8 @@ function hydrateAdminSurvey(row: Record<string, unknown>): AdminInternalSurvey {
   };
 }
 
-export function listAdminInternalSurveys(platformId: string): AdminInternalSurvey[] {
-  const rows = db
+export async function listAdminInternalSurveys(platformId: string): Promise<AdminInternalSurvey[]> {
+  const rows = (await db
     .prepare(
       `SELECT s.*, u.username AS target_username, u.email AS target_email
        FROM internal_surveys s
@@ -456,33 +456,33 @@ export function listAdminInternalSurveys(platformId: string): AdminInternalSurve
        WHERE s.scope = 'global' OR s.platform_id = ?
        ORDER BY s.created_at DESC`
     )
-    .all(platformId) as Array<Record<string, unknown>>;
+    .all(platformId)) as Array<Record<string, unknown>>;
 
-  return rows.map(hydrateAdminSurvey);
+  return Promise.all(rows.map(hydrateAdminSurvey));
 }
 
-export function getAdminInternalSurveyById(surveyId: string): AdminInternalSurvey | null {
-  const row = db
+export async function getAdminInternalSurveyById(surveyId: string): Promise<AdminInternalSurvey | null> {
+  const row = (await db
     .prepare(
       `SELECT s.*, u.username AS target_username, u.email AS target_email
        FROM internal_surveys s
        LEFT JOIN platform_users u ON u.id = s.target_user_id
        WHERE s.id = ?`
     )
-    .get(surveyId) as Record<string, unknown> | undefined;
+    .get(surveyId)) as Record<string, unknown> | undefined;
   return row ? hydrateAdminSurvey(row) : null;
 }
 
-export function getAdminInternalSurveyResponses(
+export async function getAdminInternalSurveyResponses(
   platformId: string,
   surveyId: string
-): AdminInternalSurveyResponses {
-  const survey = getAdminInternalSurveyById(surveyId);
+): Promise<AdminInternalSurveyResponses> {
+  const survey = await getAdminInternalSurveyById(surveyId);
   if (!survey || (survey.scope !== 'global' && survey.platformId !== platformId)) {
     throw new InternalSurveyError(404, 'INTERNAL_SURVEY_NOT_FOUND', 'Internal survey not found.');
   }
 
-  const rows = db
+  const rows = (await db
     .prepare(
       `SELECT c.id, c.user_id, c.platform_id, c.answers_json, c.outcome,
               c.quality_score, c.reward_credited, c.xp_credited, c.created_at,
@@ -494,7 +494,7 @@ export function getAdminInternalSurveyResponses(
        ORDER BY c.created_at DESC
        LIMIT 200`
     )
-    .all(surveyId, survey.scope, platformId) as Array<Record<string, unknown>>;
+    .all(surveyId, survey.scope, platformId)) as Array<Record<string, unknown>>;
 
   const responses: AdminInternalSurveyResponseEntry[] = rows.map((r) => {
     let parsedAnswers: Record<string, string> = {};
@@ -554,45 +554,46 @@ export function getAdminInternalSurveyResponses(
   return { survey, questionBreakdown, responses };
 }
 
-export function createInternalSurvey(
+export async function createInternalSurvey(
   input: NormalizedInternalSurveyInput,
   staffId: string
-): AdminInternalSurvey {
+): Promise<AdminInternalSurvey> {
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
 
-  db.exec('BEGIN IMMEDIATE');
-  try {
-    db.prepare(
-      `INSERT INTO internal_surveys (
-         id, platform_id, scope, target_user_id, title, description,
-         reward_p, reward_xp, screenout_reward_p, screenout_reward_xp, screenout_min_pct,
-         estimated_minutes, quota, completions_count,
-         quality_threshold, expires_at, is_active, is_onboarding, onboarding_profile_mapping_json, created_by, created_at
-       )
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?)`
-    ).run(
-      id,
-      input.platformId,
-      input.scope,
-      input.targetUserId,
-      input.title,
-      input.description,
-      input.rewardP,
-      input.rewardXp,
-      input.screenoutRewardP,
-      input.screenoutRewardXp,
-      input.screenoutMinPct,
-      input.estimatedMinutes,
-      input.quota,
-      input.qualityThreshold,
-      input.expiresAt,
-      input.isActive ? 1 : 0,
-      input.isOnboarding ? 1 : 0,
-      JSON.stringify(input.onboardingProfileMapping ?? {}),
-      staffId,
-      now
-    );
+  await db.transaction(async () => {
+    await db
+      .prepare(
+        `INSERT INTO internal_surveys (
+           id, platform_id, scope, target_user_id, title, description,
+           reward_p, reward_xp, screenout_reward_p, screenout_reward_xp, screenout_min_pct,
+           estimated_minutes, quota, completions_count,
+           quality_threshold, expires_at, is_active, is_onboarding, onboarding_profile_mapping_json, created_by, created_at
+         )
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        id,
+        input.platformId,
+        input.scope,
+        input.targetUserId,
+        input.title,
+        input.description,
+        input.rewardP,
+        input.rewardXp,
+        input.screenoutRewardP,
+        input.screenoutRewardXp,
+        input.screenoutMinPct,
+        input.estimatedMinutes,
+        input.quota,
+        input.qualityThreshold,
+        input.expiresAt,
+        input.isActive ? 1 : 0,
+        input.isOnboarding ? 1 : 0,
+        JSON.stringify(input.onboardingProfileMapping ?? {}),
+        staffId,
+        now
+      );
 
     const insertQ = db.prepare(
       `INSERT INTO internal_survey_questions (
@@ -602,7 +603,7 @@ export function createInternalSurvey(
     );
 
     for (const q of input.questions) {
-      insertQ.run(
+      await insertQ.run(
         q.id,
         id,
         q.sortOrder,
@@ -614,27 +615,22 @@ export function createInternalSurvey(
         q.qualityWeight
       );
     }
+  });
 
-    db.exec('COMMIT');
-  } catch (err) {
-    db.exec('ROLLBACK');
-    throw err;
-  }
-
-  return getAdminInternalSurveyById(id)!;
+  return (await getAdminInternalSurveyById(id))!;
 }
 
-export function seedSampleInternalSurveys(
+export async function seedSampleInternalSurveys(
   platformId: string,
   staffId: string
-): { createdCount: number; skippedCount: number; surveys: AdminInternalSurvey[] } {
-  const existingTitlesRows = db
+): Promise<{ createdCount: number; skippedCount: number; surveys: AdminInternalSurvey[] }> {
+  const existingTitlesRows = (await db
     .prepare(
       `SELECT LOWER(TRIM(title)) AS title_key
        FROM internal_surveys
        WHERE scope = 'platform' AND platform_id = ?`
     )
-    .all(platformId) as Array<{ title_key: string }>;
+    .all(platformId)) as Array<{ title_key: string }>;
   const existingTitles = new Set(existingTitlesRows.map((r) => r.title_key));
 
   const samplePayloads: Array<Record<string, unknown>> = [
@@ -814,8 +810,8 @@ export function seedSampleInternalSurveys(
       skippedCount += 1;
       continue;
     }
-    const normalized = validateAndNormalizeInternalSurveyInput(payload, platformId);
-    const survey = createInternalSurvey(normalized, staffId);
+    const normalized = await validateAndNormalizeInternalSurveyInput(payload, platformId);
+    const survey = await createInternalSurvey(normalized, staffId);
     existingTitles.add(titleKey);
     created.push(survey);
   }
@@ -827,19 +823,19 @@ export function seedSampleInternalSurveys(
   };
 }
 
-export function seedSampleOnboardingSurvey(
+export async function seedSampleOnboardingSurvey(
   platformId: string,
   staffId: string
-): AdminInternalSurvey {
-  const existing = db
+): Promise<AdminInternalSurvey> {
+  const existing = (await db
     .prepare(`SELECT id FROM internal_surveys WHERE platform_id = ? AND is_onboarding = 1 LIMIT 1`)
-    .get(platformId) as { id: string } | undefined;
+    .get(platformId)) as { id: string } | undefined;
   if (existing) {
-    db.prepare(`UPDATE platforms SET onboarding_survey_id = ?, onboarding_enabled = 1 WHERE id = ?`).run(
+    await db.prepare(`UPDATE platforms SET onboarding_survey_id = ?, onboarding_enabled = 1 WHERE id = ?`).run(
       existing.id,
       platformId
     );
-    return getAdminInternalSurveyById(existing.id)!;
+    return (await getAdminInternalSurveyById(existing.id))!;
   }
 
   const payload: Record<string, unknown> = {
@@ -956,63 +952,64 @@ export function seedSampleOnboardingSurvey(
     ],
   };
 
-  const normalized = validateAndNormalizeInternalSurveyInput(payload, platformId);
-  const survey = createInternalSurvey(normalized, staffId);
-  db.prepare(`UPDATE platforms SET onboarding_survey_id = ?, onboarding_enabled = 1 WHERE id = ?`).run(
+  const normalized = await validateAndNormalizeInternalSurveyInput(payload, platformId);
+  const survey = await createInternalSurvey(normalized, staffId);
+  await db.prepare(`UPDATE platforms SET onboarding_survey_id = ?, onboarding_enabled = 1 WHERE id = ?`).run(
     survey.id,
     platformId
   );
   return survey;
 }
 
-export function updateInternalSurvey(
+export async function updateInternalSurvey(
   surveyId: string,
   input: NormalizedInternalSurveyInput
-): AdminInternalSurvey {
-  db.exec('BEGIN IMMEDIATE');
-  try {
-    db.prepare(
-      `UPDATE internal_surveys
-       SET platform_id = ?,
-           scope = ?,
-           target_user_id = ?,
-           title = ?,
-           description = ?,
-           reward_p = ?,
-           reward_xp = ?,
-           screenout_reward_p = ?,
-           screenout_reward_xp = ?,
-           screenout_min_pct = ?,
-           estimated_minutes = ?,
-           quota = ?,
-           quality_threshold = ?,
-           expires_at = ?,
-           is_active = ?,
-           is_onboarding = ?,
-           onboarding_profile_mapping_json = ?
-       WHERE id = ?`
-    ).run(
-      input.platformId,
-      input.scope,
-      input.targetUserId,
-      input.title,
-      input.description,
-      input.rewardP,
-      input.rewardXp,
-      input.screenoutRewardP,
-      input.screenoutRewardXp,
-      input.screenoutMinPct,
-      input.estimatedMinutes,
-      input.quota,
-      input.qualityThreshold,
-      input.expiresAt,
-      input.isActive ? 1 : 0,
-      input.isOnboarding ? 1 : 0,
-      JSON.stringify(input.onboardingProfileMapping ?? {}),
-      surveyId
-    );
+): Promise<AdminInternalSurvey> {
+  await db.transaction(async () => {
+    await db
+      .prepare(
+        `UPDATE internal_surveys
+         SET platform_id = ?,
+             scope = ?,
+             target_user_id = ?,
+             title = ?,
+             description = ?,
+             reward_p = ?,
+             reward_xp = ?,
+             screenout_reward_p = ?,
+             screenout_reward_xp = ?,
+             screenout_min_pct = ?,
+             estimated_minutes = ?,
+             quota = ?,
+             quality_threshold = ?,
+             expires_at = ?,
+             is_active = ?,
+             is_onboarding = ?,
+             onboarding_profile_mapping_json = ?
+         WHERE id = ?`
+      )
+      .run(
+        input.platformId,
+        input.scope,
+        input.targetUserId,
+        input.title,
+        input.description,
+        input.rewardP,
+        input.rewardXp,
+        input.screenoutRewardP,
+        input.screenoutRewardXp,
+        input.screenoutMinPct,
+        input.estimatedMinutes,
+        input.quota,
+        input.qualityThreshold,
+        input.expiresAt,
+        input.isActive ? 1 : 0,
+        input.isOnboarding ? 1 : 0,
+        JSON.stringify(input.onboardingProfileMapping ?? {}),
+        surveyId
+      );
 
-    db.prepare(`DELETE FROM internal_survey_questions WHERE survey_id = ?`).run(surveyId);
+    await db.prepare(`DELETE FROM internal_survey_questions WHERE survey_id = ?`).run(surveyId);
 
     const insertQ = db.prepare(
       `INSERT INTO internal_survey_questions (
@@ -1022,7 +1019,7 @@ export function updateInternalSurvey(
     );
 
     for (const q of input.questions) {
-      insertQ.run(
+      await insertQ.run(
         q.id,
         surveyId,
         q.sortOrder,
@@ -1034,21 +1031,16 @@ export function updateInternalSurvey(
         q.qualityWeight
       );
     }
+  });
 
-    db.exec('COMMIT');
-  } catch (err) {
-    db.exec('ROLLBACK');
-    throw err;
-  }
-
-  return getAdminInternalSurveyById(surveyId)!;
+  return (await getAdminInternalSurveyById(surveyId))!;
 }
 
-function getUserEffectiveBoostPct(platformId: string, userId: string): number {
-  const userRow = db
+async function getUserEffectiveBoostPct(platformId: string, userId: string): Promise<number> {
+  const userRow = (await db
     .prepare(`SELECT level FROM platform_users WHERE platform_id = ? AND id = ?`)
-    .get(platformId, userId) as { level: number } | undefined;
-  const resolved = resolveConfigForUser(platformId, userId, userRow?.level ?? 1);
+    .get(platformId, userId)) as { level: number } | undefined;
+  const resolved = await resolveConfigForUser(platformId, userId, userRow?.level ?? 1);
   return Math.max(0, Number(resolved.effective.boost.pct ?? 0));
 }
 
@@ -1083,21 +1075,24 @@ function toUserSummary(
   };
 }
 
-export function listVisibleInternalSurveysForUser(platformId: string, userId: string): InternalSurveySummary[] {
-  const boostPct = getUserEffectiveBoostPct(platformId, userId);
+export async function listVisibleInternalSurveysForUser(
+  platformId: string,
+  userId: string
+): Promise<InternalSurveySummary[]> {
+  const boostPct = await getUserEffectiveBoostPct(platformId, userId);
 
-  const userRow = db
+  const userRow = (await db
     .prepare(`SELECT onboarding_completed FROM platform_users WHERE platform_id = ? AND id = ?`)
-    .get(platformId, userId) as { onboarding_completed?: number } | undefined;
-  const platRow = db
+    .get(platformId, userId)) as { onboarding_completed?: number } | undefined;
+  const platRow = (await db
     .prepare(`SELECT onboarding_enabled, onboarding_survey_id FROM platforms WHERE id = ?`)
-    .get(platformId) as { onboarding_enabled?: number; onboarding_survey_id?: string } | undefined;
+    .get(platformId)) as { onboarding_enabled?: number; onboarding_survey_id?: string } | undefined;
 
   const onboardingActive = Boolean(
     platRow?.onboarding_enabled && platRow?.onboarding_survey_id && (userRow?.onboarding_completed ?? 1) === 0
   );
 
-  const rows = db
+  const rows = (await db
     .prepare(
       `SELECT s.*,
               (SELECT COUNT(*) FROM internal_survey_questions q WHERE q.survey_id = s.id) AS question_count,
@@ -1117,7 +1112,7 @@ export function listVisibleInternalSurveysForUser(platformId: string, userId: st
          CASE s.scope WHEN 'user' THEN 0 WHEN 'platform' THEN 1 ELSE 2 END,
          s.created_at DESC`
     )
-    .all(platformId, platformId, userId, userId) as Array<Record<string, unknown>>;
+    .all(platformId, platformId, userId, userId)) as Array<Record<string, unknown>>;
 
   const activeRows = rows.filter((row) => !isSurveyExpired(row.expires_at) && !isQuotaReached(row.quota, row.completions_count));
 
@@ -1132,8 +1127,12 @@ export function listVisibleInternalSurveysForUser(platformId: string, userId: st
     .map((row) => toUserSummary(row, Number(row.question_count ?? 0), Number(row.screener_count ?? 0) > 0, boostPct));
 }
 
-function getEligibleSurveyRowForUser(platformId: string, userId: string, surveyId: string): Record<string, unknown> {
-  const row = db
+async function getEligibleSurveyRowForUser(
+  platformId: string,
+  userId: string,
+  surveyId: string
+): Promise<Record<string, unknown>> {
+  const row = (await db
     .prepare(
       `SELECT *
        FROM internal_surveys
@@ -1144,7 +1143,7 @@ function getEligibleSurveyRowForUser(platformId: string, userId: string, surveyI
            OR (scope = 'user' AND platform_id = ? AND target_user_id = ?)
          )`
     )
-    .get(surveyId, platformId, platformId, userId) as Record<string, unknown> | undefined;
+    .get(surveyId, platformId, platformId, userId)) as Record<string, unknown> | undefined;
 
   if (!row || !row.is_active) {
     throw new InternalSurveyError(404, 'INTERNAL_SURVEY_NOT_FOUND', 'Survey not found or no longer active.');
@@ -1156,9 +1155,9 @@ function getEligibleSurveyRowForUser(platformId: string, userId: string, surveyI
     throw new InternalSurveyError(409, 'INTERNAL_SURVEY_QUOTA_FULL', 'This survey has reached its response quota.');
   }
 
-  const alreadyDone = db
+  const alreadyDone = (await db
     .prepare(`SELECT outcome FROM internal_survey_completions WHERE survey_id = ? AND user_id = ?`)
-    .get(surveyId, userId) as { outcome: string } | undefined;
+    .get(surveyId, userId)) as { outcome: string } | undefined;
 
   if (alreadyDone) {
     throw new InternalSurveyError(
@@ -1171,21 +1170,21 @@ function getEligibleSurveyRowForUser(platformId: string, userId: string, surveyI
   return row;
 }
 
-export function getInternalSurveyDetailForUser(
+export async function getInternalSurveyDetailForUser(
   platformId: string,
   userId: string,
   surveyId: string
-): InternalSurveyDetail {
-  const boostPct = getUserEffectiveBoostPct(platformId, userId);
-  const row = getEligibleSurveyRowForUser(platformId, userId, surveyId);
-  const qRows = db
+): Promise<InternalSurveyDetail> {
+  const boostPct = await getUserEffectiveBoostPct(platformId, userId);
+  const row = await getEligibleSurveyRowForUser(platformId, userId, surveyId);
+  const qRows = (await db
     .prepare(
       `SELECT id, sort_order, question_text, question_type, answer_format, options_json
        FROM internal_survey_questions
        WHERE survey_id = ?
        ORDER BY sort_order ASC`
     )
-    .all(surveyId) as Array<Record<string, unknown>>;
+    .all(surveyId)) as Array<Record<string, unknown>>;
 
   // Never expose expected_answer or reveal which main question is a quality_check
   const questions: InternalSurveyUserQuestion[] = qRows.map((q) => ({
@@ -1204,25 +1203,30 @@ export function getInternalSurveyDetailForUser(
   };
 }
 
-function creditInternalSurveyReferral(platformId: string, userId: string, earnedAmount: number, referenceId: string) {
-  const user = db
+async function creditInternalSurveyReferral(
+  platformId: string,
+  userId: string,
+  earnedAmount: number,
+  referenceId: string
+): Promise<void> {
+  const user = (await db
     .prepare(`SELECT referred_by, level FROM platform_users WHERE platform_id = ? AND id = ?`)
-    .get(platformId, userId) as { referred_by: string | null; level: number } | undefined;
+    .get(platformId, userId)) as { referred_by: string | null; level: number } | undefined;
 
   if (!user?.referred_by || earnedAmount <= 0) return;
 
-  const overlap = checkReferralOverlap(platformId, userId, user.referred_by);
+  const overlap = await checkReferralOverlap(platformId, userId, user.referred_by);
   if (overlap.hasOverlap) return;
 
-  const referrerRow = db
+  const referrerRow = (await db
     .prepare(`SELECT level FROM platform_users WHERE platform_id = ? AND id = ?`)
-    .get(platformId, user.referred_by) as { level: number } | undefined;
+    .get(platformId, user.referred_by)) as { level: number } | undefined;
 
-  const resolved = resolveConfigForUser(platformId, user.referred_by, referrerRow?.level ?? 1);
+  const resolved = await resolveConfigForUser(platformId, user.referred_by, referrerRow?.level ?? 1);
   const bonus = Math.floor((earnedAmount * resolved.effective.rates.referralPct) / 100);
   if (bonus <= 0) return;
 
-  const refTx = executeAtomicLedgerMutation({
+  const refTx = await executeAtomicLedgerMutation({
     platformId,
     userId: user.referred_by,
     txType: 'referral_bonus',
@@ -1234,7 +1238,7 @@ function creditInternalSurveyReferral(platformId: string, userId: string, earned
   });
 
   if (!refTx.duplicate && bonus > 0) {
-    recordPlatformFinanceEvent({
+    await recordPlatformFinanceEvent({
       platformId,
       entryType: 'referral_payout',
       category: 'referral',
@@ -1272,14 +1276,14 @@ function sanitizeSingleQuestionAnswer(q: Record<string, unknown>, rawAns: unknow
   return cleanAns.slice(0, 1000);
 }
 
-function recordScreenerTermination(params: {
+async function recordScreenerTermination(params: {
   platformId: string;
   userId: string;
   surveyRow: Record<string, unknown>;
   questionRows: Array<Record<string, unknown>>;
   failedQuestionIndex: number;
   answersMap: Record<string, string>;
-}): {
+}): Promise<{
   outcome: 'screened_out';
   creditedReward: number;
   creditedExp: number;
@@ -1287,7 +1291,7 @@ function recordScreenerTermination(params: {
   xp?: number;
   level?: number;
   message: string;
-} {
+}> {
   const { platformId, userId, surveyRow, questionRows, failedQuestionIndex, answersMap } = params;
   const surveyId = String(surveyRow.id);
   const configuredScreenoutP = Math.max(0, Number(surveyRow.screenout_reward_p ?? 0));
@@ -1313,12 +1317,14 @@ function recordScreenerTermination(params: {
   const completionId = crypto.randomUUID();
   const now = new Date().toISOString();
   try {
-    db.prepare(
-      `INSERT INTO internal_survey_completions (
-         id, survey_id, platform_id, user_id, answers_json, outcome, passed_checks, quality_score, reward_credited, xp_credited, created_at
-       )
-       VALUES (?, ?, ?, ?, ?, 'screened_out', 0, 0, ?, ?, ?)`
-    ).run(completionId, surveyId, platformId, userId, JSON.stringify(answersMap), screenoutCreditP, screenoutCreditXp, now);
+    await db
+      .prepare(
+        `INSERT INTO internal_survey_completions (
+           id, survey_id, platform_id, user_id, answers_json, outcome, passed_checks, quality_score, reward_credited, xp_credited, created_at
+         )
+         VALUES (?, ?, ?, ?, ?, 'screened_out', 0, 0, ?, ?, ?)`
+      )
+      .run(completionId, surveyId, platformId, userId, JSON.stringify(answersMap), screenoutCreditP, screenoutCreditXp, now);
   } catch {
     throw new InternalSurveyError(
       409,
@@ -1330,7 +1336,7 @@ function recordScreenerTermination(params: {
   if (screenoutCreditP > 0 || screenoutCreditXp > 0) {
     let tx;
     try {
-      tx = executeAtomicLedgerMutation({
+      tx = await executeAtomicLedgerMutation({
         platformId,
         userId,
         txType: 'survey_credit',
@@ -1349,12 +1355,12 @@ function recordScreenerTermination(params: {
         },
       });
     } catch (err) {
-      db.prepare(`DELETE FROM internal_survey_completions WHERE id = ?`).run(completionId);
+      await db.prepare(`DELETE FROM internal_survey_completions WHERE id = ?`).run(completionId);
       throw err;
     }
 
     if (!tx.duplicate && screenoutCreditP > 0) {
-      recordPlatformFinanceEvent({
+      await recordPlatformFinanceEvent({
         platformId,
         entryType: 'internal_survey_screenout',
         category: 'internal_survey',
@@ -1368,7 +1374,7 @@ function recordScreenerTermination(params: {
         idempotencyKey: `fin_int_survey_so_${userId}_${surveyId}`,
         metadata: { scope: String(surveyRow.scope), completionPct, screenoutCreditXp },
       });
-      creditInternalSurveyReferral(platformId, userId, screenoutCreditP, `int_survey_so_${userId}_${surveyId}`);
+      await creditInternalSurveyReferral(platformId, userId, screenoutCreditP, `int_survey_so_${userId}_${surveyId}`);
     }
 
     const rewardSummary =
@@ -1397,7 +1403,7 @@ function recordScreenerTermination(params: {
   };
 }
 
-export function checkInternalSurveyStep(params: {
+export async function checkInternalSurveyStep(params: {
   req: Request;
   platformId: string;
   userId: string;
@@ -1405,28 +1411,28 @@ export function checkInternalSurveyStep(params: {
   questionId: string;
   answer: unknown;
   answers?: Record<string, unknown>;
-}): InternalSurveyStepCheckResult {
+}): Promise<InternalSurveyStepCheckResult> {
   const { req, platformId, userId, surveyId, questionId, answer, answers } = params;
 
-  const userRow = db
+  const userRow = (await db
     .prepare(`SELECT level, demographics FROM platform_users WHERE platform_id = ? AND id = ?`)
-    .get(platformId, userId) as { level: number; demographics: string } | undefined;
+    .get(platformId, userId)) as { level: number; demographics: string } | undefined;
 
   if (!userRow) {
     throw new InternalSurveyError(404, 'USER_NOT_FOUND', 'User account not found.');
   }
 
-  const platRow = db
+  const platRow = (await db
     .prepare(`SELECT onboarding_enabled, onboarding_survey_id FROM platforms WHERE id = ?`)
-    .get(platformId) as { onboarding_enabled?: number; onboarding_survey_id?: string } | undefined;
+    .get(platformId)) as { onboarding_enabled?: number; onboarding_survey_id?: string } | undefined;
 
-  const surveyRow = getEligibleSurveyRowForUser(platformId, userId, surveyId);
+  const surveyRow = await getEligibleSurveyRowForUser(platformId, userId, surveyId);
   const isOnboarding = Boolean(
     surveyRow.is_onboarding || (platRow?.onboarding_enabled && platRow?.onboarding_survey_id === surveyId)
   );
 
   if (!isOnboarding) {
-    const resolved = resolveConfigForUser(platformId, userId, userRow.level);
+    const resolved = await resolveConfigForUser(platformId, userId, userRow.level);
     const featureGate = resolved.effective.displaySettings['feature.internal_surveys'];
     if (featureGate?.type === 'hidden' || featureGate?.type === 'disabled') {
       throw new InternalSurveyError(
@@ -1436,14 +1442,14 @@ export function checkInternalSurveyStep(params: {
       );
     }
   }
-  const questionRows = db
+  const questionRows = (await db
     .prepare(
       `SELECT id, sort_order, question_text, question_type, answer_format, options_json, expected_answer, quality_weight
        FROM internal_survey_questions
        WHERE survey_id = ?
        ORDER BY sort_order ASC`
     )
-    .all(surveyId) as Array<Record<string, unknown>>;
+    .all(surveyId)) as Array<Record<string, unknown>>;
 
   const targetQuestion = questionRows.find((q) => String(q.id) === questionId);
   if (!targetQuestion) {
@@ -1477,7 +1483,7 @@ export function checkInternalSurveyStep(params: {
     const ans = sanitizedPartial[qId];
     if (!ans) continue;
     if (!matchesExpectedAnswer(q, ans)) {
-      const term = recordScreenerTermination({
+      const term = await recordScreenerTermination({
         platformId,
         userId,
         surveyRow,
@@ -1509,12 +1515,14 @@ export function checkInternalSurveyStep(params: {
     const completionId = crypto.randomUUID();
     const now = new Date().toISOString();
     try {
-      db.prepare(
-        `INSERT INTO internal_survey_completions (
-           id, survey_id, platform_id, user_id, answers_json, outcome, passed_checks, quality_score, reward_credited, xp_credited, created_at
-         )
-         VALUES (?, ?, ?, ?, ?, 'failed_quality', 0, ?, 0, 0, ?)`
-      ).run(completionId, surveyId, platformId, userId, JSON.stringify(sanitizedPartial), qualityScore, now);
+      await db
+        .prepare(
+          `INSERT INTO internal_survey_completions (
+             id, survey_id, platform_id, user_id, answers_json, outcome, passed_checks, quality_score, reward_credited, xp_credited, created_at
+           )
+           VALUES (?, ?, ?, ?, ?, 'failed_quality', 0, ?, 0, 0, ?)`
+        )
+        .run(completionId, surveyId, platformId, userId, JSON.stringify(sanitizedPartial), qualityScore, now);
     } catch {
       throw new InternalSurveyError(
         409,
@@ -1524,7 +1532,7 @@ export function checkInternalSurveyStep(params: {
     }
 
     const demographics = parseDemographics(userRow.demographics);
-    recordSecurityEventAndEvaluateRisk({
+    await recordSecurityEventAndEvaluateRisk({
       req,
       platformId,
       userId,
@@ -1550,17 +1558,17 @@ export function checkInternalSurveyStep(params: {
   return { terminated: false };
 }
 
-function applyOnboardingSurveyAnswers(params: {
+async function applyOnboardingSurveyAnswers(params: {
   platformId: string;
   userId: string;
   questionRows: Array<Record<string, unknown>>;
   answers: Record<string, string>;
   mappingJson?: string | null;
-}): { completenessPct: number; location: string } {
+}): Promise<{ completenessPct: number; location: string }> {
   const { platformId, userId, questionRows, answers, mappingJson } = params;
-  const userRow = db
+  const userRow = (await db
     .prepare(`SELECT location, demographics FROM platform_users WHERE platform_id = ? AND id = ?`)
-    .get(platformId, userId) as { location?: string; demographics?: string } | undefined;
+    .get(platformId, userId)) as { location?: string; demographics?: string } | undefined;
 
   const currentDemo = parseDemographics(userRow?.demographics);
   const explicitMapping = safeJson<Record<string, string>>(mappingJson, {});
@@ -1735,25 +1743,27 @@ function applyOnboardingSurveyAnswers(params: {
     userRow?.location ||
     (finalDemo.countryCode ? `Country: ${finalDemo.countryCode}` : 'United Kingdom');
 
-  db.prepare(
-    `UPDATE platform_users
-     SET location = ?,
-         demographics = ?,
-         profile_completeness_pct = ?,
-         onboarding_completed = 1
-     WHERE platform_id = ? AND id = ?`
-  ).run(location, JSON.stringify(finalDemo), completenessPct, platformId, userId);
+  await db
+    .prepare(
+      `UPDATE platform_users
+       SET location = ?,
+           demographics = ?,
+           profile_completeness_pct = ?,
+           onboarding_completed = 1
+       WHERE platform_id = ? AND id = ?`
+    )
+    .run(location, JSON.stringify(finalDemo), completenessPct, platformId, userId);
 
   return { completenessPct, location };
 }
 
-export function submitInternalSurveyResponse(params: {
+export async function submitInternalSurveyResponse(params: {
   req: Request;
   platformId: string;
   userId: string;
   surveyId: string;
   answers: Record<string, unknown>;
-}): {
+}): Promise<{
   outcome: InternalSurveyOutcome;
   message: string;
   creditedReward: number;
@@ -1763,16 +1773,16 @@ export function submitInternalSurveyResponse(params: {
   level?: number;
   onboardingCompleted?: boolean;
   profileCompletenessPct?: number;
-} {
+}> {
   const { req, platformId, userId, surveyId, answers } = params;
 
-  const userRow = db
+  const userRow = (await db
     .prepare(
       `SELECT level, demographics, profile_completeness_pct, onboarding_completed
        FROM platform_users
        WHERE platform_id = ? AND id = ?`
     )
-    .get(platformId, userId) as
+    .get(platformId, userId)) as
     | { level: number; demographics: string; profile_completeness_pct: number; onboarding_completed?: number }
     | undefined;
 
@@ -1780,18 +1790,18 @@ export function submitInternalSurveyResponse(params: {
     throw new InternalSurveyError(404, 'USER_NOT_FOUND', 'User account not found.');
   }
 
-  const platRow = db
+  const platRow = (await db
     .prepare(`SELECT onboarding_enabled, onboarding_survey_id, onboarding_funding_source FROM platforms WHERE id = ?`)
-    .get(platformId) as
+    .get(platformId)) as
     | { onboarding_enabled?: number; onboarding_survey_id?: string; onboarding_funding_source?: string }
     | undefined;
 
-  const surveyRow = getEligibleSurveyRowForUser(platformId, userId, surveyId);
+  const surveyRow = await getEligibleSurveyRowForUser(platformId, userId, surveyId);
   const isOnboarding = Boolean(
     surveyRow.is_onboarding || (platRow?.onboarding_enabled && platRow?.onboarding_survey_id === surveyId)
   );
 
-  const resolved = resolveConfigForUser(platformId, userId, userRow.level);
+  const resolved = await resolveConfigForUser(platformId, userId, userRow.level);
   if (!isOnboarding) {
     const featureGate = resolved.effective.displaySettings['feature.internal_surveys'];
     if (featureGate?.type === 'hidden' || featureGate?.type === 'disabled') {
@@ -1802,14 +1812,14 @@ export function submitInternalSurveyResponse(params: {
       );
     }
   }
-  const questionRows = db
+  const questionRows = (await db
     .prepare(
       `SELECT id, sort_order, question_text, question_type, answer_format, options_json, expected_answer, quality_weight
        FROM internal_survey_questions
        WHERE survey_id = ?
        ORDER BY sort_order ASC`
     )
-    .all(surveyId) as Array<Record<string, unknown>>;
+    .all(surveyId)) as Array<Record<string, unknown>>;
 
   if (questionRows.length === 0) {
     throw new InternalSurveyError(400, 'SURVEY_HAS_NO_QUESTIONS', 'This survey has no configured questions.');
@@ -1854,12 +1864,14 @@ export function submitInternalSurveyResponse(params: {
     const completionId = crypto.randomUUID();
     const now = new Date().toISOString();
     try {
-      db.prepare(
-        `INSERT INTO internal_survey_completions (
-           id, survey_id, platform_id, user_id, answers_json, outcome, passed_checks, quality_score, reward_credited, xp_credited, created_at
-         )
-         VALUES (?, ?, ?, ?, ?, 'failed_quality', 0, ?, 0, 0, ?)`
-      ).run(completionId, surveyId, platformId, userId, JSON.stringify(sanitizedAnswers), qualityScore, now);
+      await db
+        .prepare(
+          `INSERT INTO internal_survey_completions (
+             id, survey_id, platform_id, user_id, answers_json, outcome, passed_checks, quality_score, reward_credited, xp_credited, created_at
+           )
+           VALUES (?, ?, ?, ?, ?, 'failed_quality', 0, ?, 0, 0, ?)`
+        )
+        .run(completionId, surveyId, platformId, userId, JSON.stringify(sanitizedAnswers), qualityScore, now);
     } catch {
       throw new InternalSurveyError(
         409,
@@ -1869,7 +1881,7 @@ export function submitInternalSurveyResponse(params: {
     }
 
     const demographics = parseDemographics(userRow.demographics);
-    recordSecurityEventAndEvaluateRisk({
+    await recordSecurityEventAndEvaluateRisk({
       req,
       platformId,
       userId,
@@ -1899,47 +1911,42 @@ export function submitInternalSurveyResponse(params: {
   const completionId = crypto.randomUUID();
   const now = new Date().toISOString();
 
-  db.exec('BEGIN IMMEDIATE');
   try {
-    const quotaUpdate = db
-      .prepare(
-        `UPDATE internal_surveys
-         SET completions_count = completions_count + 1
-         WHERE id = ?
-           AND is_active = 1
-           AND (quota IS NULL OR completions_count < quota)`
-      )
-      .run(surveyId);
+    await db.transaction(async () => {
+      const quotaUpdate = await db
+        .prepare(
+          `UPDATE internal_surveys
+           SET completions_count = completions_count + 1
+           WHERE id = ?
+             AND is_active = 1
+             AND (quota IS NULL OR completions_count < quota)`
+        )
+        .run(surveyId);
 
-    if (Number(quotaUpdate.changes ?? 0) === 0) {
-      db.exec('ROLLBACK');
-      throw new InternalSurveyError(409, 'INTERNAL_SURVEY_QUOTA_FULL', 'This survey just reached its completion quota.');
-    }
+      if (Number(quotaUpdate.changes ?? 0) === 0) {
+        throw new InternalSurveyError(409, 'INTERNAL_SURVEY_QUOTA_FULL', 'This survey just reached its completion quota.');
+      }
 
-    db.prepare(
-      `INSERT INTO internal_survey_completions (
-         id, survey_id, platform_id, user_id, answers_json, outcome, passed_checks, quality_score, reward_credited, xp_credited, created_at
-       )
-       VALUES (?, ?, ?, ?, ?, 'completed', 1, ?, ?, ?, ?)`
-    ).run(
-      completionId,
-      surveyId,
-      platformId,
-      userId,
-      JSON.stringify(sanitizedAnswers),
-      qualityScore,
-      rewardP,
-      rewardXp,
-      now
-    );
-
-    db.exec('COMMIT');
+      await db
+        .prepare(
+          `INSERT INTO internal_survey_completions (
+             id, survey_id, platform_id, user_id, answers_json, outcome, passed_checks, quality_score, reward_credited, xp_credited, created_at
+           )
+           VALUES (?, ?, ?, ?, ?, 'completed', 1, ?, ?, ?, ?)`
+        )
+        .run(
+          completionId,
+          surveyId,
+          platformId,
+          userId,
+          JSON.stringify(sanitizedAnswers),
+          qualityScore,
+          rewardP,
+          rewardXp,
+          now
+        );
+    });
   } catch (err) {
-    try {
-      db.exec('ROLLBACK');
-    } catch {
-      // Ignore if already rolled back
-    }
     if (err instanceof InternalSurveyError) {
       throw err;
     }
@@ -1952,7 +1959,7 @@ export function submitInternalSurveyResponse(params: {
 
   let tx;
   try {
-    tx = executeAtomicLedgerMutation({
+    tx = await executeAtomicLedgerMutation({
       platformId,
       userId,
       txType: 'survey_credit',
@@ -1974,15 +1981,19 @@ export function submitInternalSurveyResponse(params: {
     });
   } catch (err) {
     // Compensate completion & quota count if ledger mutation failed unexpectedly
-    db.exec('BEGIN IMMEDIATE');
     try {
-      db.prepare(`DELETE FROM internal_survey_completions WHERE id = ?`).run(completionId);
-      db.prepare(`UPDATE internal_surveys SET completions_count = MAX(0, completions_count - 1) WHERE id = ?`).run(
-        surveyId
-      );
-      db.exec('COMMIT');
+      await db.transaction(async () => {
+        await db.prepare(`DELETE FROM internal_survey_completions WHERE id = ?`).run(completionId);
+        await db
+          .prepare(
+            `UPDATE internal_surveys
+             SET completions_count = CASE WHEN completions_count > 1 THEN completions_count - 1 ELSE 0 END
+             WHERE id = ?`
+          )
+          .run(surveyId);
+      });
     } catch {
-      db.exec('ROLLBACK');
+      // Best-effort compensation
     }
     throw err;
   }
@@ -1990,7 +2001,7 @@ export function submitInternalSurveyResponse(params: {
   if (!tx.duplicate) {
     let newCompleteness = Number(userRow.profile_completeness_pct ?? 0);
     if (isOnboarding) {
-      const applied = applyOnboardingSurveyAnswers({
+      const applied = await applyOnboardingSurveyAnswers({
         platformId,
         userId,
         questionRows,
@@ -2020,7 +2031,7 @@ export function submitInternalSurveyResponse(params: {
         if (boostBonusP > 0) poolDeltas.booster = -boostBonusP;
       }
 
-      recordPlatformFinanceEvent({
+      await recordPlatformFinanceEvent({
         platformId,
         entryType: isOnboarding ? 'promo_survey_payout' : 'internal_survey_payout',
         category: isOnboarding ? 'marketing' : 'internal_survey',
@@ -2048,7 +2059,7 @@ export function submitInternalSurveyResponse(params: {
     }
     const demographics = parseDemographics(userRow.demographics);
     const completenessPct = Number(userRow.profile_completeness_pct ?? computeProfileCompleteness(demographics));
-    recordSecurityEventAndEvaluateRisk({
+    await recordSecurityEventAndEvaluateRisk({
       req,
       platformId,
       userId,
@@ -2056,14 +2067,14 @@ export function submitInternalSurveyResponse(params: {
       profileCountryCode: demographics.countryCode,
       metadata: { internalSurveyId: surveyId, rewardP, rewardXp, completenessPct, qualityScore, isOnboarding },
     });
-    creditInternalSurveyReferral(platformId, userId, rewardP, `int_survey_${userId}_${surveyId}`);
+    await creditInternalSurveyReferral(platformId, userId, rewardP, `int_survey_${userId}_${surveyId}`);
   }
 
   let finalCompleteness = Number(userRow.profile_completeness_pct ?? 0);
   if (isOnboarding) {
-    const updatedUser = db
+    const updatedUser = (await db
       .prepare(`SELECT profile_completeness_pct FROM platform_users WHERE platform_id = ? AND id = ?`)
-      .get(platformId, userId) as { profile_completeness_pct?: number } | undefined;
+      .get(platformId, userId)) as { profile_completeness_pct?: number } | undefined;
     finalCompleteness = Number(updatedUser?.profile_completeness_pct ?? finalCompleteness);
   }
 

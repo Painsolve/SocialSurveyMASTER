@@ -66,6 +66,11 @@ import {
   upsertArenaTier,
 } from '../arena.ts';
 import {
+  getAdminThirdPartyOverview,
+  listAdminPostbackEvents,
+  updateThirdPartyConfig,
+} from '../thirdParty.ts';
+import {
   requireStaffAuth,
   sendError,
   sendOk,
@@ -76,14 +81,19 @@ import type { PlatformAccessMode, StaffRole, UserOverridesPayload } from '../typ
 export const coreAdminRouter = Router();
 
 // Health check
-coreAdminRouter.get('/v1/health', (req: RequestWithContext, res) => {
-  const platformCount = (db.prepare(`SELECT COUNT(*) AS c FROM platforms`).get() as { c: number }).c;
-  return sendOk(res, req, {
-    status: 'ok',
-    db: 'connected',
-    platformsRegistered: platformCount,
-    uptimeSec: Math.round(process.uptime()),
-  });
+coreAdminRouter.get('/v1/health', async (req: RequestWithContext, res, next) => {
+  try {
+    const row = (await db.prepare(`SELECT COUNT(*) AS c FROM platforms`).get()) as { c: number } | undefined;
+    const platformCount = Number(row?.c ?? 0);
+    return sendOk(res, req, {
+      status: 'ok',
+      db: 'connected',
+      platformsRegistered: platformCount,
+      uptimeSec: Math.round(process.uptime()),
+    });
+  } catch (err) {
+    return next(err);
+  }
 });
 
 // Runtime environment & Test-DB mirror status (Staff only)
@@ -95,7 +105,7 @@ coreAdminRouter.get('/v1/admin/system/env-status', requireStaffAuth(), (req: Req
 });
 
 // Test-DB SQLite snapshot export for local development mirroring (fail-closed in live)
-coreAdminRouter.get('/v1/system/mirror-export', (req: RequestWithContext, res) => {
+coreAdminRouter.get('/v1/system/mirror-export', async (req: RequestWithContext, res) => {
   if (!isMirrorExportAllowed()) {
     return sendError(
       res,
@@ -120,7 +130,7 @@ coreAdminRouter.get('/v1/system/mirror-export', (req: RequestWithContext, res) =
     return sendError(res, req, 403, 'INVALID_MIRROR_SECRET', 'Invalid mirror sync secret.');
   }
   try {
-    const snapshot = exportTestMirrorSnapshot();
+    const snapshot = await exportTestMirrorSnapshot();
     return sendOk(res, req, snapshot);
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Failed to export mirror snapshot.';
@@ -129,7 +139,7 @@ coreAdminRouter.get('/v1/system/mirror-export', (req: RequestWithContext, res) =
 });
 
 // Scheduled Arena sweep hook for scale-to-zero hosting (e.g. Cloud Scheduler)
-coreAdminRouter.post('/v1/system/arena-sweep', (req: RequestWithContext, res) => {
+coreAdminRouter.post('/v1/system/arena-sweep', async (req: RequestWithContext, res) => {
   const configuredSecret = process.env.ARENA_SWEEP_SECRET?.trim() || '';
   if (configuredSecret.length < 16) {
     return sendError(
@@ -145,23 +155,25 @@ coreAdminRouter.post('/v1/system/arena-sweep', (req: RequestWithContext, res) =>
     return sendError(res, req, 403, 'INVALID_SWEEP_SECRET', 'Invalid arena sweep secret.');
   }
 
-  const requestedPlatformId =
-    typeof req.body?.platformId === 'string' && req.body.platformId.trim() && req.body.platformId !== 'all'
-      ? req.body.platformId.trim()
-      : null;
-
-  const platformRows = requestedPlatformId
-    ? (db.prepare(`SELECT id FROM platforms WHERE id = ? AND is_active = 1`).all(requestedPlatformId) as Array<{ id: string }>)
-    : (db.prepare(`SELECT id FROM platforms WHERE is_active = 1`).all() as Array<{ id: string }>);
-
-  if (requestedPlatformId && platformRows.length === 0) {
-    return sendError(res, req, 404, 'PLATFORM_NOT_FOUND', 'Active platform not found.');
-  }
-
   try {
-    const results = platformRows.map((p) =>
-      sweepExpiredArenaTournaments({ platformId: p.id, staffId: null, ignoreAutoDisabled: false })
-    );
+    const requestedPlatformId =
+      typeof req.body?.platformId === 'string' && req.body.platformId.trim() && req.body.platformId !== 'all'
+        ? req.body.platformId.trim()
+        : null;
+
+    const platformRows = requestedPlatformId
+      ? ((await db.prepare(`SELECT id FROM platforms WHERE id = ? AND is_active = 1`).all(requestedPlatformId)) as Array<{ id: string }>)
+      : ((await db.prepare(`SELECT id FROM platforms WHERE is_active = 1`).all()) as Array<{ id: string }>);
+
+    if (requestedPlatformId && platformRows.length === 0) {
+      return sendError(res, req, 404, 'PLATFORM_NOT_FOUND', 'Active platform not found.');
+    }
+
+    const results = [];
+    for (const p of platformRows) {
+      results.push(await sweepExpiredArenaTournaments({ platformId: p.id, staffId: null, ignoreAutoDisabled: false }));
+    }
+
     const totals = results.reduce(
       (acc, r) => ({
         platformsChecked: acc.platformsChecked + 1,
@@ -190,141 +202,154 @@ coreAdminRouter.post('/v1/system/arena-sweep', (req: RequestWithContext, res) =>
 });
 
 // First-Run Admin Bootstrap Status & One-Time Claim Flow
-coreAdminRouter.get('/v1/staff/bootstrap-status', (req: RequestWithContext, res) => {
-  const count = (db.prepare(`SELECT COUNT(*) AS c FROM staff_users`).get() as { c: number }).c;
-  const envPasscodeConfigured = Boolean(process.env.ADMIN_BOOTSTRAP_PASSCODE?.trim());
-  return sendOk(res, req, {
-    needsBootstrap: count === 0,
-    requiresPasscode: envPasscodeConfigured,
-  });
+coreAdminRouter.get('/v1/staff/bootstrap-status', async (req: RequestWithContext, res, next) => {
+  try {
+    const row = (await db.prepare(`SELECT COUNT(*) AS c FROM staff_users`).get()) as { c: number } | undefined;
+    const count = Number(row?.c ?? 0);
+    const envPasscodeConfigured = Boolean(process.env.ADMIN_BOOTSTRAP_PASSCODE?.trim());
+    return sendOk(res, req, {
+      needsBootstrap: count === 0,
+      requiresPasscode: envPasscodeConfigured,
+    });
+  } catch (err) {
+    return next(err);
+  }
 });
 
-coreAdminRouter.post('/v1/staff/bootstrap', (req: RequestWithContext, res) => {
-  const { email, password, displayName, bootstrapPasscode } = req.body ?? {};
-  const existingCount = (db.prepare(`SELECT COUNT(*) AS c FROM staff_users`).get() as { c: number }).c;
-
-  if (existingCount > 0) {
-    return sendError(res, req, 409, 'ALREADY_BOOTSTRAPPED', 'An admin account already exists. Use staff login.');
-  }
-
-  const envPasscode = process.env.ADMIN_BOOTSTRAP_PASSCODE?.trim();
-  if (envPasscode) {
-    if (typeof bootstrapPasscode !== 'string' || !timingSafeSecretEquals(bootstrapPasscode, envPasscode)) {
-      return sendError(res, req, 403, 'INVALID_BOOTSTRAP_PASSCODE', 'Bootstrap passcode does not match server configuration.');
-    }
-  }
-
-  if (typeof email !== 'string' || !email.includes('@') || typeof password !== 'string' || password.length < 8) {
-    return sendError(res, req, 400, 'INVALID_INPUT', 'Valid email and password (min 8 chars) are required.');
-  }
-
-  const normalizedEmail = email.trim().toLowerCase();
-  const safeName = typeof displayName === 'string' && displayName.trim() ? displayName.trim() : 'Root Admin';
-  const staffId = crypto.randomUUID();
-  const now = new Date().toISOString();
-
-  db.exec('BEGIN IMMEDIATE');
+coreAdminRouter.post('/v1/staff/bootstrap', async (req: RequestWithContext, res) => {
   try {
-    const doubleCheck = (db.prepare(`SELECT COUNT(*) AS c FROM staff_users`).get() as { c: number }).c;
-    if (doubleCheck > 0) {
-      db.exec('ROLLBACK');
+    const { email, password, displayName, bootstrapPasscode } = req.body ?? {};
+    const countRow = (await db.prepare(`SELECT COUNT(*) AS c FROM staff_users`).get()) as { c: number } | undefined;
+    const existingCount = Number(countRow?.c ?? 0);
+
+    if (existingCount > 0) {
+      return sendError(res, req, 409, 'ALREADY_BOOTSTRAPPED', 'An admin account already exists. Use staff login.');
+    }
+
+    const envPasscode = process.env.ADMIN_BOOTSTRAP_PASSCODE?.trim();
+    if (envPasscode) {
+      if (typeof bootstrapPasscode !== 'string' || !timingSafeSecretEquals(bootstrapPasscode, envPasscode)) {
+        return sendError(res, req, 403, 'INVALID_BOOTSTRAP_PASSCODE', 'Bootstrap passcode does not match server configuration.');
+      }
+    }
+
+    if (typeof email !== 'string' || !email.includes('@') || typeof password !== 'string' || password.length < 8) {
+      return sendError(res, req, 400, 'INVALID_INPUT', 'Valid email and password (min 8 chars) are required.');
+    }
+
+    const normalizedEmail = email.trim().toLowerCase();
+    const safeName = typeof displayName === 'string' && displayName.trim() ? displayName.trim() : 'Root Admin';
+    const staffId = crypto.randomUUID();
+    const now = new Date().toISOString();
+
+    const txOutcome = await db.transaction(async () => {
+      const doubleRow = (await db.prepare(`SELECT COUNT(*) AS c FROM staff_users`).get()) as { c: number } | undefined;
+      if (Number(doubleRow?.c ?? 0) > 0) {
+        return 'already_bootstrapped' as const;
+      }
+
+      await db.prepare(`
+        INSERT INTO staff_users (id, email, password_hash, display_name, role, assigned_platforms, is_active, last_login_at, created_at)
+        VALUES (?, ?, ?, ?, 'super_admin', '["*"]', 1, ?, ?)
+      `).run(staffId, normalizedEmail, hashPassword(password), safeName, now, now);
+
+      return 'created' as const;
+    });
+
+    if (txOutcome === 'already_bootstrapped') {
       return sendError(res, req, 409, 'ALREADY_BOOTSTRAPPED', 'Admin setup was already completed.');
     }
 
-    db.prepare(`
-      INSERT INTO staff_users (id, email, password_hash, display_name, role, assigned_platforms, is_active, last_login_at, created_at)
-      VALUES (?, ?, ?, ?, 'super_admin', '["*"]', 1, ?, ?)
-    `).run(staffId, normalizedEmail, hashPassword(password), safeName, now, now);
+    await writeAuditLog({
+      actorType: 'staff',
+      actorId: staffId,
+      action: 'staff.bootstrap',
+      targetType: 'staff_user',
+      targetId: staffId,
+      diff: { email: normalizedEmail, role: 'super_admin' },
+    });
 
-    db.exec('COMMIT');
-  } catch (err) {
-    db.exec('ROLLBACK');
+    const accessToken = signJwt({
+      sub: staffId,
+      email: normalizedEmail,
+      displayName: safeName,
+      role: 'super_admin',
+      assignedPlatforms: ['*'],
+      type: 'staff',
+    });
+
+    return sendOk(
+      res,
+      req,
+      {
+        accessToken,
+        staff: {
+          id: staffId,
+          email: normalizedEmail,
+          displayName: safeName,
+          role: 'super_admin',
+          assignedPlatforms: ['*'],
+        },
+      },
+      201
+    );
+  } catch {
     return sendError(res, req, 500, 'BOOTSTRAP_FAILED', 'Could not complete admin setup.');
   }
-
-  writeAuditLog({
-    actorType: 'staff',
-    actorId: staffId,
-    action: 'staff.bootstrap',
-    targetType: 'staff_user',
-    targetId: staffId,
-    diff: { email: normalizedEmail, role: 'super_admin' },
-  });
-
-  const accessToken = signJwt({
-    sub: staffId,
-    email: normalizedEmail,
-    displayName: safeName,
-    role: 'super_admin',
-    assignedPlatforms: ['*'],
-    type: 'staff',
-  });
-
-  return sendOk(
-    res,
-    req,
-    {
-      accessToken,
-      staff: {
-        id: staffId,
-        email: normalizedEmail,
-        displayName: safeName,
-        role: 'super_admin',
-        assignedPlatforms: ['*'],
-      },
-    },
-    201
-  );
 });
 
 // Staff Auth Login
-coreAdminRouter.post('/v1/staff/auth/login', (req: RequestWithContext, res) => {
-  const { email, password } = req.body ?? {};
-  if (typeof email !== 'string' || typeof password !== 'string') {
-    return sendError(res, req, 400, 'INVALID_INPUT', 'Email and password are required.');
-  }
+coreAdminRouter.post('/v1/staff/auth/login', async (req: RequestWithContext, res, next) => {
+  try {
+    const { email, password } = req.body ?? {};
+    if (typeof email !== 'string' || typeof password !== 'string') {
+      return sendError(res, req, 400, 'INVALID_INPUT', 'Email and password are required.');
+    }
 
-  const normalizedEmail = email.trim().toLowerCase();
-  const staff = db
-    .prepare(`SELECT * FROM staff_users WHERE email = ?`)
-    .get(normalizedEmail) as
-    | {
-        id: string;
-        email: string;
-        password_hash: string;
-        display_name: string;
-        role: StaffRole;
-        assigned_platforms: string;
-        is_active: number;
-      }
-    | undefined;
+    const normalizedEmail = email.trim().toLowerCase();
+    const staff = (await db
+      .prepare(`SELECT * FROM staff_users WHERE email = ?`)
+      .get(normalizedEmail)) as
+      | {
+          id: string;
+          email: string;
+          password_hash: string;
+          display_name: string;
+          role: StaffRole;
+          assigned_platforms: string;
+          is_active: number;
+        }
+      | undefined;
 
-  if (!staff || staff.is_active !== 1 || !verifyPassword(password, staff.password_hash)) {
-    return sendError(res, req, 401, 'INVALID_CREDENTIALS', 'Invalid email or password.');
-  }
+    if (!staff || staff.is_active !== 1 || !verifyPassword(password, staff.password_hash)) {
+      return sendError(res, req, 401, 'INVALID_CREDENTIALS', 'Invalid email or password.');
+    }
 
-  const assignedPlatforms = JSON.parse(staff.assigned_platforms) as string[];
-  db.prepare(`UPDATE staff_users SET last_login_at = ? WHERE id = ?`).run(new Date().toISOString(), staff.id);
+    const assignedPlatforms = JSON.parse(staff.assigned_platforms) as string[];
+    await db.prepare(`UPDATE staff_users SET last_login_at = ? WHERE id = ?`).run(new Date().toISOString(), staff.id);
 
-  const accessToken = signJwt({
-    sub: staff.id,
-    email: staff.email,
-    displayName: staff.display_name,
-    role: staff.role,
-    assignedPlatforms,
-    type: 'staff',
-  });
-
-  return sendOk(res, req, {
-    accessToken,
-    staff: {
-      id: staff.id,
+    const accessToken = signJwt({
+      sub: staff.id,
       email: staff.email,
       displayName: staff.display_name,
       role: staff.role,
       assignedPlatforms,
-    },
-  });
+      type: 'staff',
+    });
+
+    return sendOk(res, req, {
+      accessToken,
+      staff: {
+        id: staff.id,
+        email: staff.email,
+        displayName: staff.display_name,
+        role: staff.role,
+        assignedPlatforms,
+      },
+    });
+  } catch (err) {
+    return next(err);
+  }
 });
 
 coreAdminRouter.get('/v1/staff/me', requireStaffAuth(), (req: RequestWithContext, res) => {
@@ -332,513 +357,564 @@ coreAdminRouter.get('/v1/staff/me', requireStaffAuth(), (req: RequestWithContext
 });
 
 // Staff Management (super_admin)
-coreAdminRouter.get('/v1/admin/staff', requireStaffAuth(['super_admin']), (req: RequestWithContext, res) => {
-  const rows = db
-    .prepare(`SELECT id, email, display_name, role, assigned_platforms, is_active, last_login_at, created_at FROM staff_users ORDER BY created_at DESC`)
-    .all() as Array<Record<string, unknown>>;
-  return sendOk(
-    res,
-    req,
-    rows.map((r) => ({
-      ...r,
-      assignedPlatforms: JSON.parse(String(r.assigned_platforms)),
-      isActive: Boolean(r.is_active),
-    }))
-  );
+coreAdminRouter.get('/v1/admin/staff', requireStaffAuth(['super_admin']), async (req: RequestWithContext, res, next) => {
+  try {
+    const rows = (await db
+      .prepare(`SELECT id, email, display_name, role, assigned_platforms, is_active, last_login_at, created_at FROM staff_users ORDER BY created_at DESC`)
+      .all()) as Array<Record<string, unknown>>;
+    return sendOk(
+      res,
+      req,
+      rows.map((r) => ({
+        ...r,
+        assignedPlatforms: JSON.parse(String(r.assigned_platforms)),
+        isActive: Boolean(r.is_active),
+      }))
+    );
+  } catch (err) {
+    return next(err);
+  }
 });
 
-coreAdminRouter.post('/v1/admin/staff', requireStaffAuth(['super_admin']), (req: RequestWithContext, res) => {
-  const { email, password, displayName, role, assignedPlatforms } = req.body ?? {};
-  const validRoles: StaffRole[] = ['super_admin', 'platform_admin', 'maintainer', 'support'];
-
-  if (
-    typeof email !== 'string' ||
-    !email.includes('@') ||
-    typeof password !== 'string' ||
-    password.length < 8 ||
-    !validRoles.includes(role)
-  ) {
-    return sendError(res, req, 400, 'INVALID_INPUT', 'Valid email, password (8+ chars), and staff role are required.');
-  }
-
-  const id = crypto.randomUUID();
-  const normalizedEmail = email.trim().toLowerCase();
-  const platforms = Array.isArray(assignedPlatforms) ? assignedPlatforms.map(String) : [];
-
+coreAdminRouter.post('/v1/admin/staff', requireStaffAuth(['super_admin']), async (req: RequestWithContext, res, next) => {
   try {
-    db.prepare(`
-      INSERT INTO staff_users (id, email, password_hash, display_name, role, assigned_platforms, is_active, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, 1, ?)
-    `).run(
-      id,
-      normalizedEmail,
-      hashPassword(password),
-      typeof displayName === 'string' && displayName.trim() ? displayName.trim() : normalizedEmail,
-      role,
-      JSON.stringify(platforms),
-      new Date().toISOString()
-    );
-  } catch {
-    return sendError(res, req, 409, 'EMAIL_EXISTS', 'A staff member with this email already exists.');
+    const { email, password, displayName, role, assignedPlatforms } = req.body ?? {};
+    const validRoles: StaffRole[] = ['super_admin', 'platform_admin', 'maintainer', 'support'];
+
+    if (
+      typeof email !== 'string' ||
+      !email.includes('@') ||
+      typeof password !== 'string' ||
+      password.length < 8 ||
+      !validRoles.includes(role)
+    ) {
+      return sendError(res, req, 400, 'INVALID_INPUT', 'Valid email, password (8+ chars), and staff role are required.');
+    }
+
+    const id = crypto.randomUUID();
+    const normalizedEmail = email.trim().toLowerCase();
+    const platforms = Array.isArray(assignedPlatforms) ? assignedPlatforms.map(String) : [];
+
+    try {
+      await db.prepare(`
+        INSERT INTO staff_users (id, email, password_hash, display_name, role, assigned_platforms, is_active, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, 1, ?)
+      `).run(
+        id,
+        normalizedEmail,
+        hashPassword(password),
+        typeof displayName === 'string' && displayName.trim() ? displayName.trim() : normalizedEmail,
+        role,
+        JSON.stringify(platforms),
+        new Date().toISOString()
+      );
+    } catch {
+      return sendError(res, req, 409, 'EMAIL_EXISTS', 'A staff member with this email already exists.');
+    }
+
+    await writeAuditLog({
+      actorType: 'staff',
+      actorId: req.staffClaims!.sub,
+      action: 'staff.create',
+      targetType: 'staff_user',
+      targetId: id,
+      diff: { email: normalizedEmail, role, assignedPlatforms: platforms },
+    });
+
+    return sendOk(res, req, { id, email: normalizedEmail, role, assignedPlatforms: platforms }, 201);
+  } catch (err) {
+    return next(err);
   }
-
-  writeAuditLog({
-    actorType: 'staff',
-    actorId: req.staffClaims!.sub,
-    action: 'staff.create',
-    targetType: 'staff_user',
-    targetId: id,
-    diff: { email: normalizedEmail, role, assignedPlatforms: platforms },
-  });
-
-  return sendOk(res, req, { id, email: normalizedEmail, role, assignedPlatforms: platforms }, 201);
 });
 
 // Platforms Registry & Gateway Security
-coreAdminRouter.get('/v1/admin/platforms', requireStaffAuth(), (req: RequestWithContext, res) => {
-  const rows = db
-    .prepare(`
-      SELECT p.*,
-        (SELECT COUNT(*) FROM platform_api_keys k WHERE k.platform_id = p.id AND k.status IN ('active', 'rotating')) AS active_key_count
-      FROM platforms p
-      ORDER BY p.created_at ASC
-    `)
-    .all() as Array<Record<string, unknown>>;
-  const staff = req.staffClaims!;
-  const filtered =
-    staff.role === 'super_admin'
-      ? rows
-      : rows.filter((p) => staff.assignedPlatforms.includes(String(p.id)));
+coreAdminRouter.get('/v1/admin/platforms', requireStaffAuth(), async (req: RequestWithContext, res, next) => {
+  try {
+    const rows = (await db
+      .prepare(`
+        SELECT p.*,
+          (SELECT COUNT(*) FROM platform_api_keys k WHERE k.platform_id = p.id AND k.status IN ('active', 'rotating')) AS active_key_count
+        FROM platforms p
+        ORDER BY p.created_at ASC
+      `)
+      .all()) as Array<Record<string, unknown>>;
+    const staff = req.staffClaims!;
+    const filtered =
+      staff.role === 'super_admin'
+        ? rows
+        : rows.filter((p) => staff.assignedPlatforms.includes(String(p.id)));
 
-  return sendOk(
-    res,
-    req,
-    filtered.map((p) => ({
-      id: p.id,
-      name: p.name,
-      apiHost: p.api_host,
-      webOrigins: JSON.parse(String(p.web_origins)),
-      currencySymbol: p.currency_symbol,
-      cpxAppId: p.cpx_app_id,
-      enabledModules: JSON.parse(String(p.enabled_modules)),
-      accessMode: String(p.access_mode ?? 'browser_origin_fallback') as PlatformAccessMode,
-      requireTurnstile: Boolean(p.require_turnstile),
-      rateLimitRpm: Number(p.rate_limit_rpm ?? 120),
-      activeKeyCount: Number(p.active_key_count ?? 0),
-      isActive: Boolean(p.is_active),
-      onboardingEnabled: Boolean(p.onboarding_enabled),
-      onboardingSurveyId: p.onboarding_survey_id ? String(p.onboarding_survey_id) : null,
-      onboardingFundingSource: String(p.onboarding_funding_source || 'perks_pool'),
-      createdAt: p.created_at,
-    }))
-  );
+    return sendOk(
+      res,
+      req,
+      filtered.map((p) => ({
+        id: p.id,
+        name: p.name,
+        apiHost: p.api_host,
+        webOrigins: JSON.parse(String(p.web_origins)),
+        currencySymbol: p.currency_symbol,
+        cpxAppId: p.cpx_app_id,
+        enabledModules: JSON.parse(String(p.enabled_modules)),
+        accessMode: String(p.access_mode ?? 'browser_origin_fallback') as PlatformAccessMode,
+        requireTurnstile: Boolean(p.require_turnstile),
+        rateLimitRpm: Number(p.rate_limit_rpm ?? 120),
+        activeKeyCount: Number(p.active_key_count ?? 0),
+        isActive: Boolean(p.is_active),
+        onboardingEnabled: Boolean(p.onboarding_enabled),
+        onboardingSurveyId: p.onboarding_survey_id ? String(p.onboarding_survey_id) : null,
+        onboardingFundingSource: String(p.onboarding_funding_source || 'perks_pool'),
+        createdAt: p.created_at,
+      }))
+    );
+  } catch (err) {
+    return next(err);
+  }
 });
 
-coreAdminRouter.post('/v1/admin/platforms', requireStaffAuth(['super_admin']), (req: RequestWithContext, res) => {
-  const { id, name, apiHost, webOrigins, currencySymbol, cpxAppId, enabledModules } = req.body ?? {};
-  if (typeof id !== 'string' || !/^[a-z0-9_-]{2,16}$/.test(id) || typeof name !== 'string' || typeof apiHost !== 'string') {
-    return sendError(res, req, 400, 'INVALID_PLATFORM', 'Valid lowercase id (2-16 chars), name, and apiHost are required.');
-  }
-
-  const now = new Date().toISOString();
+coreAdminRouter.post('/v1/admin/platforms', requireStaffAuth(['super_admin']), async (req: RequestWithContext, res, next) => {
   try {
-    db.prepare(`
-      INSERT INTO platforms (id, name, api_host, web_origins, currency_symbol, cpx_app_id, enabled_modules, is_active, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)
-    `).run(
-      id,
-      name.trim(),
-      apiHost.trim().toLowerCase(),
-      JSON.stringify(Array.isArray(webOrigins) ? webOrigins : []),
-      typeof currencySymbol === 'string' ? currencySymbol : 'P',
-      typeof cpxAppId === 'number' ? cpxAppId : null,
-      JSON.stringify(Array.isArray(enabledModules) ? enabledModules : ['core_auth', 'ledger', 'payouts']),
-      now
-    );
-  } catch {
-    return sendError(res, req, 409, 'PLATFORM_EXISTS', 'Platform ID or API host already registered.');
+    const { id, name, apiHost, webOrigins, currencySymbol, cpxAppId, enabledModules } = req.body ?? {};
+    if (typeof id !== 'string' || !/^[a-z0-9_-]{2,16}$/.test(id) || typeof name !== 'string' || typeof apiHost !== 'string') {
+      return sendError(res, req, 400, 'INVALID_PLATFORM', 'Valid lowercase id (2-16 chars), name, and apiHost are required.');
+    }
+
+    const now = new Date().toISOString();
+    try {
+      await db.prepare(`
+        INSERT INTO platforms (id, name, api_host, web_origins, currency_symbol, cpx_app_id, enabled_modules, is_active, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)
+      `).run(
+        id,
+        name.trim(),
+        apiHost.trim().toLowerCase(),
+        JSON.stringify(Array.isArray(webOrigins) ? webOrigins : []),
+        typeof currencySymbol === 'string' ? currencySymbol : 'P',
+        typeof cpxAppId === 'number' ? cpxAppId : null,
+        JSON.stringify(Array.isArray(enabledModules) ? enabledModules : ['core_auth', 'ledger', 'payouts']),
+        now
+      );
+    } catch {
+      return sendError(res, req, 409, 'PLATFORM_EXISTS', 'Platform ID or API host already registered.');
+    }
+
+    await ensurePlatformLevelConfig(id);
+    await ensurePlatformTreasury(id);
+    await ensureDevTreasuryPrefill(id);
+    await ensureArenaDefaults(id);
+
+    await writeAuditLog({
+      actorType: 'staff',
+      actorId: req.staffClaims!.sub,
+      platformId: id,
+      action: 'platform.create',
+      targetType: 'platform',
+      targetId: id,
+      diff: { name, apiHost },
+    });
+
+    return sendOk(res, req, { id, name, apiHost }, 201);
+  } catch (err) {
+    return next(err);
   }
-
-  ensurePlatformLevelConfig(id);
-  ensurePlatformTreasury(id);
-  ensureDevTreasuryPrefill(id);
-  ensureArenaDefaults(id);
-
-  writeAuditLog({
-    actorType: 'staff',
-    actorId: req.staffClaims!.sub,
-    platformId: id,
-    action: 'platform.create',
-    targetType: 'platform',
-    targetId: id,
-    diff: { name, apiHost },
-  });
-
-  return sendOk(res, req, { id, name, apiHost }, 201);
 });
 
 coreAdminRouter.patch(
   '/v1/admin/platforms/:platformId/security',
   requireStaffAuth(['super_admin'], 'platformId'),
-  (req: RequestWithContext, res) => {
-    const { platformId } = req.params;
-    const { accessMode, requireTurnstile, rateLimitRpm } = req.body ?? {};
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId } = req.params;
+      const { accessMode, requireTurnstile, rateLimitRpm } = req.body ?? {};
 
-    const platform = db.prepare(`SELECT * FROM platforms WHERE id = ?`).get(platformId) as Record<string, unknown> | undefined;
-    if (!platform) {
-      return sendError(res, req, 404, 'PLATFORM_NOT_FOUND', 'Platform not found.');
-    }
-
-    const nextAccessMode: PlatformAccessMode =
-      accessMode === 'strict_gateway' || accessMode === 'browser_origin_fallback'
-        ? accessMode
-        : (String(platform.access_mode ?? 'browser_origin_fallback') as PlatformAccessMode);
-
-    if (nextAccessMode === 'strict_gateway') {
-      const activeKeys = (
-        db
-          .prepare(`SELECT COUNT(*) AS count FROM platform_api_keys WHERE platform_id = ? AND status IN ('active', 'rotating')`)
-          .get(platformId) as { count: number }
-      ).count;
-      if (activeKeys === 0) {
-        return sendError(
-          res,
-          req,
-          400,
-          'ACTIVE_KEY_REQUIRED',
-          'Create at least one active Platform API Key before enabling strict gateway enforcement.'
-        );
+      const platform = (await db.prepare(`SELECT * FROM platforms WHERE id = ?`).get(platformId)) as Record<string, unknown> | undefined;
+      if (!platform) {
+        return sendError(res, req, 404, 'PLATFORM_NOT_FOUND', 'Platform not found.');
       }
+
+      const nextAccessMode: PlatformAccessMode =
+        accessMode === 'strict_gateway' || accessMode === 'browser_origin_fallback'
+          ? accessMode
+          : (String(platform.access_mode ?? 'browser_origin_fallback') as PlatformAccessMode);
+
+      if (nextAccessMode === 'strict_gateway') {
+        const activeKeysRow = (await db
+          .prepare(`SELECT COUNT(*) AS count FROM platform_api_keys WHERE platform_id = ? AND status IN ('active', 'rotating')`)
+          .get(platformId)) as { count: number } | undefined;
+        const activeKeys = Number(activeKeysRow?.count ?? 0);
+        if (activeKeys === 0) {
+          return sendError(
+            res,
+            req,
+            400,
+            'ACTIVE_KEY_REQUIRED',
+            'Create at least one active Platform API Key before enabling strict gateway enforcement.'
+          );
+        }
+      }
+
+      const nextTurnstile =
+        requireTurnstile !== undefined ? (Boolean(requireTurnstile) ? 1 : 0) : Number(platform.require_turnstile ?? 0);
+
+      const nextRpm =
+        rateLimitRpm !== undefined
+          ? Math.max(10, Math.min(5000, Math.trunc(Number(rateLimitRpm))))
+          : Number(platform.rate_limit_rpm ?? 120);
+
+      if (!Number.isFinite(nextRpm)) {
+        return sendError(res, req, 400, 'INVALID_RATE_LIMIT', 'Rate limit must be between 10 and 5000 requests/min.');
+      }
+
+      await db.prepare(`
+        UPDATE platforms
+        SET access_mode = ?, require_turnstile = ?, rate_limit_rpm = ?
+        WHERE id = ?
+      `).run(nextAccessMode, nextTurnstile, nextRpm, platformId);
+
+      await writeAuditLog({
+        actorType: 'staff',
+        actorId: req.staffClaims!.sub,
+        platformId,
+        action: 'platform.security.update',
+        targetType: 'platform',
+        targetId: platformId,
+        diff: { accessMode: nextAccessMode, requireTurnstile: Boolean(nextTurnstile), rateLimitRpm: nextRpm },
+      });
+
+      return sendOk(res, req, {
+        platformId,
+        accessMode: nextAccessMode,
+        requireTurnstile: Boolean(nextTurnstile),
+        rateLimitRpm: nextRpm,
+      });
+    } catch (err) {
+      return next(err);
     }
-
-    const nextTurnstile =
-      requireTurnstile !== undefined ? (Boolean(requireTurnstile) ? 1 : 0) : Number(platform.require_turnstile ?? 0);
-
-    const nextRpm =
-      rateLimitRpm !== undefined
-        ? Math.max(10, Math.min(5000, Math.trunc(Number(rateLimitRpm))))
-        : Number(platform.rate_limit_rpm ?? 120);
-
-    if (!Number.isFinite(nextRpm)) {
-      return sendError(res, req, 400, 'INVALID_RATE_LIMIT', 'Rate limit must be between 10 and 5000 requests/min.');
-    }
-
-    db.prepare(`
-      UPDATE platforms
-      SET access_mode = ?, require_turnstile = ?, rate_limit_rpm = ?
-      WHERE id = ?
-    `).run(nextAccessMode, nextTurnstile, nextRpm, platformId);
-
-    writeAuditLog({
-      actorType: 'staff',
-      actorId: req.staffClaims!.sub,
-      platformId,
-      action: 'platform.security.update',
-      targetType: 'platform',
-      targetId: platformId,
-      diff: { accessMode: nextAccessMode, requireTurnstile: Boolean(nextTurnstile), rateLimitRpm: nextRpm },
-    });
-
-    return sendOk(res, req, {
-      platformId,
-      accessMode: nextAccessMode,
-      requireTurnstile: Boolean(nextTurnstile),
-      rateLimitRpm: nextRpm,
-    });
   }
 );
 
 coreAdminRouter.get(
   '/v1/admin/platforms/:platformId/api-keys',
   requireStaffAuth(['super_admin', 'platform_admin'], 'platformId'),
-  (req: RequestWithContext, res) => {
-    const { platformId } = req.params;
-    const rows = db
-      .prepare(`
-        SELECT id, platform_id, key_prefix, label, status, last_used_at, expires_at, created_by, created_at
-        FROM platform_api_keys
-        WHERE platform_id = ?
-        ORDER BY created_at DESC
-      `)
-      .all(platformId) as Array<Record<string, unknown>>;
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId } = req.params;
+      const rows = (await db
+        .prepare(`
+          SELECT id, platform_id, key_prefix, label, status, last_used_at, expires_at, created_by, created_at
+          FROM platform_api_keys
+          WHERE platform_id = ?
+          ORDER BY created_at DESC
+        `)
+        .all(platformId)) as Array<Record<string, unknown>>;
 
-    return sendOk(
-      res,
-      req,
-      rows.map((r) => ({
-        id: String(r.id),
-        platformId: String(r.platform_id),
-        keyPrefix: String(r.key_prefix),
-        label: String(r.label),
-        status: String(r.status),
-        lastUsedAt: r.last_used_at ? String(r.last_used_at) : null,
-        expiresAt: r.expires_at ? String(r.expires_at) : null,
-        createdAt: String(r.created_at),
-      }))
-    );
+      return sendOk(
+        res,
+        req,
+        rows.map((r) => ({
+          id: String(r.id),
+          platformId: String(r.platform_id),
+          keyPrefix: String(r.key_prefix),
+          label: String(r.label),
+          status: String(r.status),
+          lastUsedAt: r.last_used_at ? String(r.last_used_at) : null,
+          expiresAt: r.expires_at ? String(r.expires_at) : null,
+          createdAt: String(r.created_at),
+        }))
+      );
+    } catch (err) {
+      return next(err);
+    }
   }
 );
 
 coreAdminRouter.post(
   '/v1/admin/platforms/:platformId/api-keys',
   requireStaffAuth(['super_admin'], 'platformId'),
-  (req: RequestWithContext, res) => {
-    const { platformId } = req.params;
-    const { label, rotateKeyId, expiresInDays } = req.body ?? {};
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId } = req.params;
+      const { label, rotateKeyId, expiresInDays } = req.body ?? {};
 
-    const platform = db.prepare(`SELECT id FROM platforms WHERE id = ?`).get(platformId);
-    if (!platform) {
-      return sendError(res, req, 404, 'PLATFORM_NOT_FOUND', 'Platform not found.');
-    }
+      const platform = await db.prepare(`SELECT id FROM platforms WHERE id = ?`).get(platformId);
+      if (!platform) {
+        return sendError(res, req, 404, 'PLATFORM_NOT_FOUND', 'Platform not found.');
+      }
 
-    const cleanLabel = typeof label === 'string' && label.trim() ? label.trim().slice(0, 64) : `${platformId.toUpperCase()} Edge Gateway`;
-    const keyId = crypto.randomUUID();
-    const keyPrefix = `pk_${platformId}_${crypto.randomBytes(4).toString('hex')}`;
-    const plaintextSecret = `sk_${platformId}_${crypto.randomBytes(24).toString('hex')}`;
-    const secretEncrypted = encryptPlatformSecret(plaintextSecret);
-    const now = new Date().toISOString();
+      const cleanLabel = typeof label === 'string' && label.trim() ? label.trim().slice(0, 64) : `${platformId.toUpperCase()} Edge Gateway`;
+      const keyId = crypto.randomUUID();
+      const keyPrefix = `pk_${platformId}_${crypto.randomBytes(4).toString('hex')}`;
+      const plaintextSecret = `sk_${platformId}_${crypto.randomBytes(24).toString('hex')}`;
+      const secretEncrypted = encryptPlatformSecret(plaintextSecret);
+      const now = new Date().toISOString();
 
-    const expiresAt =
-      typeof expiresInDays === 'number' && expiresInDays > 0
-        ? new Date(Date.now() + expiresInDays * 86400 * 1000).toISOString()
-        : null;
+      const expiresAt =
+        typeof expiresInDays === 'number' && expiresInDays > 0
+          ? new Date(Date.now() + expiresInDays * 86400 * 1000).toISOString()
+          : null;
 
-    db.prepare(`
-      INSERT INTO platform_api_keys (
-        id, platform_id, key_prefix, secret_encrypted, label, status, expires_at, created_by, created_at
-      )
-      VALUES (?, ?, ?, ?, ?, 'active', ?, ?, ?)
-    `).run(keyId, platformId, keyPrefix, secretEncrypted, cleanLabel, expiresAt, req.staffClaims!.sub, now);
+      await db.prepare(`
+        INSERT INTO platform_api_keys (
+          id, platform_id, key_prefix, secret_encrypted, label, status, expires_at, created_by, created_at
+        )
+        VALUES (?, ?, ?, ?, ?, 'active', ?, ?, ?)
+      `).run(keyId, platformId, keyPrefix, secretEncrypted, cleanLabel, expiresAt, req.staffClaims!.sub, now);
 
-    if (typeof rotateKeyId === 'string' && rotateKeyId.trim()) {
-      const rotationGraceExpiry = new Date(Date.now() + 7 * 86400 * 1000).toISOString();
-      db.prepare(`
-        UPDATE platform_api_keys
-        SET status = 'rotating', expires_at = COALESCE(expires_at, ?)
-        WHERE platform_id = ? AND id = ? AND status = 'active'
-      `).run(rotationGraceExpiry, platformId, rotateKeyId.trim());
-    }
+      if (typeof rotateKeyId === 'string' && rotateKeyId.trim()) {
+        const rotationGraceExpiry = new Date(Date.now() + 7 * 86400 * 1000).toISOString();
+        await db.prepare(`
+          UPDATE platform_api_keys
+          SET status = 'rotating', expires_at = COALESCE(expires_at, ?)
+          WHERE platform_id = ? AND id = ? AND status = 'active'
+        `).run(rotationGraceExpiry, platformId, rotateKeyId.trim());
+      }
 
-    writeAuditLog({
-      actorType: 'staff',
-      actorId: req.staffClaims!.sub,
-      platformId,
-      action: 'platform.api_key.create',
-      targetType: 'platform_api_key',
-      targetId: keyId,
-      diff: { keyPrefix, label: cleanLabel, rotatedFrom: rotateKeyId ?? null },
-    });
-
-    return sendOk(
-      res,
-      req,
-      {
-        id: keyId,
+      await writeAuditLog({
+        actorType: 'staff',
+        actorId: req.staffClaims!.sub,
         platformId,
-        keyPrefix,
-        secret: plaintextSecret, // Returned strictly once on creation
-        label: cleanLabel,
-        status: 'active',
-        expiresAt,
-        createdAt: now,
-      },
-      201
-    );
+        action: 'platform.api_key.create',
+        targetType: 'platform_api_key',
+        targetId: keyId,
+        diff: { keyPrefix, label: cleanLabel, rotatedFrom: rotateKeyId ?? null },
+      });
+
+      return sendOk(
+        res,
+        req,
+        {
+          id: keyId,
+          platformId,
+          keyPrefix,
+          secret: plaintextSecret, // Returned strictly once on creation
+          label: cleanLabel,
+          status: 'active',
+          expiresAt,
+          createdAt: now,
+        },
+        201
+      );
+    } catch (err) {
+      return next(err);
+    }
   }
 );
 
 coreAdminRouter.delete(
   '/v1/admin/platforms/:platformId/api-keys/:keyId',
   requireStaffAuth(['super_admin'], 'platformId'),
-  (req: RequestWithContext, res) => {
-    const { platformId, keyId } = req.params;
-    const keyRow = db
-      .prepare(`SELECT id, key_prefix, status FROM platform_api_keys WHERE platform_id = ? AND id = ?`)
-      .get(platformId, keyId) as { id: string; key_prefix: string; status: string } | undefined;
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId, keyId } = req.params;
+      const keyRow = (await db
+        .prepare(`SELECT id, key_prefix, status FROM platform_api_keys WHERE platform_id = ? AND id = ?`)
+        .get(platformId, keyId)) as { id: string; key_prefix: string; status: string } | undefined;
 
-    if (!keyRow) {
-      return sendError(res, req, 404, 'KEY_NOT_FOUND', 'Platform API key not found.');
+      if (!keyRow) {
+        return sendError(res, req, 404, 'KEY_NOT_FOUND', 'Platform API key not found.');
+      }
+
+      await db.prepare(`UPDATE platform_api_keys SET status = 'revoked' WHERE platform_id = ? AND id = ?`).run(platformId, keyId);
+
+      await writeAuditLog({
+        actorType: 'staff',
+        actorId: req.staffClaims!.sub,
+        platformId,
+        action: 'platform.api_key.revoke',
+        targetType: 'platform_api_key',
+        targetId: keyId,
+        diff: { keyPrefix: keyRow.key_prefix },
+      });
+
+      return sendOk(res, req, { id: keyId, revoked: true });
+    } catch (err) {
+      return next(err);
     }
-
-    db.prepare(`UPDATE platform_api_keys SET status = 'revoked' WHERE platform_id = ? AND id = ?`).run(platformId, keyId);
-
-    writeAuditLog({
-      actorType: 'staff',
-      actorId: req.staffClaims!.sub,
-      platformId,
-      action: 'platform.api_key.revoke',
-      targetType: 'platform_api_key',
-      targetId: keyId,
-      diff: { keyPrefix: keyRow.key_prefix },
-    });
-
-    return sendOk(res, req, { id: keyId, revoked: true });
   }
 );
 
 // Global Configs
-coreAdminRouter.get('/v1/admin/configs/global', requireStaffAuth(), (req: RequestWithContext, res) => {
-  return sendOk(res, req, getGlobalConfigs());
+coreAdminRouter.get('/v1/admin/configs/global', requireStaffAuth(), async (req: RequestWithContext, res, next) => {
+  try {
+    return sendOk(res, req, await getGlobalConfigs());
+  } catch (err) {
+    return next(err);
+  }
 });
 
-coreAdminRouter.put('/v1/admin/configs/global', requireStaffAuth(['super_admin']), (req: RequestWithContext, res) => {
-  const { features, rates } = req.body ?? {};
-  const now = new Date().toISOString();
+coreAdminRouter.put('/v1/admin/configs/global', requireStaffAuth(['super_admin']), async (req: RequestWithContext, res, next) => {
+  try {
+    const { features, rates } = req.body ?? {};
+    const now = new Date().toISOString();
 
-  if (features && typeof features === 'object') {
-    db.prepare(`
-      INSERT INTO global_configs (key, value, updated_by, updated_at)
-      VALUES ('features', ?, ?, ?)
-      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at
-    `).run(JSON.stringify(features), req.staffClaims!.sub, now);
+    if (features && typeof features === 'object') {
+      await db.prepare(`
+        INSERT INTO global_configs (key, value, updated_by, updated_at)
+        VALUES ('features', ?, ?, ?)
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at
+      `).run(JSON.stringify(features), req.staffClaims!.sub, now);
+    }
+
+    if (rates && typeof rates === 'object') {
+      await db.prepare(`
+        INSERT INTO global_configs (key, value, updated_by, updated_at)
+        VALUES ('rates', ?, ?, ?)
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at
+      `).run(JSON.stringify(rates), req.staffClaims!.sub, now);
+    }
+
+    await writeAuditLog({
+      actorType: 'staff',
+      actorId: req.staffClaims!.sub,
+      action: 'config.global.update',
+      targetType: 'global_configs',
+      targetId: 'global',
+      diff: { featuresUpdated: Boolean(features), ratesUpdated: Boolean(rates) },
+    });
+
+    return sendOk(res, req, await getGlobalConfigs());
+  } catch (err) {
+    return next(err);
   }
-
-  if (rates && typeof rates === 'object') {
-    db.prepare(`
-      INSERT INTO global_configs (key, value, updated_by, updated_at)
-      VALUES ('rates', ?, ?, ?)
-      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at
-    `).run(JSON.stringify(rates), req.staffClaims!.sub, now);
-  }
-
-  writeAuditLog({
-    actorType: 'staff',
-    actorId: req.staffClaims!.sub,
-    action: 'config.global.update',
-    targetType: 'global_configs',
-    targetId: 'global',
-    diff: { featuresUpdated: Boolean(features), ratesUpdated: Boolean(rates) },
-  });
-
-  return sendOk(res, req, getGlobalConfigs());
 });
 
 // Platform Configs (Sparse overrides over Global Defaults)
 coreAdminRouter.get(
   '/v1/admin/configs/:platformId',
   requireStaffAuth(undefined, 'platformId'),
-  (req: RequestWithContext, res) => {
-    const { platformId } = req.params;
-    return sendOk(res, req, getAdminPlatformConfigSnapshot(platformId));
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId } = req.params;
+      return sendOk(res, req, await getAdminPlatformConfigSnapshot(platformId));
+    } catch (err) {
+      return next(err);
+    }
   }
 );
 
 coreAdminRouter.put(
   '/v1/admin/configs/:platformId',
   requireStaffAuth(['super_admin', 'platform_admin', 'maintainer'], 'platformId'),
-  (req: RequestWithContext, res) => {
-    const { platformId } = req.params;
-    const { features, rates } = req.body ?? {};
-    const now = new Date().toISOString();
-    const current = getPlatformConfigs(platformId);
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId } = req.params;
+      const { features, rates } = req.body ?? {};
+      const now = new Date().toISOString();
+      const current = await getPlatformConfigs(platformId);
 
-    if (features && typeof features === 'object') {
-      const nextFeatures = { ...current.features };
-      for (const [k, v] of Object.entries(features)) {
-        if (v === null) {
-          delete nextFeatures[k];
+      if (features && typeof features === 'object') {
+        const nextFeatures = { ...current.features };
+        for (const [k, v] of Object.entries(features)) {
+          if (v === null) {
+            delete nextFeatures[k];
+          } else {
+            nextFeatures[k] = v as any;
+          }
+        }
+
+        if (Object.keys(nextFeatures).length === 0) {
+          await db.prepare(`DELETE FROM platform_configs WHERE platform_id = ? AND key = 'features'`).run(platformId);
         } else {
-          nextFeatures[k] = v as any;
+          await db.prepare(`
+            INSERT INTO platform_configs (platform_id, key, value, updated_by, updated_at)
+            VALUES (?, 'features', ?, ?, ?)
+            ON CONFLICT(platform_id, key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at
+          `).run(platformId, JSON.stringify(nextFeatures), req.staffClaims!.sub, now);
         }
       }
 
-      if (Object.keys(nextFeatures).length === 0) {
-        db.prepare(`DELETE FROM platform_configs WHERE platform_id = ? AND key = 'features'`).run(platformId);
-      } else {
-        db.prepare(`
-          INSERT INTO platform_configs (platform_id, key, value, updated_by, updated_at)
-          VALUES (?, 'features', ?, ?, ?)
-          ON CONFLICT(platform_id, key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at
-        `).run(platformId, JSON.stringify(nextFeatures), req.staffClaims!.sub, now);
-      }
-    }
+      if (rates && typeof rates === 'object') {
+        const nextRates = { ...current.rates };
+        for (const [k, v] of Object.entries(rates)) {
+          if (v === null) {
+            delete (nextRates as Record<string, unknown>)[k];
+          } else {
+            (nextRates as Record<string, unknown>)[k] = v;
+          }
+        }
 
-    if (rates && typeof rates === 'object') {
-      const nextRates = { ...current.rates };
-      for (const [k, v] of Object.entries(rates)) {
-        if (v === null) {
-          delete (nextRates as Record<string, unknown>)[k];
+        if (Object.keys(nextRates).length === 0) {
+          await db.prepare(`DELETE FROM platform_configs WHERE platform_id = ? AND key = 'rates'`).run(platformId);
         } else {
-          (nextRates as Record<string, unknown>)[k] = v;
+          await db.prepare(`
+            INSERT INTO platform_configs (platform_id, key, value, updated_by, updated_at)
+            VALUES (?, 'rates', ?, ?, ?)
+            ON CONFLICT(platform_id, key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at
+          `).run(platformId, JSON.stringify(nextRates), req.staffClaims!.sub, now);
         }
       }
 
-      if (Object.keys(nextRates).length === 0) {
-        db.prepare(`DELETE FROM platform_configs WHERE platform_id = ? AND key = 'rates'`).run(platformId);
-      } else {
-        db.prepare(`
-          INSERT INTO platform_configs (platform_id, key, value, updated_by, updated_at)
-          VALUES (?, 'rates', ?, ?, ?)
-          ON CONFLICT(platform_id, key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at
-        `).run(platformId, JSON.stringify(nextRates), req.staffClaims!.sub, now);
-      }
+      await writeAuditLog({
+        actorType: 'staff',
+        actorId: req.staffClaims!.sub,
+        platformId,
+        action: 'config.platform.update',
+        targetType: 'platform_configs',
+        targetId: platformId,
+        diff: { featuresUpdated: Boolean(features), ratesUpdated: Boolean(rates) },
+      });
+
+      return sendOk(res, req, await getAdminPlatformConfigSnapshot(platformId));
+    } catch (err) {
+      return next(err);
     }
-
-    writeAuditLog({
-      actorType: 'staff',
-      actorId: req.staffClaims!.sub,
-      platformId,
-      action: 'config.platform.update',
-      targetType: 'platform_configs',
-      targetId: platformId,
-      diff: { featuresUpdated: Boolean(features), ratesUpdated: Boolean(rates) },
-    });
-
-    return sendOk(res, req, getAdminPlatformConfigSnapshot(platformId));
   }
 );
 
 coreAdminRouter.delete(
   '/v1/admin/configs/:platformId/:key',
   requireStaffAuth(['super_admin', 'platform_admin', 'maintainer'], 'platformId'),
-  (req: RequestWithContext, res) => {
-    const { platformId, key } = req.params;
-    const current = getPlatformConfigs(platformId);
-    const now = new Date().toISOString();
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId, key } = req.params;
+      const current = await getPlatformConfigs(platformId);
+      const now = new Date().toISOString();
 
-    if (key === '*') {
-      db.prepare(`DELETE FROM platform_configs WHERE platform_id = ?`).run(platformId);
-    } else if (key.startsWith('features.')) {
-      const featureKey = key.slice('features.'.length);
-      const nextFeatures = { ...current.features };
-      delete nextFeatures[featureKey];
-      if (Object.keys(nextFeatures).length === 0) {
-        db.prepare(`DELETE FROM platform_configs WHERE platform_id = ? AND key = 'features'`).run(platformId);
-      } else {
-        db.prepare(`UPDATE platform_configs SET value = ?, updated_by = ?, updated_at = ? WHERE platform_id = ? AND key = 'features'`).run(
-          JSON.stringify(nextFeatures),
-          req.staffClaims!.sub,
-          now,
-          platformId
-        );
+      if (key === '*') {
+        await db.prepare(`DELETE FROM platform_configs WHERE platform_id = ?`).run(platformId);
+      } else if (key.startsWith('features.')) {
+        const featureKey = key.slice('features.'.length);
+        const nextFeatures = { ...current.features };
+        delete nextFeatures[featureKey];
+        if (Object.keys(nextFeatures).length === 0) {
+          await db.prepare(`DELETE FROM platform_configs WHERE platform_id = ? AND key = 'features'`).run(platformId);
+        } else {
+          await db.prepare(`UPDATE platform_configs SET value = ?, updated_by = ?, updated_at = ? WHERE platform_id = ? AND key = 'features'`).run(
+            JSON.stringify(nextFeatures),
+            req.staffClaims!.sub,
+            now,
+            platformId
+          );
+        }
+      } else if (key.startsWith('rates.')) {
+        const rateKey = key.slice('rates.'.length);
+        const nextRates = { ...current.rates } as Record<string, unknown>;
+        delete nextRates[rateKey];
+        if (Object.keys(nextRates).length === 0) {
+          await db.prepare(`DELETE FROM platform_configs WHERE platform_id = ? AND key = 'rates'`).run(platformId);
+        } else {
+          await db.prepare(`UPDATE platform_configs SET value = ?, updated_by = ?, updated_at = ? WHERE platform_id = ? AND key = 'rates'`).run(
+            JSON.stringify(nextRates),
+            req.staffClaims!.sub,
+            now,
+            platformId
+          );
+        }
       }
-    } else if (key.startsWith('rates.')) {
-      const rateKey = key.slice('rates.'.length);
-      const nextRates = { ...current.rates } as Record<string, unknown>;
-      delete nextRates[rateKey];
-      if (Object.keys(nextRates).length === 0) {
-        db.prepare(`DELETE FROM platform_configs WHERE platform_id = ? AND key = 'rates'`).run(platformId);
-      } else {
-        db.prepare(`UPDATE platform_configs SET value = ?, updated_by = ?, updated_at = ? WHERE platform_id = ? AND key = 'rates'`).run(
-          JSON.stringify(nextRates),
-          req.staffClaims!.sub,
-          now,
-          platformId
-        );
-      }
+
+      await writeAuditLog({
+        actorType: 'staff',
+        actorId: req.staffClaims!.sub,
+        platformId,
+        action: 'config.platform.reset_to_global',
+        targetType: 'platform_configs',
+        targetId: platformId,
+        diff: { resetKey: key },
+      });
+
+      return sendOk(res, req, await getAdminPlatformConfigSnapshot(platformId));
+    } catch (err) {
+      return next(err);
     }
-
-    writeAuditLog({
-      actorType: 'staff',
-      actorId: req.staffClaims!.sub,
-      platformId,
-      action: 'config.platform.reset_to_global',
-      targetType: 'platform_configs',
-      targetId: platformId,
-      diff: { resetKey: key },
-    });
-
-    return sendOk(res, req, getAdminPlatformConfigSnapshot(platformId));
   }
 );
 
@@ -846,252 +922,272 @@ coreAdminRouter.delete(
 coreAdminRouter.get(
   '/v1/admin/:platformId/users',
   requireStaffAuth(undefined, 'platformId'),
-  (req: RequestWithContext, res) => {
-    const { platformId } = req.params;
-    const q = typeof req.query.q === 'string' ? `%${req.query.q.trim()}%` : '%';
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId } = req.params;
+      const q = typeof req.query.q === 'string' ? `%${req.query.q.trim()}%` : '%';
 
-    const users = db
-      .prepare(`
-        SELECT u.id, u.email, u.username, u.display_name, u.balance, u.xp, u.level, u.status,
-               u.profile_completeness_pct, u.created_at,
-               o.overrides AS raw_overrides,
-               r.risk_score, r.risk_status, r.payout_hold
-        FROM platform_users u
-        LEFT JOIN user_overrides o ON o.platform_id = u.platform_id AND o.user_id = u.id
-        LEFT JOIN user_risk_profiles r ON r.platform_id = u.platform_id AND r.user_id = u.id
-        WHERE u.platform_id = ?
-          AND (u.email LIKE ? OR u.username LIKE ? OR u.display_name LIKE ?)
-        ORDER BY u.created_at DESC
-        LIMIT 100
-      `)
-      .all(platformId, q, q, q) as Array<Record<string, unknown>>;
+      const users = (await db
+        .prepare(`
+          SELECT u.id, u.email, u.username, u.display_name, u.balance, u.xp, u.level, u.status,
+                 u.profile_completeness_pct, u.created_at,
+                 o.overrides AS raw_overrides,
+                 r.risk_score, r.risk_status, r.payout_hold
+          FROM platform_users u
+          LEFT JOIN user_overrides o ON o.platform_id = u.platform_id AND o.user_id = u.id
+          LEFT JOIN user_risk_profiles r ON r.platform_id = u.platform_id AND r.user_id = u.id
+          WHERE u.platform_id = ?
+            AND (u.email LIKE ? OR u.username LIKE ? OR u.display_name LIKE ?)
+          ORDER BY u.created_at DESC
+          LIMIT 100
+        `)
+        .all(platformId, q, q, q)) as Array<Record<string, unknown>>;
 
-    return sendOk(
-      res,
-      req,
-      users.map((u) => {
-        const overrides = u.raw_overrides ? (JSON.parse(String(u.raw_overrides)) as UserOverridesPayload) : {};
-        return {
-          id: u.id,
-          email: u.email,
-          username: u.username,
-          displayName: u.display_name,
-          balance: u.balance,
-          xp: u.xp,
-          level: u.level,
-          status: u.status,
-          profileCompletenessPct: Number(u.profile_completeness_pct ?? 0),
-          riskScore: Number(u.risk_score ?? 0),
-          riskStatus: String(u.risk_status ?? 'clear'),
-          payoutHold: Boolean(u.payout_hold),
-          hasOverrides: Object.keys(overrides).length > 0,
-          overrides,
-          createdAt: u.created_at,
-        };
-      })
-    );
+      return sendOk(
+        res,
+        req,
+        users.map((u) => {
+          const overrides = u.raw_overrides ? (JSON.parse(String(u.raw_overrides)) as UserOverridesPayload) : {};
+          return {
+            id: u.id,
+            email: u.email,
+            username: u.username,
+            displayName: u.display_name,
+            balance: u.balance,
+            xp: u.xp,
+            level: u.level,
+            status: u.status,
+            profileCompletenessPct: Number(u.profile_completeness_pct ?? 0),
+            riskScore: Number(u.risk_score ?? 0),
+            riskStatus: String(u.risk_status ?? 'clear'),
+            payoutHold: Boolean(u.payout_hold),
+            hasOverrides: Object.keys(overrides).length > 0,
+            overrides,
+            createdAt: u.created_at,
+          };
+        })
+      );
+    } catch (err) {
+      return next(err);
+    }
   }
 );
 
 coreAdminRouter.get(
   '/v1/admin/:platformId/users/:userId',
   requireStaffAuth(undefined, 'platformId'),
-  (req: RequestWithContext, res) => {
-    const { platformId, userId } = req.params;
-    const user = db
-      .prepare(`
-        SELECT id, platform_id, email, username, display_name, location, demographics, profile_completeness_pct,
-               balance, xp, level, referral_code, status, created_at
-        FROM platform_users
-        WHERE platform_id = ? AND id = ?
-      `)
-      .get(platformId, userId) as Record<string, unknown> | undefined;
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId, userId } = req.params;
+      const user = (await db
+        .prepare(`
+          SELECT id, platform_id, email, username, display_name, location, demographics, profile_completeness_pct,
+                 balance, xp, level, referral_code, status, created_at
+          FROM platform_users
+          WHERE platform_id = ? AND id = ?
+        `)
+        .get(platformId, userId)) as Record<string, unknown> | undefined;
 
-    if (!user) {
-      return sendError(res, req, 404, 'USER_NOT_FOUND', 'User not found on this platform.');
+      if (!user) {
+        return sendError(res, req, 404, 'USER_NOT_FOUND', 'User not found on this platform.');
+      }
+
+      const resolved = await resolveConfigForUser(platformId, userId, Number(user.level ?? 1));
+      const ledger = await db
+        .prepare(`SELECT id, tx_type, amount, xp_delta, balance_after, reference_type, reference_id, metadata, created_at FROM ledger_transactions WHERE platform_id = ? AND user_id = ? ORDER BY created_at DESC LIMIT 30`)
+        .all(platformId, userId);
+
+      const riskSummary = await getUserRiskSummaryForAdmin(platformId, userId);
+
+      return sendOk(res, req, {
+        user: {
+          ...user,
+          demographics: parseDemographics(user.demographics),
+          profileCompletenessPct: Number(user.profile_completeness_pct ?? 0),
+        },
+        config: resolved,
+        ledger,
+        riskSummary,
+      });
+    } catch (err) {
+      return next(err);
     }
-
-    const resolved = resolveConfigForUser(platformId, userId, Number(user.level ?? 1));
-    const ledger = db
-      .prepare(`SELECT id, tx_type, amount, xp_delta, balance_after, reference_type, reference_id, metadata, created_at FROM ledger_transactions WHERE platform_id = ? AND user_id = ? ORDER BY created_at DESC LIMIT 30`)
-      .all(platformId, userId);
-
-    const riskSummary = getUserRiskSummaryForAdmin(platformId, userId);
-
-    return sendOk(res, req, {
-      user: {
-        ...user,
-        demographics: parseDemographics(user.demographics),
-        profileCompletenessPct: Number(user.profile_completeness_pct ?? 0),
-      },
-      config: resolved,
-      ledger,
-      riskSummary,
-    });
   }
 );
 
 coreAdminRouter.patch(
   '/v1/admin/:platformId/users/:userId/risk',
   requireStaffAuth(['super_admin', 'platform_admin', 'maintainer'], 'platformId'),
-  (req: RequestWithContext, res) => {
-    const { platformId, userId } = req.params;
-    const { action, reason } = req.body ?? {};
-    const validActions = ['clear', 'watchlist', 'hold_payouts', 'release_payouts', 'block', 'unblock'];
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId, userId } = req.params;
+      const { action, reason } = req.body ?? {};
+      const validActions = ['clear', 'watchlist', 'hold_payouts', 'release_payouts', 'block', 'unblock'];
 
-    if (!validActions.includes(action)) {
-      return sendError(res, req, 400, 'INVALID_RISK_ACTION', 'Invalid risk enforcement action.');
+      if (!validActions.includes(action)) {
+        return sendError(res, req, 400, 'INVALID_RISK_ACTION', 'Invalid risk enforcement action.');
+      }
+
+      const user = await db
+        .prepare(`SELECT id FROM platform_users WHERE platform_id = ? AND id = ?`)
+        .get(platformId, userId);
+      if (!user) {
+        return sendError(res, req, 404, 'USER_NOT_FOUND', 'User not found on this platform.');
+      }
+
+      const updatedSummary = await applyStaffRiskAction({
+        platformId,
+        userId,
+        action,
+        staffId: req.staffClaims!.sub,
+        reason: typeof reason === 'string' ? reason : undefined,
+      });
+
+      await writeAuditLog({
+        actorType: 'staff',
+        actorId: req.staffClaims!.sub,
+        platformId,
+        action: `user.risk.${action}`,
+        targetType: 'platform_user',
+        targetId: userId,
+        diff: { action, reason: reason ?? '' },
+      });
+
+      return sendOk(res, req, updatedSummary);
+    } catch (err) {
+      return next(err);
     }
-
-    const user = db
-      .prepare(`SELECT id FROM platform_users WHERE platform_id = ? AND id = ?`)
-      .get(platformId, userId);
-    if (!user) {
-      return sendError(res, req, 404, 'USER_NOT_FOUND', 'User not found on this platform.');
-    }
-
-    const updatedSummary = applyStaffRiskAction({
-      platformId,
-      userId,
-      action,
-      staffId: req.staffClaims!.sub,
-      reason: typeof reason === 'string' ? reason : undefined,
-    });
-
-    writeAuditLog({
-      actorType: 'staff',
-      actorId: req.staffClaims!.sub,
-      platformId,
-      action: `user.risk.${action}`,
-      targetType: 'platform_user',
-      targetId: userId,
-      diff: { action, reason: reason ?? '' },
-    });
-
-    return sendOk(res, req, updatedSummary);
   }
 );
 
 coreAdminRouter.put(
   '/v1/admin/:platformId/users/:userId/overrides',
   requireStaffAuth(['super_admin', 'platform_admin', 'maintainer'], 'platformId'),
-  (req: RequestWithContext, res) => {
-    const { platformId, userId } = req.params;
-    const body = (req.body ?? {}) as UserOverridesPayload;
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId, userId } = req.params;
+      const body = (req.body ?? {}) as UserOverridesPayload;
 
-    const user = db
-      .prepare(`SELECT id, level FROM platform_users WHERE platform_id = ? AND id = ?`)
-      .get(platformId, userId) as { id: string; level: number } | undefined;
+      const user = (await db
+        .prepare(`SELECT id, level FROM platform_users WHERE platform_id = ? AND id = ?`)
+        .get(platformId, userId)) as { id: string; level: number } | undefined;
 
-    if (!user) {
-      return sendError(res, req, 404, 'USER_NOT_FOUND', 'User not found on this platform.');
+      if (!user) {
+        return sendError(res, req, 404, 'USER_NOT_FOUND', 'User not found on this platform.');
+      }
+
+      const existing = (await resolveConfigForUser(platformId, userId, user.level)).rawOverrides;
+      const merged: UserOverridesPayload = {
+        ...existing,
+        ...(body.boostPct !== undefined ? { boostPct: body.boostPct } : {}),
+        ...(body.displaySettings ? { displaySettings: { ...(existing.displaySettings ?? {}), ...body.displaySettings } } : {}),
+        ...(body.payoutMinOverride ? { payoutMinOverride: { ...(existing.payoutMinOverride ?? {}), ...body.payoutMinOverride } } : {}),
+      };
+
+      if (merged.boostPct === null) delete merged.boostPct;
+
+      const now = new Date().toISOString();
+      await db.prepare(`
+        INSERT INTO user_overrides (platform_id, user_id, overrides, reason, expires_at, updated_by, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(platform_id, user_id) DO UPDATE SET
+          overrides = excluded.overrides,
+          reason = excluded.reason,
+          expires_at = excluded.expires_at,
+          updated_by = excluded.updated_by,
+          updated_at = excluded.updated_at
+      `).run(
+        platformId,
+        userId,
+        JSON.stringify(merged),
+        typeof body.reason === 'string' ? body.reason.trim() : '',
+        body.expiresAt ?? null,
+        req.staffClaims!.sub,
+        now
+      );
+
+      await writeAuditLog({
+        actorType: 'staff',
+        actorId: req.staffClaims!.sub,
+        platformId,
+        action: 'user.override.update',
+        targetType: 'platform_user',
+        targetId: userId,
+        diff: { overrides: merged, reason: body.reason ?? '' },
+      });
+
+      return sendOk(res, req, await resolveConfigForUser(platformId, userId, user.level));
+    } catch (err) {
+      return next(err);
     }
-
-    const existing = resolveConfigForUser(platformId, userId, user.level).rawOverrides;
-    const merged: UserOverridesPayload = {
-      ...existing,
-      ...(body.boostPct !== undefined ? { boostPct: body.boostPct } : {}),
-      ...(body.displaySettings ? { displaySettings: { ...(existing.displaySettings ?? {}), ...body.displaySettings } } : {}),
-      ...(body.payoutMinOverride ? { payoutMinOverride: { ...(existing.payoutMinOverride ?? {}), ...body.payoutMinOverride } } : {}),
-    };
-
-    if (merged.boostPct === null) delete merged.boostPct;
-
-    const now = new Date().toISOString();
-    db.prepare(`
-      INSERT INTO user_overrides (platform_id, user_id, overrides, reason, expires_at, updated_by, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(platform_id, user_id) DO UPDATE SET
-        overrides = excluded.overrides,
-        reason = excluded.reason,
-        expires_at = excluded.expires_at,
-        updated_by = excluded.updated_by,
-        updated_at = excluded.updated_at
-    `).run(
-      platformId,
-      userId,
-      JSON.stringify(merged),
-      typeof body.reason === 'string' ? body.reason.trim() : '',
-      body.expiresAt ?? null,
-      req.staffClaims!.sub,
-      now
-    );
-
-    writeAuditLog({
-      actorType: 'staff',
-      actorId: req.staffClaims!.sub,
-      platformId,
-      action: 'user.override.update',
-      targetType: 'platform_user',
-      targetId: userId,
-      diff: { overrides: merged, reason: body.reason ?? '' },
-    });
-
-    return sendOk(res, req, resolveConfigForUser(platformId, userId, user.level));
   }
 );
 
 coreAdminRouter.delete(
   '/v1/admin/:platformId/users/:userId/overrides/:key',
   requireStaffAuth(['super_admin', 'platform_admin', 'maintainer'], 'platformId'),
-  (req: RequestWithContext, res) => {
-    const { platformId, userId, key } = req.params;
-    const user = db
-      .prepare(`SELECT id, level FROM platform_users WHERE platform_id = ? AND id = ?`)
-      .get(platformId, userId) as { id: string; level: number } | undefined;
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId, userId, key } = req.params;
+      const user = (await db
+        .prepare(`SELECT id, level FROM platform_users WHERE platform_id = ? AND id = ?`)
+        .get(platformId, userId)) as { id: string; level: number } | undefined;
 
-    if (!user) {
-      return sendError(res, req, 404, 'USER_NOT_FOUND', 'User not found on this platform.');
-    }
+      if (!user) {
+        return sendError(res, req, 404, 'USER_NOT_FOUND', 'User not found on this platform.');
+      }
 
-    const current = { ...resolveConfigForUser(platformId, userId, user.level).rawOverrides };
-    if (key === 'boostPct') {
-      delete current.boostPct;
-    } else if (key.startsWith('displaySettings.') && current.displaySettings) {
-      const featureKey = key.slice('displaySettings.'.length);
-      delete current.displaySettings[featureKey];
-      if (Object.keys(current.displaySettings).length === 0) delete current.displaySettings;
-    } else if (key === 'payoutMinOverride') {
-      delete current.payoutMinOverride;
-    } else if (key === '*') {
-      db.prepare(`DELETE FROM user_overrides WHERE platform_id = ? AND user_id = ?`).run(platformId, userId);
-      writeAuditLog({
+      const current = { ...(await resolveConfigForUser(platformId, userId, user.level)).rawOverrides };
+      if (key === 'boostPct') {
+        delete current.boostPct;
+      } else if (key.startsWith('displaySettings.') && current.displaySettings) {
+        const featureKey = key.slice('displaySettings.'.length);
+        delete current.displaySettings[featureKey];
+        if (Object.keys(current.displaySettings).length === 0) delete current.displaySettings;
+      } else if (key === 'payoutMinOverride') {
+        delete current.payoutMinOverride;
+      } else if (key === '*') {
+        await db.prepare(`DELETE FROM user_overrides WHERE platform_id = ? AND user_id = ?`).run(platformId, userId);
+        await writeAuditLog({
+          actorType: 'staff',
+          actorId: req.staffClaims!.sub,
+          platformId,
+          action: 'user.override.clear_all',
+          targetType: 'platform_user',
+          targetId: userId,
+        });
+        return sendOk(res, req, await resolveConfigForUser(platformId, userId, user.level));
+      }
+
+      await db.prepare(`UPDATE user_overrides SET overrides = ?, updated_by = ?, updated_at = ? WHERE platform_id = ? AND user_id = ?`).run(
+        JSON.stringify(current),
+        req.staffClaims!.sub,
+        new Date().toISOString(),
+        platformId,
+        userId
+      );
+
+      await writeAuditLog({
         actorType: 'staff',
         actorId: req.staffClaims!.sub,
         platformId,
-        action: 'user.override.clear_all',
+        action: 'user.override.reset_key',
         targetType: 'platform_user',
         targetId: userId,
+        diff: { resetKey: key },
       });
-      return sendOk(res, req, resolveConfigForUser(platformId, userId, user.level));
+
+      return sendOk(res, req, await resolveConfigForUser(platformId, userId, user.level));
+    } catch (err) {
+      return next(err);
     }
-
-    db.prepare(`UPDATE user_overrides SET overrides = ?, updated_by = ?, updated_at = ? WHERE platform_id = ? AND user_id = ?`).run(
-      JSON.stringify(current),
-      req.staffClaims!.sub,
-      new Date().toISOString(),
-      platformId,
-      userId
-    );
-
-    writeAuditLog({
-      actorType: 'staff',
-      actorId: req.staffClaims!.sub,
-      platformId,
-      action: 'user.override.reset_key',
-      targetType: 'platform_user',
-      targetId: userId,
-      diff: { resetKey: key },
-    });
-
-    return sendOk(res, req, resolveConfigForUser(platformId, userId, user.level));
   }
 );
 
 coreAdminRouter.post(
   '/v1/admin/:platformId/users/:userId/ledger-adjust',
   requireStaffAuth(['super_admin', 'platform_admin'], 'platformId'),
-  (req: RequestWithContext, res) => {
+  async (req: RequestWithContext, res) => {
     const { platformId, userId } = req.params;
     const { amount, xpDelta, reason, pool, idempotencyKey } = req.body ?? {};
 
@@ -1113,7 +1209,7 @@ coreAdminRouter.post(
     const deltaP = Math.trunc(amount);
 
     try {
-      const result = executeAtomicLedgerMutation({
+      const result = await executeAtomicLedgerMutation({
         platformId,
         userId,
         txType: 'admin_adjust',
@@ -1132,7 +1228,7 @@ coreAdminRouter.post(
             ? `${poolLabel} -P${deltaP} → Users +P${deltaP}`
             : `Users -P${Math.abs(deltaP)} → ${poolLabel} +P${Math.abs(deltaP)}`;
 
-        recordPlatformFinanceEvent({
+        await recordPlatformFinanceEvent({
           platformId,
           entryType: 'user_liability_adjust',
           category: 'reconciliation',
@@ -1152,7 +1248,7 @@ coreAdminRouter.post(
         });
       }
 
-      writeAuditLog({
+      await writeAuditLog({
         actorType: 'staff',
         actorId: req.staffClaims!.sub,
         platformId,
@@ -1196,51 +1292,50 @@ function generateTemporaryPassword(length = 14): string {
 coreAdminRouter.post(
   '/v1/admin/:platformId/users/:userId/reset-password',
   requireStaffAuth(['super_admin'], 'platformId'),
-  (req: RequestWithContext, res) => {
-    const { platformId, userId } = req.params;
-    const user = db
-      .prepare(`SELECT id, username FROM platform_users WHERE platform_id = ? AND id = ?`)
-      .get(platformId, userId) as { id: string; username: string } | undefined;
-
-    if (!user) {
-      return sendError(res, req, 404, 'USER_NOT_FOUND', 'User not found on this platform.');
-    }
-
-    const temporaryPassword = generateTemporaryPassword(14);
-    const passwordHash = hashPassword(temporaryPassword);
-    const now = new Date().toISOString();
-
-    db.exec('BEGIN IMMEDIATE');
+  async (req: RequestWithContext, res) => {
     try {
-      db.prepare(`UPDATE platform_users SET password_hash = ? WHERE platform_id = ? AND id = ?`).run(
-        passwordHash,
+      const { platformId, userId } = req.params;
+      const user = (await db
+        .prepare(`SELECT id, username FROM platform_users WHERE platform_id = ? AND id = ?`)
+        .get(platformId, userId)) as { id: string; username: string } | undefined;
+
+      if (!user) {
+        return sendError(res, req, 404, 'USER_NOT_FOUND', 'User not found on this platform.');
+      }
+
+      const temporaryPassword = generateTemporaryPassword(14);
+      const passwordHash = hashPassword(temporaryPassword);
+      const now = new Date().toISOString();
+
+      await db.transaction(async () => {
+        await db.prepare(`UPDATE platform_users SET password_hash = ? WHERE platform_id = ? AND id = ?`).run(
+          passwordHash,
+          platformId,
+          userId
+        );
+        await db.prepare(
+          `UPDATE user_sessions SET revoked_at = ? WHERE platform_id = ? AND user_id = ? AND revoked_at IS NULL`
+        ).run(now, platformId, userId);
+      });
+
+      await writeAuditLog({
+        actorType: 'staff',
+        actorId: req.staffClaims!.sub,
         platformId,
-        userId
-      );
-      db.prepare(
-        `UPDATE user_sessions SET revoked_at = ? WHERE platform_id = ? AND user_id = ? AND revoked_at IS NULL`
-      ).run(now, platformId, userId);
-      db.exec('COMMIT');
+        action: 'user.password.reset',
+        targetType: 'platform_user',
+        targetId: userId,
+        diff: { sessionsRevoked: true },
+      });
+
+      return sendOk(res, req, {
+        userId: user.id,
+        username: user.username,
+        temporaryPassword,
+      });
     } catch {
-      db.exec('ROLLBACK');
       return sendError(res, req, 500, 'PASSWORD_RESET_FAILED', 'Could not reset user password.');
     }
-
-    writeAuditLog({
-      actorType: 'staff',
-      actorId: req.staffClaims!.sub,
-      platformId,
-      action: 'user.password.reset',
-      targetType: 'platform_user',
-      targetId: userId,
-      diff: { sessionsRevoked: true },
-    });
-
-    return sendOk(res, req, {
-      userId: user.id,
-      username: user.username,
-      temporaryPassword,
-    });
   }
 );
 
@@ -1248,78 +1343,146 @@ coreAdminRouter.post(
 coreAdminRouter.get(
   '/v1/admin/:platformId/perks',
   requireStaffAuth(undefined, 'platformId'),
-  (req: RequestWithContext, res) => {
-    const { platformId } = req.params;
-    const rows = db
-      .prepare(`
-        SELECT p.*,
-          (SELECT COUNT(*) FROM user_perk_progress up WHERE up.platform_id = p.platform_id AND up.perk_id = p.id AND up.claimed_at IS NOT NULL) AS claimed_count
-        FROM perk_definitions p
-        WHERE p.platform_id = ?
-        ORDER BY p.created_at DESC
-      `)
-      .all(platformId) as Array<Record<string, unknown>>;
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId } = req.params;
+      const rows = (await db
+        .prepare(`
+          SELECT p.*,
+            (SELECT COUNT(*) FROM user_perk_progress up WHERE up.platform_id = p.platform_id AND up.perk_id = p.id AND up.claimed_at IS NOT NULL) AS claimed_count
+          FROM perk_definitions p
+          WHERE p.platform_id = ?
+          ORDER BY p.created_at DESC
+        `)
+        .all(platformId)) as Array<Record<string, unknown>>;
 
-    return sendOk(
-      res,
-      req,
-      rows.map((r) => {
-        const parsedCriteria = JSON.parse(String(r.criteria ?? '[]'));
-        const isLoyalty = r.type === 'loyalty';
-        return {
-          id: String(r.id),
-          slug: String(r.slug),
-          type: String(r.type),
-          title: String(r.title),
-          description: String(r.description),
-          iconKey: String(r.icon_key),
-          reward: Number(r.reward),
-          exp: Number(r.exp),
-          isGlobalSlot: Boolean(r.is_global_slot),
-          criteria: Array.isArray(parsedCriteria) ? parsedCriteria : [],
-          loyaltyConfig: isLoyalty && !Array.isArray(parsedCriteria) ? parsedCriteria : undefined,
-          options: JSON.parse(String(r.options ?? '[]')),
-          eligibilityRules: JSON.parse(String(r.eligibility_rules ?? '{}')),
-          startsAt: r.starts_at,
-          expiresAt: r.expires_at,
-          isActive: Boolean(r.is_active),
-          claimedCount: Number(r.claimed_count ?? 0),
-          createdAt: r.created_at,
-        };
-      })
-    );
+      return sendOk(
+        res,
+        req,
+        rows.map((r) => {
+          const parsedCriteria = JSON.parse(String(r.criteria ?? '[]'));
+          const isLoyalty = r.type === 'loyalty';
+          return {
+            id: String(r.id),
+            slug: String(r.slug),
+            type: String(r.type),
+            title: String(r.title),
+            description: String(r.description),
+            iconKey: String(r.icon_key),
+            reward: Number(r.reward),
+            exp: Number(r.exp),
+            isGlobalSlot: Boolean(r.is_global_slot),
+            criteria: Array.isArray(parsedCriteria) ? parsedCriteria : [],
+            loyaltyConfig: isLoyalty && !Array.isArray(parsedCriteria) ? parsedCriteria : undefined,
+            options: JSON.parse(String(r.options ?? '[]')),
+            eligibilityRules: JSON.parse(String(r.eligibility_rules ?? '{}')),
+            startsAt: r.starts_at,
+            expiresAt: r.expires_at,
+            isActive: Boolean(r.is_active),
+            claimedCount: Number(r.claimed_count ?? 0),
+            createdAt: r.created_at,
+          };
+        })
+      );
+    } catch (err) {
+      return next(err);
+    }
   }
 );
 
 coreAdminRouter.post(
   '/v1/admin/:platformId/perks',
   requireStaffAuth(['super_admin', 'platform_admin', 'maintainer'], 'platformId'),
-  (req: RequestWithContext, res) => {
-    const { platformId } = req.params;
-    const body = (req.body ?? {}) as Record<string, unknown>;
-    const validation = validateAndNormalizePerkInput(body);
-
-    if ('error' in validation) {
-      return sendError(res, req, 400, validation.error.code, validation.error.message);
-    }
-
-    const d = validation.data;
-    const id = crypto.randomUUID();
-    const rawSlug = typeof body.slug === 'string' ? body.slug.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '_') : '';
-    const safeSlug = rawSlug || `perk_${id.slice(0, 8)}`;
-    const now = new Date().toISOString();
-
+  async (req: RequestWithContext, res, next) => {
     try {
-      db.prepare(`
-        INSERT INTO perk_definitions (
-          id, platform_id, slug, type, title, description, icon_key, reward, exp,
-          is_global_slot, criteria, options, eligibility_rules, starts_at, expires_at, is_active, created_at
-        )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(
-        id,
+      const { platformId } = req.params;
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const validation = validateAndNormalizePerkInput(body);
+
+      if ('error' in validation) {
+        return sendError(res, req, 400, validation.error.code, validation.error.message);
+      }
+
+      const d = validation.data;
+      const id = crypto.randomUUID();
+      const rawSlug = typeof body.slug === 'string' ? body.slug.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '_') : '';
+      const safeSlug = rawSlug || `perk_${id.slice(0, 8)}`;
+      const now = new Date().toISOString();
+
+      try {
+        await db.prepare(`
+          INSERT INTO perk_definitions (
+            id, platform_id, slug, type, title, description, icon_key, reward, exp,
+            is_global_slot, criteria, options, eligibility_rules, starts_at, expires_at, is_active, created_at
+          )
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(
+          id,
+          platformId,
+          safeSlug,
+          d.type,
+          d.title,
+          d.description,
+          d.iconKey,
+          d.reward,
+          d.exp,
+          d.isGlobalSlot ? 1 : 0,
+          JSON.stringify(d.criteria),
+          JSON.stringify(d.options),
+          JSON.stringify(d.eligibilityRules),
+          d.startsAt ?? now,
+          d.expiresAt,
+          d.isActive ? 1 : 0,
+          now
+        );
+      } catch {
+        return sendError(res, req, 409, 'SLUG_EXISTS', 'A perk with this slug already exists on this platform.');
+      }
+
+      await writeAuditLog({
+        actorType: 'staff',
+        actorId: req.staffClaims!.sub,
         platformId,
-        safeSlug,
+        action: 'perk.create',
+        targetType: 'perk_definition',
+        targetId: id,
+        diff: { slug: safeSlug, type: d.type, title: d.title, reward: d.reward, exp: d.exp },
+      });
+
+      return sendOk(res, req, { id, slug: safeSlug }, 201);
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+coreAdminRouter.patch(
+  '/v1/admin/:platformId/perks/:perkId',
+  requireStaffAuth(['super_admin', 'platform_admin', 'maintainer'], 'platformId'),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId, perkId } = req.params;
+      const existing = (await db
+        .prepare(`SELECT * FROM perk_definitions WHERE platform_id = ? AND id = ?`)
+        .get(platformId, perkId)) as Record<string, unknown> | undefined;
+
+      if (!existing) {
+        return sendError(res, req, 404, 'PERK_NOT_FOUND', 'Perk not found.');
+      }
+
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const validation = validateAndNormalizePerkInput(body, existing);
+      if ('error' in validation) {
+        return sendError(res, req, 400, validation.error.code, validation.error.message);
+      }
+
+      const d = validation.data;
+      await db.prepare(`
+        UPDATE perk_definitions
+        SET type = ?, title = ?, description = ?, icon_key = ?, reward = ?, exp = ?, is_global_slot = ?,
+            criteria = ?, options = ?, eligibility_rules = ?, starts_at = ?, expires_at = ?, is_active = ?
+        WHERE platform_id = ? AND id = ?
+      `).run(
         d.type,
         d.title,
         d.description,
@@ -1330,125 +1493,73 @@ coreAdminRouter.post(
         JSON.stringify(d.criteria),
         JSON.stringify(d.options),
         JSON.stringify(d.eligibilityRules),
-        d.startsAt ?? now,
+        d.startsAt,
         d.expiresAt,
         d.isActive ? 1 : 0,
-        now
+        platformId,
+        perkId
       );
-    } catch {
-      return sendError(res, req, 409, 'SLUG_EXISTS', 'A perk with this slug already exists on this platform.');
+
+      await writeAuditLog({
+        actorType: 'staff',
+        actorId: req.staffClaims!.sub,
+        platformId,
+        action: 'perk.update',
+        targetType: 'perk_definition',
+        targetId: perkId,
+        diff: body,
+      });
+
+      return sendOk(res, req, { id: perkId, updated: true });
+    } catch (err) {
+      return next(err);
     }
-
-    writeAuditLog({
-      actorType: 'staff',
-      actorId: req.staffClaims!.sub,
-      platformId,
-      action: 'perk.create',
-      targetType: 'perk_definition',
-      targetId: id,
-      diff: { slug: safeSlug, type: d.type, title: d.title, reward: d.reward, exp: d.exp },
-    });
-
-    return sendOk(res, req, { id, slug: safeSlug }, 201);
-  }
-);
-
-coreAdminRouter.patch(
-  '/v1/admin/:platformId/perks/:perkId',
-  requireStaffAuth(['super_admin', 'platform_admin', 'maintainer'], 'platformId'),
-  (req: RequestWithContext, res) => {
-    const { platformId, perkId } = req.params;
-    const existing = db
-      .prepare(`SELECT * FROM perk_definitions WHERE platform_id = ? AND id = ?`)
-      .get(platformId, perkId) as Record<string, unknown> | undefined;
-
-    if (!existing) {
-      return sendError(res, req, 404, 'PERK_NOT_FOUND', 'Perk not found.');
-    }
-
-    const body = (req.body ?? {}) as Record<string, unknown>;
-    const validation = validateAndNormalizePerkInput(body, existing);
-    if ('error' in validation) {
-      return sendError(res, req, 400, validation.error.code, validation.error.message);
-    }
-
-    const d = validation.data;
-    db.prepare(`
-      UPDATE perk_definitions
-      SET type = ?, title = ?, description = ?, icon_key = ?, reward = ?, exp = ?, is_global_slot = ?,
-          criteria = ?, options = ?, eligibility_rules = ?, starts_at = ?, expires_at = ?, is_active = ?
-      WHERE platform_id = ? AND id = ?
-    `).run(
-      d.type,
-      d.title,
-      d.description,
-      d.iconKey,
-      d.reward,
-      d.exp,
-      d.isGlobalSlot ? 1 : 0,
-      JSON.stringify(d.criteria),
-      JSON.stringify(d.options),
-      JSON.stringify(d.eligibilityRules),
-      d.startsAt,
-      d.expiresAt,
-      d.isActive ? 1 : 0,
-      platformId,
-      perkId
-    );
-
-    writeAuditLog({
-      actorType: 'staff',
-      actorId: req.staffClaims!.sub,
-      platformId,
-      action: 'perk.update',
-      targetType: 'perk_definition',
-      targetId: perkId,
-      diff: body,
-    });
-
-    return sendOk(res, req, { id: perkId, updated: true });
   }
 );
 
 coreAdminRouter.delete(
   '/v1/admin/:platformId/perks/:perkId',
   requireStaffAuth(['super_admin', 'platform_admin', 'maintainer'], 'platformId'),
-  (req: RequestWithContext, res) => {
-    const { platformId, perkId } = req.params;
-    const existing = db
-      .prepare(`SELECT id, slug, title, type FROM perk_definitions WHERE platform_id = ? AND id = ?`)
-      .get(platformId, perkId) as { id: string; slug: string; title: string; type: string } | undefined;
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId, perkId } = req.params;
+      const existing = (await db
+        .prepare(`SELECT id, slug, title, type FROM perk_definitions WHERE platform_id = ? AND id = ?`)
+        .get(platformId, perkId)) as { id: string; slug: string; title: string; type: string } | undefined;
 
-    if (!existing) {
-      return sendError(res, req, 404, 'PERK_NOT_FOUND', 'Perk not found.');
+      if (!existing) {
+        return sendError(res, req, 404, 'PERK_NOT_FOUND', 'Perk not found.');
+      }
+
+      await db.prepare(`DELETE FROM perk_definitions WHERE platform_id = ? AND id = ?`).run(platformId, perkId);
+
+      await writeAuditLog({
+        actorType: 'staff',
+        actorId: req.staffClaims!.sub,
+        platformId,
+        action: 'perk.delete',
+        targetType: 'perk_definition',
+        targetId: perkId,
+        diff: { slug: existing.slug, title: existing.title, type: existing.type },
+      });
+
+      return sendOk(res, req, { id: perkId, deleted: true });
+    } catch (err) {
+      return next(err);
     }
-
-    db.prepare(`DELETE FROM perk_definitions WHERE platform_id = ? AND id = ?`).run(platformId, perkId);
-
-    writeAuditLog({
-      actorType: 'staff',
-      actorId: req.staffClaims!.sub,
-      platformId,
-      action: 'perk.delete',
-      targetType: 'perk_definition',
-      targetId: perkId,
-      diff: { slug: existing.slug, title: existing.title, type: existing.type },
-    });
-
-    return sendOk(res, req, { id: perkId, deleted: true });
   }
 );
 
 // Level Studio (Per-Platform XP Curve, Milestone Pass Unlocks, Rewards & Bonuses)
-function buildAdminLevelsResponse(platformId: string) {
-  const config = ensurePlatformLevelConfig(platformId);
-  const defs = getPlatformLevelDefinitions(platformId);
+async function buildAdminLevelsResponse(platformId: string) {
+  const config = await ensurePlatformLevelConfig(platformId);
+  const defs = await getPlatformLevelDefinitions(platformId);
   const thresholds = buildLevelThresholdTable(config, defs, 102);
-  const configSnapshot = getAdminPlatformConfigSnapshot(platformId);
+  const configSnapshot = await getAdminPlatformConfigSnapshot(platformId);
   const availableFeatures = Object.keys(configSnapshot.effectivePlatform.features).sort();
-  const availablePerks = db
+  const availablePerks = (await db
     .prepare(`SELECT id, slug, title, type, reward, exp, is_active FROM perk_definitions WHERE platform_id = ? ORDER BY created_at DESC`)
-    .all(platformId) as Array<Record<string, unknown>>;
+    .all(platformId)) as Array<Record<string, unknown>>;
 
   return {
     config,
@@ -1472,70 +1583,78 @@ function buildAdminLevelsResponse(platformId: string) {
 coreAdminRouter.get(
   '/v1/admin/:platformId/levels',
   requireStaffAuth(undefined, 'platformId'),
-  (req: RequestWithContext, res) => {
-    const { platformId } = req.params;
-    const platform = db.prepare(`SELECT id FROM platforms WHERE id = ?`).get(platformId);
-    if (!platform) {
-      return sendError(res, req, 404, 'PLATFORM_NOT_FOUND', 'Platform not found.');
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId } = req.params;
+      const platform = await db.prepare(`SELECT id FROM platforms WHERE id = ?`).get(platformId);
+      if (!platform) {
+        return sendError(res, req, 404, 'PLATFORM_NOT_FOUND', 'Platform not found.');
+      }
+      return sendOk(res, req, await buildAdminLevelsResponse(platformId));
+    } catch (err) {
+      return next(err);
     }
-    return sendOk(res, req, buildAdminLevelsResponse(platformId));
   }
 );
 
 coreAdminRouter.put(
   '/v1/admin/:platformId/levels',
   requireStaffAuth(['super_admin', 'platform_admin', 'maintainer'], 'platformId'),
-  (req: RequestWithContext, res) => {
-    const { platformId } = req.params;
-    const platform = db.prepare(`SELECT id FROM platforms WHERE id = ?`).get(platformId);
-    if (!platform) {
-      return sendError(res, req, 404, 'PLATFORM_NOT_FOUND', 'Platform not found.');
-    }
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId } = req.params;
+      const platform = await db.prepare(`SELECT id FROM platforms WHERE id = ?`).get(platformId);
+      if (!platform) {
+        return sendError(res, req, 404, 'PLATFORM_NOT_FOUND', 'Platform not found.');
+      }
 
-    const { config, levels } = (req.body ?? {}) as { config?: Record<string, unknown>; levels?: unknown[] };
-    const saved = validateAndSavePlatformLevels({
-      platformId,
-      staffId: req.staffClaims!.sub,
-      config: config ?? {},
-      levels: Array.isArray(levels) ? levels : [],
-    });
+      const { config, levels } = (req.body ?? {}) as { config?: Record<string, unknown>; levels?: unknown[] };
+      const saved = await validateAndSavePlatformLevels({
+        platformId,
+        staffId: req.staffClaims!.sub,
+        config: config ?? {},
+        levels: Array.isArray(levels) ? levels : [],
+      });
 
-    if ('error' in saved) {
-      return sendError(res, req, 400, saved.error.code, saved.error.message);
-    }
+      if ('error' in saved) {
+        return sendError(res, req, 400, saved.error.code, saved.error.message);
+      }
 
-    // Grant any pending auto_grant level rewards to users who already meet updated level thresholds
-    const eligibleUsers = db
-      .prepare(`SELECT id FROM platform_users WHERE platform_id = ? AND status = 'active' AND level >= 2`)
-      .all(platformId) as Array<{ id: string }>;
+      // Grant any pending auto_grant level rewards to users who already meet updated level thresholds
+      const eligibleUsers = (await db
+        .prepare(`SELECT id FROM platform_users WHERE platform_id = ? AND status = 'active' AND level >= 2`)
+        .all(platformId)) as Array<{ id: string }>;
 
-    let autoGrantedUsers = 0;
-    for (const u of eligibleUsers) {
-      const grantRes = processAutoGrantedLevelRewards(platformId, u.id);
-      if (grantRes.grantedCount > 0) autoGrantedUsers += 1;
-    }
+      let autoGrantedUsers = 0;
+      for (const u of eligibleUsers) {
+        const grantRes = await processAutoGrantedLevelRewards(platformId, u.id);
+        if (grantRes.grantedCount > 0) autoGrantedUsers += 1;
+      }
 
-    writeAuditLog({
-      actorType: 'staff',
-      actorId: req.staffClaims!.sub,
-      platformId,
-      action: 'level_studio.update',
-      targetType: 'platform_level_configs',
-      targetId: platformId,
-      diff: {
-        isEnabled: saved.config.isEnabled,
-        curveBaseXp: saved.config.curveBaseXp,
-        curveGrowthFactor: saved.config.curveGrowthFactor,
-        levelCount: saved.levels.length,
+      await writeAuditLog({
+        actorType: 'staff',
+        actorId: req.staffClaims!.sub,
+        platformId,
+        action: 'level_studio.update',
+        targetType: 'platform_level_configs',
+        targetId: platformId,
+        diff: {
+          isEnabled: saved.config.isEnabled,
+          curveBaseXp: saved.config.curveBaseXp,
+          curveGrowthFactor: saved.config.curveGrowthFactor,
+          levelCount: saved.levels.length,
+          usersRecomputed: saved.usersRecomputed,
+          autoGrantedUsers,
+        },
+      });
+
+      return sendOk(res, req, {
+        ...(await buildAdminLevelsResponse(platformId)),
         usersRecomputed: saved.usersRecomputed,
-        autoGrantedUsers,
-      },
-    });
-
-    return sendOk(res, req, {
-      ...buildAdminLevelsResponse(platformId),
-      usersRecomputed: saved.usersRecomputed,
-    });
+      });
+    } catch (err) {
+      return next(err);
+    }
   }
 );
 
@@ -1543,159 +1662,167 @@ coreAdminRouter.put(
 coreAdminRouter.get(
   '/v1/admin/:platformId/payouts',
   requireStaffAuth(undefined, 'platformId'),
-  (req: RequestWithContext, res) => {
-    const { platformId } = req.params;
-    const status = typeof req.query.status === 'string' ? req.query.status : undefined;
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId } = req.params;
+      const status = typeof req.query.status === 'string' ? req.query.status : undefined;
 
-    const rows = status
-      ? db
-          .prepare(`
-            SELECT p.*, u.username, u.email,
-                   COALESCE(r.risk_score, 0) AS risk_score,
-                   COALESCE(r.risk_status, 'clear') AS risk_status,
-                   COALESCE(r.payout_hold, 0) AS payout_hold,
-                   COALESCE(r.flags, '[]') AS risk_flags
-            FROM payout_requests p
-            JOIN platform_users u ON u.id = p.user_id AND u.platform_id = p.platform_id
-            LEFT JOIN user_risk_profiles r ON r.platform_id = p.platform_id AND r.user_id = p.user_id
-            WHERE p.platform_id = ? AND p.status = ?
-            ORDER BY p.created_at DESC LIMIT 100
-          `)
-          .all(platformId, status)
-      : db
-          .prepare(`
-            SELECT p.*, u.username, u.email,
-                   COALESCE(r.risk_score, 0) AS risk_score,
-                   COALESCE(r.risk_status, 'clear') AS risk_status,
-                   COALESCE(r.payout_hold, 0) AS payout_hold,
-                   COALESCE(r.flags, '[]') AS risk_flags
-            FROM payout_requests p
-            JOIN platform_users u ON u.id = p.user_id AND u.platform_id = p.platform_id
-            LEFT JOIN user_risk_profiles r ON r.platform_id = p.platform_id AND r.user_id = p.user_id
-            WHERE p.platform_id = ?
-            ORDER BY p.created_at DESC LIMIT 100
-          `)
-          .all(platformId);
+      const rows = status
+        ? await db
+            .prepare(`
+              SELECT p.*, u.username, u.email,
+                     COALESCE(r.risk_score, 0) AS risk_score,
+                     COALESCE(r.risk_status, 'clear') AS risk_status,
+                     COALESCE(r.payout_hold, 0) AS payout_hold,
+                     COALESCE(r.flags, '[]') AS risk_flags
+              FROM payout_requests p
+              JOIN platform_users u ON u.id = p.user_id AND u.platform_id = p.platform_id
+              LEFT JOIN user_risk_profiles r ON r.platform_id = p.platform_id AND r.user_id = p.user_id
+              WHERE p.platform_id = ? AND p.status = ?
+              ORDER BY p.created_at DESC LIMIT 100
+            `)
+            .all(platformId, status)
+        : await db
+            .prepare(`
+              SELECT p.*, u.username, u.email,
+                     COALESCE(r.risk_score, 0) AS risk_score,
+                     COALESCE(r.risk_status, 'clear') AS risk_status,
+                     COALESCE(r.payout_hold, 0) AS payout_hold,
+                     COALESCE(r.flags, '[]') AS risk_flags
+              FROM payout_requests p
+              JOIN platform_users u ON u.id = p.user_id AND u.platform_id = p.platform_id
+              LEFT JOIN user_risk_profiles r ON r.platform_id = p.platform_id AND r.user_id = p.user_id
+              WHERE p.platform_id = ?
+              ORDER BY p.created_at DESC LIMIT 100
+            `)
+            .all(platformId);
 
-    return sendOk(
-      res,
-      req,
-      (rows as Array<Record<string, unknown>>).map((row) => ({
-        ...row,
-        risk_score: Number(row.risk_score ?? 0),
-        risk_status: String(row.risk_status ?? 'clear'),
-        payout_hold: Boolean(row.payout_hold),
-        risk_flags: JSON.parse(String(row.risk_flags ?? '[]')),
-      }))
-    );
+      return sendOk(
+        res,
+        req,
+        (rows as Array<Record<string, unknown>>).map((row) => ({
+          ...row,
+          risk_score: Number(row.risk_score ?? 0),
+          risk_status: String(row.risk_status ?? 'clear'),
+          payout_hold: Boolean(row.payout_hold),
+          risk_flags: JSON.parse(String(row.risk_flags ?? '[]')),
+        }))
+      );
+    } catch (err) {
+      return next(err);
+    }
   }
 );
 
 coreAdminRouter.patch(
   '/v1/admin/:platformId/payouts/:payoutId',
   requireStaffAuth(['super_admin', 'platform_admin'], 'platformId'),
-  (req: RequestWithContext, res) => {
-    const { platformId, payoutId } = req.params;
-    const { status, note, providerTxId } = req.body ?? {};
-    if (!['approved', 'paid', 'rejected'].includes(status)) {
-      return sendError(res, req, 400, 'INVALID_STATUS', 'Status must be approved, paid, or rejected.');
-    }
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId, payoutId } = req.params;
+      const { status, note, providerTxId } = req.body ?? {};
+      if (!['approved', 'paid', 'rejected'].includes(status)) {
+        return sendError(res, req, 400, 'INVALID_STATUS', 'Status must be approved, paid, or rejected.');
+      }
 
-    const payout = db
-      .prepare(`SELECT * FROM payout_requests WHERE platform_id = ? AND id = ?`)
-      .get(platformId, payoutId) as
-      | { id: string; user_id: string; amount: number; status: string }
-      | undefined;
+      const payout = (await db
+        .prepare(`SELECT * FROM payout_requests WHERE platform_id = ? AND id = ?`)
+        .get(platformId, payoutId)) as
+        | { id: string; user_id: string; amount: number; status: string }
+        | undefined;
 
-    if (!payout) {
-      return sendError(res, req, 404, 'PAYOUT_NOT_FOUND', 'Payout request not found.');
-    }
+      if (!payout) {
+        return sendError(res, req, 404, 'PAYOUT_NOT_FOUND', 'Payout request not found.');
+      }
 
-    if (payout.status === 'rejected' || payout.status === 'paid') {
-      return sendError(res, req, 409, 'PAYOUT_FINALIZED', `Payout is already ${payout.status}.`);
-    }
+      if (payout.status === 'rejected' || payout.status === 'paid') {
+        return sendError(res, req, 409, 'PAYOUT_FINALIZED', `Payout is already ${payout.status}.`);
+      }
 
-    if (status === 'rejected') {
-      const refundTx = executeAtomicLedgerMutation({
-        platformId,
-        userId: payout.user_id,
-        txType: 'payout_refund',
-        amount: payout.amount,
-        referenceType: 'payout_request',
-        referenceId: payout.id,
-        idempotencyKey: `payout_refund_${payout.id}`,
-        metadata: { note: typeof note === 'string' ? note : '' },
-      });
-
-      if (!refundTx.duplicate && payout.amount > 0) {
-        recordPlatformFinanceEvent({
+      if (status === 'rejected') {
+        const refundTx = await executeAtomicLedgerMutation({
           platformId,
-          entryType: 'payout_refunded',
+          userId: payout.user_id,
+          txType: 'payout_refund',
+          amount: payout.amount,
+          referenceType: 'payout_request',
+          referenceId: payout.id,
+          idempotencyKey: `payout_refund_${payout.id}`,
+          metadata: { note: typeof note === 'string' ? note : '' },
+        });
+
+        if (!refundTx.duplicate && payout.amount > 0) {
+          await recordPlatformFinanceEvent({
+            platformId,
+            entryType: 'payout_refunded',
+            category: 'payout',
+            masterDeltaP: 0,
+            userDeltaP: payout.amount,
+            poolDeltas: { cashout: -payout.amount, users: payout.amount },
+            userId: payout.user_id,
+            referenceType: 'payout_request',
+            referenceId: payout.id,
+            note:
+              typeof note === 'string' && note.trim()
+                ? `${note.trim()} (Cashout -P${payout.amount} → Users +P${payout.amount})`
+                : `Rejected payout refunded (${payout.id.slice(0, 8)}): Cashout -P${payout.amount} → Users +P${payout.amount}`,
+            staffId: req.staffClaims!.sub,
+            idempotencyKey: `fin_payout_refund_${payout.id}`,
+          });
+        }
+      }
+
+      await db.prepare(`
+        UPDATE payout_requests
+        SET status = ?, reviewed_by = ?, review_note = ?, provider_tx_id = ?, processed_at = ?
+        WHERE platform_id = ? AND id = ?
+      `).run(
+        status,
+        req.staffClaims!.sub,
+        typeof note === 'string' ? note : '',
+        typeof providerTxId === 'string' ? providerTxId : null,
+        new Date().toISOString(),
+        platformId,
+        payoutId
+      );
+
+      if (status === 'paid') {
+        await recordPlatformFinanceEvent({
+          platformId,
+          entryType: 'cashout_settled',
           category: 'payout',
-          masterDeltaP: 0,
-          userDeltaP: payout.amount,
-          poolDeltas: { cashout: -payout.amount, users: payout.amount },
+          masterDeltaP: -payout.amount,
+          userDeltaP: -payout.amount,
+          poolDeltas: { cashout: -payout.amount },
           userId: payout.user_id,
           referenceType: 'payout_request',
           referenceId: payout.id,
           note:
             typeof note === 'string' && note.trim()
-              ? `${note.trim()} (Cashout -P${payout.amount} → Users +P${payout.amount})`
-              : `Rejected payout refunded (${payout.id.slice(0, 8)}): Cashout -P${payout.amount} → Users +P${payout.amount}`,
+              ? note.trim()
+              : `Settled payout request (${payout.id.slice(0, 8)} — Cashout -P${payout.amount})`,
           staffId: req.staffClaims!.sub,
-          idempotencyKey: `fin_payout_refund_${payout.id}`,
+          idempotencyKey: `fin_payout_paid_${payout.id}`,
+          metadata: {
+            providerTxId: typeof providerTxId === 'string' && providerTxId.trim() ? providerTxId.trim() : null,
+          },
         });
       }
-    }
 
-    db.prepare(`
-      UPDATE payout_requests
-      SET status = ?, reviewed_by = ?, review_note = ?, provider_tx_id = ?, processed_at = ?
-      WHERE platform_id = ? AND id = ?
-    `).run(
-      status,
-      req.staffClaims!.sub,
-      typeof note === 'string' ? note : '',
-      typeof providerTxId === 'string' ? providerTxId : null,
-      new Date().toISOString(),
-      platformId,
-      payoutId
-    );
-
-    if (status === 'paid') {
-      recordPlatformFinanceEvent({
+      await writeAuditLog({
+        actorType: 'staff',
+        actorId: req.staffClaims!.sub,
         platformId,
-        entryType: 'cashout_settled',
-        category: 'payout',
-        masterDeltaP: -payout.amount,
-        userDeltaP: -payout.amount,
-        poolDeltas: { cashout: -payout.amount },
-        userId: payout.user_id,
-        referenceType: 'payout_request',
-        referenceId: payout.id,
-        note:
-          typeof note === 'string' && note.trim()
-            ? note.trim()
-            : `Settled payout request (${payout.id.slice(0, 8)} — Cashout -P${payout.amount})`,
-        staffId: req.staffClaims!.sub,
-        idempotencyKey: `fin_payout_paid_${payout.id}`,
-        metadata: {
-          providerTxId: typeof providerTxId === 'string' && providerTxId.trim() ? providerTxId.trim() : null,
-        },
+        action: `payout.${status}`,
+        targetType: 'payout_request',
+        targetId: payoutId,
+        diff: { status, amount: payout.amount, note: note ?? '' },
       });
+
+      return sendOk(res, req, { id: payoutId, status });
+    } catch (err) {
+      return next(err);
     }
-
-    writeAuditLog({
-      actorType: 'staff',
-      actorId: req.staffClaims!.sub,
-      platformId,
-      action: `payout.${status}`,
-      targetType: 'payout_request',
-      targetId: payoutId,
-      diff: { status, amount: payout.amount, note: note ?? '' },
-    });
-
-    return sendOk(res, req, { id: payoutId, status });
   }
 );
 
@@ -1703,146 +1830,162 @@ coreAdminRouter.patch(
 coreAdminRouter.get(
   '/v1/admin/:platformId/surveys',
   requireStaffAuth(undefined, 'platformId'),
-  (req: RequestWithContext, res) => {
-    const { platformId } = req.params;
-    const rows = db
-      .prepare(`SELECT * FROM surveys WHERE platform_id = ? ORDER BY created_at DESC`)
-      .all(platformId) as Array<Record<string, unknown>>;
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId } = req.params;
+      const rows = (await db
+        .prepare(`SELECT * FROM surveys WHERE platform_id = ? ORDER BY created_at DESC`)
+        .all(platformId)) as Array<Record<string, unknown>>;
 
-    return sendOk(
-      res,
-      req,
-      rows.map((s) => ({
-        id: String(s.id),
-        title: String(s.title),
-        baseReward: Number(s.base_reward),
-        baseExp: Number(s.base_exp),
-        estimatedMinutes: Number(s.estimated_minutes),
-        rating: Number(s.rating),
-        provider: String(s.provider),
-        launchUrl: s.launch_url ? String(s.launch_url) : null,
-        targetingRules: parseSurveyTargeting(s.targeting_rules),
-        isActive: Boolean(s.is_active),
-        createdAt: String(s.created_at),
-      }))
-    );
+      return sendOk(
+        res,
+        req,
+        rows.map((s) => ({
+          id: String(s.id),
+          title: String(s.title),
+          baseReward: Number(s.base_reward),
+          baseExp: Number(s.base_exp),
+          estimatedMinutes: Number(s.estimated_minutes),
+          rating: Number(s.rating),
+          provider: String(s.provider),
+          launchUrl: s.launch_url ? String(s.launch_url) : null,
+          targetingRules: parseSurveyTargeting(s.targeting_rules),
+          isActive: Boolean(s.is_active),
+          createdAt: String(s.created_at),
+        }))
+      );
+    } catch (err) {
+      return next(err);
+    }
   }
 );
 
 coreAdminRouter.post(
   '/v1/admin/:platformId/surveys',
   requireStaffAuth(['super_admin', 'platform_admin', 'maintainer'], 'platformId'),
-  (req: RequestWithContext, res) => {
-    const { platformId } = req.params;
-    const { title, baseReward, baseExp, estimatedMinutes, rating, launchUrl, targetingRules, isActive } = req.body ?? {};
-    if (typeof title !== 'string' || !title.trim() || !Number.isFinite(Number(baseReward)) || Number(baseReward) <= 0) {
-      return sendError(res, req, 400, 'INVALID_SURVEY', 'Title and positive baseReward are required.');
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId } = req.params;
+      const { title, baseReward, baseExp, estimatedMinutes, rating, launchUrl, targetingRules, isActive } = req.body ?? {};
+      if (typeof title !== 'string' || !title.trim() || !Number.isFinite(Number(baseReward)) || Number(baseReward) <= 0) {
+        return sendError(res, req, 400, 'INVALID_SURVEY', 'Title and positive baseReward are required.');
+      }
+
+      const id = crypto.randomUUID();
+      const now = new Date().toISOString();
+      const rules = parseSurveyTargeting(targetingRules);
+
+      await db.prepare(`
+        INSERT INTO surveys (
+          id, platform_id, title, base_reward, base_exp, estimated_minutes, rating, provider, launch_url, targeting_rules, is_active, created_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, 'internal', ?, ?, ?, ?)
+      `).run(
+        id,
+        platformId,
+        title.trim(),
+        Math.trunc(Number(baseReward)),
+        Math.max(0, Math.trunc(Number(baseExp ?? 50))),
+        Math.max(1, Math.trunc(Number(estimatedMinutes ?? 5))),
+        Math.max(1, Math.min(5, Number(rating ?? 4.5))),
+        typeof launchUrl === 'string' && launchUrl.trim() ? launchUrl.trim() : null,
+        JSON.stringify(rules),
+        isActive === false ? 0 : 1,
+        now
+      );
+
+      await writeAuditLog({
+        actorType: 'staff',
+        actorId: req.staffClaims!.sub,
+        platformId,
+        action: 'survey.create',
+        targetType: 'survey',
+        targetId: id,
+        diff: { title: title.trim(), baseReward: Math.trunc(Number(baseReward)), targetingRules: rules },
+      });
+
+      return sendOk(res, req, { id, title: title.trim() }, 201);
+    } catch (err) {
+      return next(err);
     }
-
-    const id = crypto.randomUUID();
-    const now = new Date().toISOString();
-    const rules = parseSurveyTargeting(targetingRules);
-
-    db.prepare(`
-      INSERT INTO surveys (
-        id, platform_id, title, base_reward, base_exp, estimated_minutes, rating, provider, launch_url, targeting_rules, is_active, created_at
-      )
-      VALUES (?, ?, ?, ?, ?, ?, ?, 'internal', ?, ?, ?, ?)
-    `).run(
-      id,
-      platformId,
-      title.trim(),
-      Math.trunc(Number(baseReward)),
-      Math.max(0, Math.trunc(Number(baseExp ?? 50))),
-      Math.max(1, Math.trunc(Number(estimatedMinutes ?? 5))),
-      Math.max(1, Math.min(5, Number(rating ?? 4.5))),
-      typeof launchUrl === 'string' && launchUrl.trim() ? launchUrl.trim() : null,
-      JSON.stringify(rules),
-      isActive === false ? 0 : 1,
-      now
-    );
-
-    writeAuditLog({
-      actorType: 'staff',
-      actorId: req.staffClaims!.sub,
-      platformId,
-      action: 'survey.create',
-      targetType: 'survey',
-      targetId: id,
-      diff: { title: title.trim(), baseReward: Math.trunc(Number(baseReward)), targetingRules: rules },
-    });
-
-    return sendOk(res, req, { id, title: title.trim() }, 201);
   }
 );
 
 coreAdminRouter.patch(
   '/v1/admin/:platformId/surveys/:surveyId',
   requireStaffAuth(['super_admin', 'platform_admin', 'maintainer'], 'platformId'),
-  (req: RequestWithContext, res) => {
-    const { platformId, surveyId } = req.params;
-    const existing = db
-      .prepare(`SELECT * FROM surveys WHERE platform_id = ? AND id = ?`)
-      .get(platformId, surveyId) as Record<string, unknown> | undefined;
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId, surveyId } = req.params;
+      const existing = (await db
+        .prepare(`SELECT * FROM surveys WHERE platform_id = ? AND id = ?`)
+        .get(platformId, surveyId)) as Record<string, unknown> | undefined;
 
-    if (!existing) {
-      return sendError(res, req, 404, 'SURVEY_NOT_FOUND', 'Survey not found.');
+      if (!existing) {
+        return sendError(res, req, 404, 'SURVEY_NOT_FOUND', 'Survey not found.');
+      }
+
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const nextTitle = typeof body.title === 'string' && body.title.trim() ? body.title.trim() : String(existing.title);
+      const nextReward = body.baseReward !== undefined ? Math.max(1, Math.trunc(Number(body.baseReward))) : Number(existing.base_reward);
+      const nextExp = body.baseExp !== undefined ? Math.max(0, Math.trunc(Number(body.baseExp))) : Number(existing.base_exp);
+      const nextMinutes = body.estimatedMinutes !== undefined ? Math.max(1, Math.trunc(Number(body.estimatedMinutes))) : Number(existing.estimated_minutes);
+      const nextRules = body.targetingRules !== undefined ? parseSurveyTargeting(body.targetingRules) : parseSurveyTargeting(existing.targeting_rules);
+      const nextActive = body.isActive !== undefined ? (body.isActive ? 1 : 0) : Number(existing.is_active);
+
+      await db.prepare(`
+        UPDATE surveys
+        SET title = ?, base_reward = ?, base_exp = ?, estimated_minutes = ?, targeting_rules = ?, is_active = ?
+        WHERE platform_id = ? AND id = ?
+      `).run(nextTitle, nextReward, nextExp, nextMinutes, JSON.stringify(nextRules), nextActive, platformId, surveyId);
+
+      await writeAuditLog({
+        actorType: 'staff',
+        actorId: req.staffClaims!.sub,
+        platformId,
+        action: 'survey.update',
+        targetType: 'survey',
+        targetId: surveyId,
+        diff: body,
+      });
+
+      return sendOk(res, req, { id: surveyId, updated: true });
+    } catch (err) {
+      return next(err);
     }
-
-    const body = (req.body ?? {}) as Record<string, unknown>;
-    const nextTitle = typeof body.title === 'string' && body.title.trim() ? body.title.trim() : String(existing.title);
-    const nextReward = body.baseReward !== undefined ? Math.max(1, Math.trunc(Number(body.baseReward))) : Number(existing.base_reward);
-    const nextExp = body.baseExp !== undefined ? Math.max(0, Math.trunc(Number(body.baseExp))) : Number(existing.base_exp);
-    const nextMinutes = body.estimatedMinutes !== undefined ? Math.max(1, Math.trunc(Number(body.estimatedMinutes))) : Number(existing.estimated_minutes);
-    const nextRules = body.targetingRules !== undefined ? parseSurveyTargeting(body.targetingRules) : parseSurveyTargeting(existing.targeting_rules);
-    const nextActive = body.isActive !== undefined ? (body.isActive ? 1 : 0) : Number(existing.is_active);
-
-    db.prepare(`
-      UPDATE surveys
-      SET title = ?, base_reward = ?, base_exp = ?, estimated_minutes = ?, targeting_rules = ?, is_active = ?
-      WHERE platform_id = ? AND id = ?
-    `).run(nextTitle, nextReward, nextExp, nextMinutes, JSON.stringify(nextRules), nextActive, platformId, surveyId);
-
-    writeAuditLog({
-      actorType: 'staff',
-      actorId: req.staffClaims!.sub,
-      platformId,
-      action: 'survey.update',
-      targetType: 'survey',
-      targetId: surveyId,
-      diff: body,
-    });
-
-    return sendOk(res, req, { id: surveyId, updated: true });
   }
 );
 
 coreAdminRouter.delete(
   '/v1/admin/:platformId/surveys/:surveyId',
   requireStaffAuth(['super_admin', 'platform_admin', 'maintainer'], 'platformId'),
-  (req: RequestWithContext, res) => {
-    const { platformId, surveyId } = req.params;
-    const existing = db
-      .prepare(`SELECT id, title FROM surveys WHERE platform_id = ? AND id = ?`)
-      .get(platformId, surveyId) as { id: string; title: string } | undefined;
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId, surveyId } = req.params;
+      const existing = (await db
+        .prepare(`SELECT id, title FROM surveys WHERE platform_id = ? AND id = ?`)
+        .get(platformId, surveyId)) as { id: string; title: string } | undefined;
 
-    if (!existing) {
-      return sendError(res, req, 404, 'SURVEY_NOT_FOUND', 'Survey not found.');
+      if (!existing) {
+        return sendError(res, req, 404, 'SURVEY_NOT_FOUND', 'Survey not found.');
+      }
+
+      await db.prepare(`DELETE FROM surveys WHERE platform_id = ? AND id = ?`).run(platformId, surveyId);
+
+      await writeAuditLog({
+        actorType: 'staff',
+        actorId: req.staffClaims!.sub,
+        platformId,
+        action: 'survey.delete',
+        targetType: 'survey',
+        targetId: surveyId,
+        diff: { title: existing.title },
+      });
+
+      return sendOk(res, req, { id: surveyId, deleted: true });
+    } catch (err) {
+      return next(err);
     }
-
-    db.prepare(`DELETE FROM surveys WHERE platform_id = ? AND id = ?`).run(platformId, surveyId);
-
-    writeAuditLog({
-      actorType: 'staff',
-      actorId: req.staffClaims!.sub,
-      platformId,
-      action: 'survey.delete',
-      targetType: 'survey',
-      targetId: surveyId,
-      diff: { title: existing.title },
-    });
-
-    return sendOk(res, req, { id: surveyId, deleted: true });
   }
 );
 
@@ -1850,19 +1993,23 @@ coreAdminRouter.delete(
 coreAdminRouter.get(
   '/v1/admin/:platformId/internal-surveys',
   requireStaffAuth(undefined, 'platformId'),
-  (req: RequestWithContext, res) => {
-    const { platformId } = req.params;
-    return sendOk(res, req, listAdminInternalSurveys(platformId));
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId } = req.params;
+      return sendOk(res, req, await listAdminInternalSurveys(platformId));
+    } catch (err) {
+      return next(err);
+    }
   }
 );
 
 coreAdminRouter.get(
   '/v1/admin/:platformId/internal-surveys/:surveyId/responses',
   requireStaffAuth(undefined, 'platformId'),
-  (req: RequestWithContext, res) => {
+  async (req: RequestWithContext, res) => {
     const { platformId, surveyId } = req.params;
     try {
-      const data = getAdminInternalSurveyResponses(platformId, surveyId);
+      const data = await getAdminInternalSurveyResponses(platformId, surveyId);
       return sendOk(res, req, data);
     } catch (err) {
       if (err instanceof InternalSurveyError) {
@@ -1876,7 +2023,7 @@ coreAdminRouter.get(
 coreAdminRouter.post(
   '/v1/admin/:platformId/internal-surveys',
   requireStaffAuth(['super_admin', 'platform_admin', 'maintainer'], 'platformId'),
-  (req: RequestWithContext, res) => {
+  async (req: RequestWithContext, res) => {
     const { platformId } = req.params;
     const body = (req.body ?? {}) as Record<string, unknown>;
 
@@ -1885,10 +2032,10 @@ coreAdminRouter.post(
     }
 
     try {
-      const normalized = validateAndNormalizeInternalSurveyInput(body, platformId);
-      const created = createInternalSurvey(normalized, req.staffClaims!.sub);
+      const normalized = await validateAndNormalizeInternalSurveyInput(body, platformId);
+      const created = await createInternalSurvey(normalized, req.staffClaims!.sub);
 
-      writeAuditLog({
+      await writeAuditLog({
         actorType: 'staff',
         actorId: req.staffClaims!.sub,
         platformId: normalized.platformId,
@@ -1919,17 +2066,17 @@ coreAdminRouter.post(
 coreAdminRouter.post(
   '/v1/admin/:platformId/internal-surveys/seed-samples',
   requireStaffAuth(['super_admin'], 'platformId'),
-  (req: RequestWithContext, res) => {
+  async (req: RequestWithContext, res) => {
     const { platformId } = req.params;
-    const platform = db.prepare(`SELECT id FROM platforms WHERE id = ?`).get(platformId);
-    if (!platform) {
-      return sendError(res, req, 404, 'PLATFORM_NOT_FOUND', 'Platform not found.');
-    }
-
     try {
-      const result = seedSampleInternalSurveys(platformId, req.staffClaims!.sub);
+      const platform = await db.prepare(`SELECT id FROM platforms WHERE id = ?`).get(platformId);
+      if (!platform) {
+        return sendError(res, req, 404, 'PLATFORM_NOT_FOUND', 'Platform not found.');
+      }
+
+      const result = await seedSampleInternalSurveys(platformId, req.staffClaims!.sub);
       if (result.createdCount > 0) {
-        writeAuditLog({
+        await writeAuditLog({
           actorType: 'staff',
           actorId: req.staffClaims!.sub,
           platformId,
@@ -1956,49 +2103,49 @@ coreAdminRouter.post(
 coreAdminRouter.patch(
   '/v1/admin/:platformId/internal-surveys/:surveyId',
   requireStaffAuth(['super_admin', 'platform_admin', 'maintainer'], 'platformId'),
-  (req: RequestWithContext, res) => {
+  async (req: RequestWithContext, res) => {
     const { platformId, surveyId } = req.params;
-    const existing = getAdminInternalSurveyById(surveyId);
-
-    if (!existing || (existing.scope !== 'global' && existing.platformId !== platformId)) {
-      return sendError(res, req, 404, 'INTERNAL_SURVEY_NOT_FOUND', 'Internal survey not found.');
-    }
-
-    const body = (req.body ?? {}) as Record<string, unknown>;
-    const nextScope = typeof body.scope === 'string' ? body.scope : existing.scope;
-    if ((existing.scope === 'global' || nextScope === 'global') && req.staffClaims!.role !== 'super_admin') {
-      return sendError(res, req, 422, 'INSUFFICIENT_ROLE', 'Only super admins can modify global internal surveys.');
-    }
-
-    const mergedBody: Record<string, unknown> = {
-      scope: nextScope,
-      targetUserId: body.targetUserId !== undefined ? body.targetUserId : existing.targetUserId,
-      targetUserIdentifier: body.targetUserIdentifier,
-      title: body.title !== undefined ? body.title : existing.title,
-      description: body.description !== undefined ? body.description : existing.description,
-      rewardP: body.rewardP !== undefined ? body.rewardP : existing.rewardP,
-      rewardXp: body.rewardXp !== undefined ? body.rewardXp : existing.rewardXp,
-      screenoutRewardP: body.screenoutRewardP !== undefined ? body.screenoutRewardP : existing.screenoutRewardP,
-      screenoutRewardXp: body.screenoutRewardXp !== undefined ? body.screenoutRewardXp : existing.screenoutRewardXp,
-      screenoutMinPct: body.screenoutMinPct !== undefined ? body.screenoutMinPct : existing.screenoutMinPct,
-      estimatedMinutes: body.estimatedMinutes !== undefined ? body.estimatedMinutes : existing.estimatedMinutes,
-      quota: body.quota !== undefined ? body.quota : existing.quota,
-      qualityThreshold: body.qualityThreshold !== undefined ? body.qualityThreshold : existing.qualityThreshold,
-      expiresAt: body.expiresAt !== undefined ? body.expiresAt : existing.expiresAt,
-      isActive: body.isActive !== undefined ? body.isActive : existing.isActive,
-      isOnboarding: body.isOnboarding !== undefined ? body.isOnboarding : existing.isOnboarding,
-      onboardingProfileMapping:
-        body.onboardingProfileMapping !== undefined
-          ? body.onboardingProfileMapping
-          : existing.onboardingProfileMapping,
-      questions: body.questions !== undefined ? body.questions : existing.questions,
-    };
-
     try {
-      const normalized = validateAndNormalizeInternalSurveyInput(mergedBody, platformId);
-      const updated = updateInternalSurvey(surveyId, normalized);
+      const existing = await getAdminInternalSurveyById(surveyId);
 
-      writeAuditLog({
+      if (!existing || (existing.scope !== 'global' && existing.platformId !== platformId)) {
+        return sendError(res, req, 404, 'INTERNAL_SURVEY_NOT_FOUND', 'Internal survey not found.');
+      }
+
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const nextScope = typeof body.scope === 'string' ? body.scope : existing.scope;
+      if ((existing.scope === 'global' || nextScope === 'global') && req.staffClaims!.role !== 'super_admin') {
+        return sendError(res, req, 422, 'INSUFFICIENT_ROLE', 'Only super admins can modify global internal surveys.');
+      }
+
+      const mergedBody: Record<string, unknown> = {
+        scope: nextScope,
+        targetUserId: body.targetUserId !== undefined ? body.targetUserId : existing.targetUserId,
+        targetUserIdentifier: body.targetUserIdentifier,
+        title: body.title !== undefined ? body.title : existing.title,
+        description: body.description !== undefined ? body.description : existing.description,
+        rewardP: body.rewardP !== undefined ? body.rewardP : existing.rewardP,
+        rewardXp: body.rewardXp !== undefined ? body.rewardXp : existing.rewardXp,
+        screenoutRewardP: body.screenoutRewardP !== undefined ? body.screenoutRewardP : existing.screenoutRewardP,
+        screenoutRewardXp: body.screenoutRewardXp !== undefined ? body.screenoutRewardXp : existing.screenoutRewardXp,
+        screenoutMinPct: body.screenoutMinPct !== undefined ? body.screenoutMinPct : existing.screenoutMinPct,
+        estimatedMinutes: body.estimatedMinutes !== undefined ? body.estimatedMinutes : existing.estimatedMinutes,
+        quota: body.quota !== undefined ? body.quota : existing.quota,
+        qualityThreshold: body.qualityThreshold !== undefined ? body.qualityThreshold : existing.qualityThreshold,
+        expiresAt: body.expiresAt !== undefined ? body.expiresAt : existing.expiresAt,
+        isActive: body.isActive !== undefined ? body.isActive : existing.isActive,
+        isOnboarding: body.isOnboarding !== undefined ? body.isOnboarding : existing.isOnboarding,
+        onboardingProfileMapping:
+          body.onboardingProfileMapping !== undefined
+            ? body.onboardingProfileMapping
+            : existing.onboardingProfileMapping,
+        questions: body.questions !== undefined ? body.questions : existing.questions,
+      };
+
+      const normalized = await validateAndNormalizeInternalSurveyInput(mergedBody, platformId);
+      const updated = await updateInternalSurvey(surveyId, normalized);
+
+      await writeAuditLog({
         actorType: 'staff',
         actorId: req.staffClaims!.sub,
         platformId: updated.platformId,
@@ -2028,31 +2175,35 @@ coreAdminRouter.patch(
 coreAdminRouter.delete(
   '/v1/admin/:platformId/internal-surveys/:surveyId',
   requireStaffAuth(['super_admin', 'platform_admin', 'maintainer'], 'platformId'),
-  (req: RequestWithContext, res) => {
-    const { platformId, surveyId } = req.params;
-    const existing = getAdminInternalSurveyById(surveyId);
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId, surveyId } = req.params;
+      const existing = await getAdminInternalSurveyById(surveyId);
 
-    if (!existing || (existing.scope !== 'global' && existing.platformId !== platformId)) {
-      return sendError(res, req, 404, 'INTERNAL_SURVEY_NOT_FOUND', 'Internal survey not found.');
+      if (!existing || (existing.scope !== 'global' && existing.platformId !== platformId)) {
+        return sendError(res, req, 404, 'INTERNAL_SURVEY_NOT_FOUND', 'Internal survey not found.');
+      }
+
+      if (existing.scope === 'global' && req.staffClaims!.role !== 'super_admin') {
+        return sendError(res, req, 422, 'INSUFFICIENT_ROLE', 'Only super admins can delete global internal surveys.');
+      }
+
+      await db.prepare(`DELETE FROM internal_surveys WHERE id = ?`).run(surveyId);
+
+      await writeAuditLog({
+        actorType: 'staff',
+        actorId: req.staffClaims!.sub,
+        platformId: existing.platformId,
+        action: 'internal_survey.delete',
+        targetType: 'internal_survey',
+        targetId: surveyId,
+        diff: { scope: existing.scope, title: existing.title },
+      });
+
+      return sendOk(res, req, { id: surveyId, deleted: true });
+    } catch (err) {
+      return next(err);
     }
-
-    if (existing.scope === 'global' && req.staffClaims!.role !== 'super_admin') {
-      return sendError(res, req, 422, 'INSUFFICIENT_ROLE', 'Only super admins can delete global internal surveys.');
-    }
-
-    db.prepare(`DELETE FROM internal_surveys WHERE id = ?`).run(surveyId);
-
-    writeAuditLog({
-      actorType: 'staff',
-      actorId: req.staffClaims!.sub,
-      platformId: existing.platformId,
-      action: 'internal_survey.delete',
-      targetType: 'internal_survey',
-      targetId: surveyId,
-      diff: { scope: existing.scope, title: existing.title },
-    });
-
-    return sendOk(res, req, { id: surveyId, deleted: true });
   }
 );
 
@@ -2060,129 +2211,137 @@ coreAdminRouter.delete(
 coreAdminRouter.get(
   '/v1/admin/:platformId/onboarding',
   requireStaffAuth(undefined, 'platformId'),
-  (req: RequestWithContext, res) => {
-    const { platformId } = req.params;
-    const plat = db
-      .prepare(`SELECT id, onboarding_enabled, onboarding_survey_id, onboarding_funding_source FROM platforms WHERE id = ?`)
-      .get(platformId) as
-      | { id: string; onboarding_enabled?: number; onboarding_survey_id?: string | null; onboarding_funding_source?: string }
-      | undefined;
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId } = req.params;
+      const plat = (await db
+        .prepare(`SELECT id, onboarding_enabled, onboarding_survey_id, onboarding_funding_source FROM platforms WHERE id = ?`)
+        .get(platformId)) as
+        | { id: string; onboarding_enabled?: number; onboarding_survey_id?: string | null; onboarding_funding_source?: string }
+        | undefined;
 
-    if (!plat) {
-      return sendError(res, req, 404, 'PLATFORM_NOT_FOUND', 'Platform not found.');
+      if (!plat) {
+        return sendError(res, req, 404, 'PLATFORM_NOT_FOUND', 'Platform not found.');
+      }
+
+      const onboardingSurvey = plat.onboarding_survey_id
+        ? await getAdminInternalSurveyById(String(plat.onboarding_survey_id))
+        : null;
+
+      return sendOk(res, req, {
+        onboardingEnabled: Boolean(plat.onboarding_enabled),
+        onboardingSurveyId: plat.onboarding_survey_id ? String(plat.onboarding_survey_id) : null,
+        onboardingFundingSource: String(plat.onboarding_funding_source || 'perks_pool'),
+        onboardingSurvey,
+      });
+    } catch (err) {
+      return next(err);
     }
-
-    const onboardingSurvey = plat.onboarding_survey_id
-      ? getAdminInternalSurveyById(String(plat.onboarding_survey_id))
-      : null;
-
-    return sendOk(res, req, {
-      onboardingEnabled: Boolean(plat.onboarding_enabled),
-      onboardingSurveyId: plat.onboarding_survey_id ? String(plat.onboarding_survey_id) : null,
-      onboardingFundingSource: String(plat.onboarding_funding_source || 'perks_pool'),
-      onboardingSurvey,
-    });
   }
 );
 
 coreAdminRouter.patch(
   '/v1/admin/:platformId/onboarding',
   requireStaffAuth(['super_admin', 'platform_admin', 'maintainer'], 'platformId'),
-  (req: RequestWithContext, res) => {
-    const { platformId } = req.params;
-    const plat = db
-      .prepare(`SELECT id, onboarding_enabled, onboarding_survey_id, onboarding_funding_source FROM platforms WHERE id = ?`)
-      .get(platformId) as
-      | { id: string; onboarding_enabled?: number; onboarding_survey_id?: string | null; onboarding_funding_source?: string }
-      | undefined;
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId } = req.params;
+      const plat = (await db
+        .prepare(`SELECT id, onboarding_enabled, onboarding_survey_id, onboarding_funding_source FROM platforms WHERE id = ?`)
+        .get(platformId)) as
+        | { id: string; onboarding_enabled?: number; onboarding_survey_id?: string | null; onboarding_funding_source?: string }
+        | undefined;
 
-    if (!plat) {
-      return sendError(res, req, 404, 'PLATFORM_NOT_FOUND', 'Platform not found.');
-    }
-
-    const body = (req.body ?? {}) as Record<string, unknown>;
-    const nextEnabled =
-      body.onboardingEnabled !== undefined ? Boolean(body.onboardingEnabled) : Boolean(plat.onboarding_enabled);
-    const nextSurveyId =
-      body.onboardingSurveyId !== undefined
-        ? typeof body.onboardingSurveyId === 'string' && body.onboardingSurveyId.trim()
-          ? body.onboardingSurveyId.trim()
-          : null
-        : plat.onboarding_survey_id ?? null;
-
-    const ALLOWED_FUNDING_SOURCES = new Set(['perks_pool', 'surveys_pool', 'reserve_pool', 'master_balance']);
-    const nextFundingSource =
-      typeof body.onboardingFundingSource === 'string' && ALLOWED_FUNDING_SOURCES.has(body.onboardingFundingSource)
-        ? body.onboardingFundingSource
-        : String(plat.onboarding_funding_source || 'perks_pool');
-
-    if (nextSurveyId) {
-      const targetSurvey = getAdminInternalSurveyById(nextSurveyId);
-      if (!targetSurvey || (targetSurvey.scope !== 'global' && targetSurvey.platformId !== platformId)) {
-        return sendError(res, req, 404, 'INTERNAL_SURVEY_NOT_FOUND', 'Selected onboarding survey not found on this platform.');
+      if (!plat) {
+        return sendError(res, req, 404, 'PLATFORM_NOT_FOUND', 'Platform not found.');
       }
-      if (!targetSurvey.isOnboarding) {
-        db.prepare(`UPDATE internal_surveys SET is_onboarding = 1 WHERE id = ?`).run(nextSurveyId);
+
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const nextEnabled =
+        body.onboardingEnabled !== undefined ? Boolean(body.onboardingEnabled) : Boolean(plat.onboarding_enabled);
+      const nextSurveyId =
+        body.onboardingSurveyId !== undefined
+          ? typeof body.onboardingSurveyId === 'string' && body.onboardingSurveyId.trim()
+            ? body.onboardingSurveyId.trim()
+            : null
+          : plat.onboarding_survey_id ?? null;
+
+      const ALLOWED_FUNDING_SOURCES = new Set(['perks_pool', 'surveys_pool', 'reserve_pool', 'master_balance']);
+      const nextFundingSource =
+        typeof body.onboardingFundingSource === 'string' && ALLOWED_FUNDING_SOURCES.has(body.onboardingFundingSource)
+          ? body.onboardingFundingSource
+          : String(plat.onboarding_funding_source || 'perks_pool');
+
+      if (nextSurveyId) {
+        const targetSurvey = await getAdminInternalSurveyById(nextSurveyId);
+        if (!targetSurvey || (targetSurvey.scope !== 'global' && targetSurvey.platformId !== platformId)) {
+          return sendError(res, req, 404, 'INTERNAL_SURVEY_NOT_FOUND', 'Selected onboarding survey not found on this platform.');
+        }
+        if (!targetSurvey.isOnboarding) {
+          await db.prepare(`UPDATE internal_surveys SET is_onboarding = 1 WHERE id = ?`).run(nextSurveyId);
+        }
       }
-    }
 
-    if (nextEnabled && !nextSurveyId) {
-      return sendError(
-        res,
-        req,
-        400,
-        'ONBOARDING_SURVEY_REQUIRED',
-        'Select or create an onboarding survey before enabling mandatory onboarding.'
-      );
-    }
+      if (nextEnabled && !nextSurveyId) {
+        return sendError(
+          res,
+          req,
+          400,
+          'ONBOARDING_SURVEY_REQUIRED',
+          'Select or create an onboarding survey before enabling mandatory onboarding.'
+        );
+      }
 
-    db.prepare(
-      `UPDATE platforms
-       SET onboarding_enabled = ?,
-           onboarding_survey_id = ?,
-           onboarding_funding_source = ?
-       WHERE id = ?`
-    ).run(nextEnabled ? 1 : 0, nextSurveyId, nextFundingSource, platformId);
+      await db.prepare(
+        `UPDATE platforms
+         SET onboarding_enabled = ?,
+             onboarding_survey_id = ?,
+             onboarding_funding_source = ?
+         WHERE id = ?`
+      ).run(nextEnabled ? 1 : 0, nextSurveyId, nextFundingSource, platformId);
 
-    writeAuditLog({
-      actorType: 'staff',
-      actorId: req.staffClaims!.sub,
-      platformId,
-      action: 'platform.onboarding_update',
-      targetType: 'platform',
-      targetId: platformId,
-      diff: {
+      await writeAuditLog({
+        actorType: 'staff',
+        actorId: req.staffClaims!.sub,
+        platformId,
+        action: 'platform.onboarding_update',
+        targetType: 'platform',
+        targetId: platformId,
+        diff: {
+          onboardingEnabled: nextEnabled,
+          onboardingSurveyId: nextSurveyId,
+          onboardingFundingSource: nextFundingSource,
+        },
+      });
+
+      const onboardingSurvey = nextSurveyId ? await getAdminInternalSurveyById(nextSurveyId) : null;
+      return sendOk(res, req, {
         onboardingEnabled: nextEnabled,
         onboardingSurveyId: nextSurveyId,
         onboardingFundingSource: nextFundingSource,
-      },
-    });
-
-    const onboardingSurvey = nextSurveyId ? getAdminInternalSurveyById(nextSurveyId) : null;
-    return sendOk(res, req, {
-      onboardingEnabled: nextEnabled,
-      onboardingSurveyId: nextSurveyId,
-      onboardingFundingSource: nextFundingSource,
-      onboardingSurvey,
-    });
+        onboardingSurvey,
+      });
+    } catch (err) {
+      return next(err);
+    }
   }
 );
 
 coreAdminRouter.post(
   '/v1/admin/:platformId/onboarding/seed-default',
   requireStaffAuth(['super_admin', 'platform_admin', 'maintainer'], 'platformId'),
-  (req: RequestWithContext, res) => {
+  async (req: RequestWithContext, res) => {
     const { platformId } = req.params;
-    const plat = db.prepare(`SELECT id, onboarding_funding_source FROM platforms WHERE id = ?`).get(platformId) as
-      | { id: string; onboarding_funding_source?: string }
-      | undefined;
-    if (!plat) {
-      return sendError(res, req, 404, 'PLATFORM_NOT_FOUND', 'Platform not found.');
-    }
-
     try {
-      const survey = seedSampleOnboardingSurvey(platformId, req.staffClaims!.sub);
-      writeAuditLog({
+      const plat = (await db.prepare(`SELECT id, onboarding_funding_source FROM platforms WHERE id = ?`).get(platformId)) as
+        | { id: string; onboarding_funding_source?: string }
+        | undefined;
+      if (!plat) {
+        return sendError(res, req, 404, 'PLATFORM_NOT_FOUND', 'Platform not found.');
+      }
+
+      const survey = await seedSampleOnboardingSurvey(platformId, req.staffClaims!.sub);
+      await writeAuditLog({
         actorType: 'staff',
         actorId: req.staffClaims!.sub,
         platformId,
@@ -2216,453 +2375,485 @@ coreAdminRouter.post(
 coreAdminRouter.get(
   '/v1/admin/:platformId/finance',
   requireStaffAuth(undefined, 'platformId'),
-  (req: RequestWithContext, res) => {
-    const { platformId } = req.params;
-    const platform = db.prepare(`SELECT id FROM platforms WHERE id = ?`).get(platformId);
-    if (!platform) {
-      return sendError(res, req, 404, 'PLATFORM_NOT_FOUND', 'Platform not found.');
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId } = req.params;
+      const platform = await db.prepare(`SELECT id FROM platforms WHERE id = ?`).get(platformId);
+      if (!platform) {
+        return sendError(res, req, 404, 'PLATFORM_NOT_FOUND', 'Platform not found.');
+      }
+
+      const entryType =
+        typeof req.query.entryType === 'string' &&
+        (req.query.entryType === 'all' || (ALLOWED_FILTER_ENTRY_TYPES as string[]).includes(req.query.entryType))
+          ? req.query.entryType
+          : 'all';
+      const category = typeof req.query.category === 'string' ? req.query.category.trim() : 'all';
+      const pool =
+        typeof req.query.pool === 'string' &&
+        (req.query.pool === 'all' || (ALL_FINANCE_POOLS as string[]).includes(req.query.pool))
+          ? req.query.pool
+          : 'all';
+      const rawLimit = Number(req.query.limit ?? 80);
+      const limit = Number.isFinite(rawLimit) ? Math.max(10, Math.min(250, Math.trunc(rawLimit))) : 80;
+
+      return sendOk(res, req, await getPlatformFinanceSnapshot(platformId, { entryType, category, pool, limit }));
+    } catch (err) {
+      return next(err);
     }
-
-    const entryType =
-      typeof req.query.entryType === 'string' &&
-      (req.query.entryType === 'all' || (ALLOWED_FILTER_ENTRY_TYPES as string[]).includes(req.query.entryType))
-        ? req.query.entryType
-        : 'all';
-    const category = typeof req.query.category === 'string' ? req.query.category.trim() : 'all';
-    const pool =
-      typeof req.query.pool === 'string' &&
-      (req.query.pool === 'all' || (ALL_FINANCE_POOLS as string[]).includes(req.query.pool))
-        ? req.query.pool
-        : 'all';
-    const rawLimit = Number(req.query.limit ?? 80);
-    const limit = Number.isFinite(rawLimit) ? Math.max(10, Math.min(250, Math.trunc(rawLimit))) : 80;
-
-    return sendOk(res, req, getPlatformFinanceSnapshot(platformId, { entryType, category, pool, limit }));
   }
 );
 
 coreAdminRouter.post(
   '/v1/admin/:platformId/finance/adjust',
   requireStaffAuth(['super_admin', 'platform_admin'], 'platformId'),
-  (req: RequestWithContext, res) => {
-    const { platformId } = req.params;
-    const platform = db.prepare(`SELECT id FROM platforms WHERE id = ?`).get(platformId);
-    if (!platform) {
-      return sendError(res, req, 404, 'PLATFORM_NOT_FOUND', 'Platform not found.');
-    }
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId } = req.params;
+      const platform = await db.prepare(`SELECT id FROM platforms WHERE id = ?`).get(platformId);
+      if (!platform) {
+        return sendError(res, req, 404, 'PLATFORM_NOT_FOUND', 'Platform not found.');
+      }
 
-    const { mode, amountP, pool, category, reason, idempotencyKey } = req.body ?? {};
-    if (mode !== 'delta' && mode !== 'set_master') {
-      return sendError(res, req, 400, 'INVALID_MODE', 'Mode must be delta or set_master.');
-    }
+      const { mode, amountP, pool, category, reason, idempotencyKey } = req.body ?? {};
+      if (mode !== 'delta' && mode !== 'set_master') {
+        return sendError(res, req, 400, 'INVALID_MODE', 'Mode must be delta or set_master.');
+      }
 
-    const parsedAmount = Math.trunc(Number(amountP));
-    if (!Number.isFinite(parsedAmount) || Math.abs(parsedAmount) > 100_000_000) {
-      return sendError(res, req, 400, 'INVALID_AMOUNT', 'Amount must be a valid integer within bounds.');
-    }
-    if (mode === 'delta' && parsedAmount === 0) {
-      return sendError(res, req, 400, 'ZERO_DELTA', 'Adjustment amount cannot be zero.');
-    }
-    if (mode === 'set_master' && parsedAmount < 0) {
-      return sendError(res, req, 400, 'NEGATIVE_MASTER', 'Master bank balance cannot be set below 0.');
-    }
+      const parsedAmount = Math.trunc(Number(amountP));
+      if (!Number.isFinite(parsedAmount) || Math.abs(parsedAmount) > 100_000_000) {
+        return sendError(res, req, 400, 'INVALID_AMOUNT', 'Amount must be a valid integer within bounds.');
+      }
+      if (mode === 'delta' && parsedAmount === 0) {
+        return sendError(res, req, 400, 'ZERO_DELTA', 'Adjustment amount cannot be zero.');
+      }
+      if (mode === 'set_master' && parsedAmount < 0) {
+        return sendError(res, req, 400, 'NEGATIVE_MASTER', 'Master bank balance cannot be set below 0.');
+      }
 
-    const targetPool: FinancePoolKey = pool === undefined || pool === null || pool === '' ? 'reserve' : pool;
-    if (mode === 'delta' && !isAllocatableFinancePool(targetPool)) {
-      return sendError(res, req, 400, 'INVALID_POOL', 'Invalid target pool.');
-    }
+      const targetPool: FinancePoolKey = pool === undefined || pool === null || pool === '' ? 'reserve' : pool;
+      if (mode === 'delta' && !isAllocatableFinancePool(targetPool)) {
+        return sendError(res, req, 400, 'INVALID_POOL', 'Invalid target pool.');
+      }
 
-    const normalizedCategory = typeof category === 'string' ? category.trim() : '';
-    if (!(ALLOWED_OPS_CATEGORIES as string[]).includes(normalizedCategory)) {
-      return sendError(res, req, 400, 'INVALID_CATEGORY', 'Valid operational category is required.');
-    }
+      const normalizedCategory = typeof category === 'string' ? category.trim() : '';
+      if (!(ALLOWED_OPS_CATEGORIES as string[]).includes(normalizedCategory)) {
+        return sendError(res, req, 400, 'INVALID_CATEGORY', 'Valid operational category is required.');
+      }
 
-    if (typeof reason !== 'string' || reason.trim().length < 3) {
-      return sendError(res, req, 400, 'REASON_REQUIRED', 'Provide an audit reason (at least 3 characters).');
-    }
+      if (typeof reason !== 'string' || reason.trim().length < 3) {
+        return sendError(res, req, 400, 'REASON_REQUIRED', 'Provide an audit reason (at least 3 characters).');
+      }
 
-    const result = adjustMasterTreasuryBalance({
-      platformId,
-      mode,
-      amountP: parsedAmount,
-      pool: targetPool,
-      category: normalizedCategory as (typeof ALLOWED_OPS_CATEGORIES)[number],
-      reason: reason.trim(),
-      staffId: req.staffClaims!.sub,
-      idempotencyKey: typeof idempotencyKey === 'string' ? idempotencyKey : undefined,
-    });
-
-    writeAuditLog({
-      actorType: 'staff',
-      actorId: req.staffClaims!.sub,
-      platformId,
-      action: 'finance.master_adjust',
-      targetType: 'platform_treasury',
-      targetId: platformId,
-      diff: {
+      const result = await adjustMasterTreasuryBalance({
+        platformId,
         mode,
-        pool: result.pool,
         amountP: parsedAmount,
-        masterDeltaP: result.masterDeltaP,
-        masterBalanceAfterP: result.masterBalanceAfterP,
-        category: normalizedCategory,
+        pool: targetPool,
+        category: normalizedCategory as (typeof ALLOWED_OPS_CATEGORIES)[number],
         reason: reason.trim(),
-      },
-    });
+        staffId: req.staffClaims!.sub,
+        idempotencyKey: typeof idempotencyKey === 'string' ? idempotencyKey : undefined,
+      });
 
-    return sendOk(res, req, getPlatformFinanceSnapshot(platformId));
+      await writeAuditLog({
+        actorType: 'staff',
+        actorId: req.staffClaims!.sub,
+        platformId,
+        action: 'finance.master_adjust',
+        targetType: 'platform_treasury',
+        targetId: platformId,
+        diff: {
+          mode,
+          pool: result.pool,
+          amountP: parsedAmount,
+          masterDeltaP: result.masterDeltaP,
+          masterBalanceAfterP: result.masterBalanceAfterP,
+          category: normalizedCategory,
+          reason: reason.trim(),
+        },
+      });
+
+      return sendOk(res, req, await getPlatformFinanceSnapshot(platformId));
+    } catch (err) {
+      return next(err);
+    }
   }
 );
 
 coreAdminRouter.post(
   '/v1/admin/:platformId/finance/transfer',
   requireStaffAuth(['super_admin', 'platform_admin'], 'platformId'),
-  (req: RequestWithContext, res) => {
-    const { platformId } = req.params;
-    const platform = db.prepare(`SELECT id FROM platforms WHERE id = ?`).get(platformId);
-    if (!platform) {
-      return sendError(res, req, 404, 'PLATFORM_NOT_FOUND', 'Platform not found.');
-    }
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId } = req.params;
+      const platform = await db.prepare(`SELECT id FROM platforms WHERE id = ?`).get(platformId);
+      if (!platform) {
+        return sendError(res, req, 404, 'PLATFORM_NOT_FOUND', 'Platform not found.');
+      }
 
-    const { fromPool, toPool, amountP, reason, idempotencyKey } = req.body ?? {};
-    if (!isAllocatableFinancePool(fromPool) || !isAllocatableFinancePool(toPool)) {
-      return sendError(res, req, 400, 'INVALID_POOL', 'Choose valid source and destination pools.');
-    }
-    if (fromPool === toPool) {
-      return sendError(res, req, 400, 'SAME_POOL', 'Source and destination pools must be different.');
-    }
-    const parsedAmount = Math.trunc(Number(amountP));
-    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0 || parsedAmount > 100_000_000) {
-      return sendError(res, req, 400, 'INVALID_AMOUNT', 'Transfer amount must be a positive integer.');
-    }
-    if (typeof reason !== 'string' || reason.trim().length < 3) {
-      return sendError(res, req, 400, 'REASON_REQUIRED', 'Provide an audit reason (at least 3 characters).');
-    }
+      const { fromPool, toPool, amountP, reason, idempotencyKey } = req.body ?? {};
+      if (!isAllocatableFinancePool(fromPool) || !isAllocatableFinancePool(toPool)) {
+        return sendError(res, req, 400, 'INVALID_POOL', 'Choose valid source and destination pools.');
+      }
+      if (fromPool === toPool) {
+        return sendError(res, req, 400, 'SAME_POOL', 'Source and destination pools must be different.');
+      }
+      const parsedAmount = Math.trunc(Number(amountP));
+      if (!Number.isFinite(parsedAmount) || parsedAmount <= 0 || parsedAmount > 100_000_000) {
+        return sendError(res, req, 400, 'INVALID_AMOUNT', 'Transfer amount must be a positive integer.');
+      }
+      if (typeof reason !== 'string' || reason.trim().length < 3) {
+        return sendError(res, req, 400, 'REASON_REQUIRED', 'Provide an audit reason (at least 3 characters).');
+      }
 
-    const result = transferFinancePool({
-      platformId,
-      fromPool,
-      toPool,
-      amountP: parsedAmount,
-      reason: reason.trim(),
-      staffId: req.staffClaims!.sub,
-      idempotencyKey: typeof idempotencyKey === 'string' ? idempotencyKey : undefined,
-    });
-
-    writeAuditLog({
-      actorType: 'staff',
-      actorId: req.staffClaims!.sub,
-      platformId,
-      action: 'finance.pool_transfer',
-      targetType: 'platform_treasury',
-      targetId: platformId,
-      diff: {
-        fromPool: result.fromPool,
-        toPool: result.toPool,
-        amountP: result.amountP,
+      const result = await transferFinancePool({
+        platformId,
+        fromPool,
+        toPool,
+        amountP: parsedAmount,
         reason: reason.trim(),
-      },
-    });
+        staffId: req.staffClaims!.sub,
+        idempotencyKey: typeof idempotencyKey === 'string' ? idempotencyKey : undefined,
+      });
 
-    return sendOk(res, req, getPlatformFinanceSnapshot(platformId));
+      await writeAuditLog({
+        actorType: 'staff',
+        actorId: req.staffClaims!.sub,
+        platformId,
+        action: 'finance.pool_transfer',
+        targetType: 'platform_treasury',
+        targetId: platformId,
+        diff: {
+          fromPool: result.fromPool,
+          toPool: result.toPool,
+          amountP: result.amountP,
+          reason: reason.trim(),
+        },
+      });
+
+      return sendOk(res, req, await getPlatformFinanceSnapshot(platformId));
+    } catch (err) {
+      return next(err);
+    }
   }
 );
 
 coreAdminRouter.post(
   '/v1/admin/:platformId/finance/settle-3p',
   requireStaffAuth(['super_admin', 'platform_admin'], 'platformId'),
-  (req: RequestWithContext, res) => {
-    const { platformId } = req.params;
-    const platform = db.prepare(`SELECT id FROM platforms WHERE id = ?`).get(platformId);
-    if (!platform) {
-      return sendError(res, req, 404, 'PLATFORM_NOT_FOUND', 'Platform not found.');
-    }
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId } = req.params;
+      const platform = await db.prepare(`SELECT id FROM platforms WHERE id = ?`).get(platformId);
+      if (!platform) {
+        return sendError(res, req, 404, 'PLATFORM_NOT_FOUND', 'Platform not found.');
+      }
 
-    const { amountP, overflowPool, reason, idempotencyKey } = req.body ?? {};
-    const parsedAmount = Math.trunc(Number(amountP));
-    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0 || parsedAmount > 100_000_000) {
-      return sendError(res, req, 400, 'INVALID_AMOUNT', 'Settlement amount must be a positive integer.');
-    }
+      const { amountP, overflowPool, reason, idempotencyKey } = req.body ?? {};
+      const parsedAmount = Math.trunc(Number(amountP));
+      if (!Number.isFinite(parsedAmount) || parsedAmount <= 0 || parsedAmount > 100_000_000) {
+        return sendError(res, req, 400, 'INVALID_AMOUNT', 'Settlement amount must be a positive integer.');
+      }
 
-    const targetOverflow: FinancePoolKey =
-      overflowPool === undefined || overflowPool === null || overflowPool === '' ? 'reserve' : overflowPool;
-    if (!isAllocatableFinancePool(targetOverflow)) {
-      return sendError(res, req, 400, 'INVALID_POOL', 'Invalid overflow destination pool.');
-    }
+      const targetOverflow: FinancePoolKey =
+        overflowPool === undefined || overflowPool === null || overflowPool === '' ? 'reserve' : overflowPool;
+      if (!isAllocatableFinancePool(targetOverflow)) {
+        return sendError(res, req, 400, 'INVALID_POOL', 'Invalid overflow destination pool.');
+      }
 
-    if (typeof reason !== 'string' || reason.trim().length < 3) {
-      return sendError(res, req, 400, 'REASON_REQUIRED', 'Provide an audit reason (at least 3 characters).');
-    }
+      if (typeof reason !== 'string' || reason.trim().length < 3) {
+        return sendError(res, req, 400, 'REASON_REQUIRED', 'Provide an audit reason (at least 3 characters).');
+      }
 
-    const result = recordThirdPartySettlement({
-      platformId,
-      amountP: parsedAmount,
-      overflowPool: targetOverflow,
-      reason: reason.trim(),
-      staffId: req.staffClaims!.sub,
-      idempotencyKey: typeof idempotencyKey === 'string' ? idempotencyKey : undefined,
-    });
-
-    writeAuditLog({
-      actorType: 'staff',
-      actorId: req.staffClaims!.sub,
-      platformId,
-      action: 'finance.third_party_settlement',
-      targetType: 'platform_treasury',
-      targetId: platformId,
-      diff: {
+      const result = await recordThirdPartySettlement({
+        platformId,
         amountP: parsedAmount,
-        repaid3pP: result.repaid3pP,
-        remainderP: result.remainderP,
-        overflowPool: result.overflowPool,
+        overflowPool: targetOverflow,
         reason: reason.trim(),
-      },
-    });
+        staffId: req.staffClaims!.sub,
+        idempotencyKey: typeof idempotencyKey === 'string' ? idempotencyKey : undefined,
+      });
 
-    return sendOk(res, req, getPlatformFinanceSnapshot(platformId));
+      await writeAuditLog({
+        actorType: 'staff',
+        actorId: req.staffClaims!.sub,
+        platformId,
+        action: 'finance.third_party_settlement',
+        targetType: 'platform_treasury',
+        targetId: platformId,
+        diff: {
+          amountP: parsedAmount,
+          repaid3pP: result.repaid3pP,
+          remainderP: result.remainderP,
+          overflowPool: result.overflowPool,
+          reason: reason.trim(),
+        },
+      });
+
+      return sendOk(res, req, await getPlatformFinanceSnapshot(platformId));
+    } catch (err) {
+      return next(err);
+    }
   }
 );
 
 coreAdminRouter.put(
   '/v1/admin/:platformId/finance/thresholds',
   requireStaffAuth(['super_admin', 'platform_admin'], 'platformId'),
-  (req: RequestWithContext, res) => {
-    const { platformId } = req.params;
-    const platform = db.prepare(`SELECT id FROM platforms WHERE id = ?`).get(platformId);
-    if (!platform) {
-      return sendError(res, req, 404, 'PLATFORM_NOT_FOUND', 'Platform not found.');
-    }
-
-    const { gettingLowThresholdP, lowThresholdP, warningBasis, poolThresholds } = req.body ?? {};
-    const gettingLow = Math.trunc(Number(gettingLowThresholdP));
-    const low = Math.trunc(Number(lowThresholdP));
-
-    if (!Number.isFinite(gettingLow) || !Number.isFinite(low) || low < 0 || gettingLow < low || gettingLow > 100_000_000) {
-      return sendError(
-        res,
-        req,
-        400,
-        'INVALID_THRESHOLDS',
-        'Getting Low threshold must be greater than or equal to Low threshold (>= 0).'
-      );
-    }
-
-    let validatedPoolThresholds:
-      | Partial<Record<FinancePoolKey, { enabled: boolean; gettingLowThresholdP: number; lowThresholdP: number } | null>>
-      | undefined;
-
-    if (poolThresholds !== undefined && poolThresholds !== null) {
-      if (typeof poolThresholds !== 'object' || Array.isArray(poolThresholds)) {
-        return sendError(res, req, 400, 'INVALID_THRESHOLDS', 'poolThresholds must be an object keyed by pool.');
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId } = req.params;
+      const platform = await db.prepare(`SELECT id FROM platforms WHERE id = ?`).get(platformId);
+      if (!platform) {
+        return sendError(res, req, 404, 'PLATFORM_NOT_FOUND', 'Platform not found.');
       }
-      validatedPoolThresholds = {};
-      for (const [k, rawRule] of Object.entries(poolThresholds)) {
-        if (!isAnyFinancePool(k)) {
-          return sendError(res, req, 400, 'INVALID_POOL', `Unknown finance pool "${k}".`);
-        }
-        if (rawRule === null) {
-          validatedPoolThresholds[k] = null;
-          continue;
-        }
-        if (typeof rawRule !== 'object') {
-          return sendError(res, req, 400, 'INVALID_THRESHOLDS', `Invalid threshold rule for pool "${k}".`);
-        }
-        const r = rawRule as Record<string, unknown>;
-        const pGettingLow = Math.trunc(Number(r.gettingLowThresholdP ?? 0));
-        const pLow = Math.trunc(Number(r.lowThresholdP ?? 0));
-        const minAllowed = k === 'third_party' ? -100_000_000 : 0;
-        if (
-          !Number.isFinite(pGettingLow) ||
-          !Number.isFinite(pLow) ||
-          pLow < minAllowed ||
-          pGettingLow < pLow ||
-          pGettingLow > 100_000_000
-        ) {
-          return sendError(
-            res,
-            req,
-            400,
-            'INVALID_THRESHOLDS',
-            `Invalid thresholds for ${FINANCE_POOL_LABELS[k]}: Getting Low must be >= Low.`
-          );
-        }
-        validatedPoolThresholds[k] = {
-          enabled: Boolean(r.enabled ?? true),
-          gettingLowThresholdP: pGettingLow,
-          lowThresholdP: pLow,
-        };
+
+      const { gettingLowThresholdP, lowThresholdP, warningBasis, poolThresholds } = req.body ?? {};
+      const gettingLow = Math.trunc(Number(gettingLowThresholdP));
+      const low = Math.trunc(Number(lowThresholdP));
+
+      if (!Number.isFinite(gettingLow) || !Number.isFinite(low) || low < 0 || gettingLow < low || gettingLow > 100_000_000) {
+        return sendError(
+          res,
+          req,
+          400,
+          'INVALID_THRESHOLDS',
+          'Getting Low threshold must be greater than or equal to Low threshold (>= 0).'
+        );
       }
-    }
 
-    const basis = warningBasis === 'master_balance' ? 'master_balance' : 'available_balance';
+      let validatedPoolThresholds:
+        | Partial<Record<FinancePoolKey, { enabled: boolean; gettingLowThresholdP: number; lowThresholdP: number } | null>>
+        | undefined;
 
-    updateTreasuryThresholds({
-      platformId,
-      gettingLowThresholdP: gettingLow,
-      lowThresholdP: low,
-      warningBasis: basis,
-      ...(validatedPoolThresholds ? { poolThresholds: validatedPoolThresholds } : {}),
-      staffId: req.staffClaims!.sub,
-    });
+      if (poolThresholds !== undefined && poolThresholds !== null) {
+        if (typeof poolThresholds !== 'object' || Array.isArray(poolThresholds)) {
+          return sendError(res, req, 400, 'INVALID_THRESHOLDS', 'poolThresholds must be an object keyed by pool.');
+        }
+        validatedPoolThresholds = {};
+        for (const [k, rawRule] of Object.entries(poolThresholds)) {
+          if (!isAnyFinancePool(k)) {
+            return sendError(res, req, 400, 'INVALID_POOL', `Unknown finance pool "${k}".`);
+          }
+          if (rawRule === null) {
+            validatedPoolThresholds[k] = null;
+            continue;
+          }
+          if (typeof rawRule !== 'object') {
+            return sendError(res, req, 400, 'INVALID_THRESHOLDS', `Invalid threshold rule for pool "${k}".`);
+          }
+          const r = rawRule as Record<string, unknown>;
+          const pGettingLow = Math.trunc(Number(r.gettingLowThresholdP ?? 0));
+          const pLow = Math.trunc(Number(r.lowThresholdP ?? 0));
+          const minAllowed = k === 'third_party' ? -100_000_000 : 0;
+          if (
+            !Number.isFinite(pGettingLow) ||
+            !Number.isFinite(pLow) ||
+            pLow < minAllowed ||
+            pGettingLow < pLow ||
+            pGettingLow > 100_000_000
+          ) {
+            return sendError(
+              res,
+              req,
+              400,
+              'INVALID_THRESHOLDS',
+              `Invalid thresholds for ${FINANCE_POOL_LABELS[k]}: Getting Low must be >= Low.`
+            );
+          }
+          validatedPoolThresholds[k] = {
+            enabled: Boolean(r.enabled ?? true),
+            gettingLowThresholdP: pGettingLow,
+            lowThresholdP: pLow,
+          };
+        }
+      }
 
-    writeAuditLog({
-      actorType: 'staff',
-      actorId: req.staffClaims!.sub,
-      platformId,
-      action: 'finance.thresholds.update',
-      targetType: 'platform_treasury',
-      targetId: platformId,
-      diff: {
+      const basis = warningBasis === 'master_balance' ? 'master_balance' : 'available_balance';
+
+      await updateTreasuryThresholds({
+        platformId,
         gettingLowThresholdP: gettingLow,
         lowThresholdP: low,
         warningBasis: basis,
-        ...(validatedPoolThresholds ? { poolThresholdsUpdated: Object.keys(validatedPoolThresholds) } : {}),
-      },
-    });
+        ...(validatedPoolThresholds ? { poolThresholds: validatedPoolThresholds } : {}),
+        staffId: req.staffClaims!.sub,
+      });
 
-    return sendOk(res, req, getPlatformFinanceSnapshot(platformId));
+      await writeAuditLog({
+        actorType: 'staff',
+        actorId: req.staffClaims!.sub,
+        platformId,
+        action: 'finance.thresholds.update',
+        targetType: 'platform_treasury',
+        targetId: platformId,
+        diff: {
+          gettingLowThresholdP: gettingLow,
+          lowThresholdP: low,
+          warningBasis: basis,
+          ...(validatedPoolThresholds ? { poolThresholdsUpdated: Object.keys(validatedPoolThresholds) } : {}),
+        },
+      });
+
+      return sendOk(res, req, await getPlatformFinanceSnapshot(platformId));
+    } catch (err) {
+      return next(err);
+    }
   }
 );
 
 coreAdminRouter.put(
   '/v1/admin/:platformId/finance/thresholds/pools/:pool',
   requireStaffAuth(['super_admin', 'platform_admin'], 'platformId'),
-  (req: RequestWithContext, res) => {
-    const { platformId, pool } = req.params;
-    const platform = db.prepare(`SELECT id FROM platforms WHERE id = ?`).get(platformId);
-    if (!platform) {
-      return sendError(res, req, 404, 'PLATFORM_NOT_FOUND', 'Platform not found.');
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId, pool } = req.params;
+      const platform = await db.prepare(`SELECT id FROM platforms WHERE id = ?`).get(platformId);
+      if (!platform) {
+        return sendError(res, req, 404, 'PLATFORM_NOT_FOUND', 'Platform not found.');
+      }
+      if (!isAnyFinancePool(pool)) {
+        return sendError(res, req, 400, 'INVALID_POOL', 'Unknown finance pool.');
+      }
+
+      const { enabled = true, gettingLowThresholdP = 0, lowThresholdP = 0 } = req.body ?? {};
+      const gettingLow = Math.trunc(Number(gettingLowThresholdP));
+      const low = Math.trunc(Number(lowThresholdP));
+      const minAllowed = pool === 'third_party' ? -100_000_000 : 0;
+
+      if (
+        !Number.isFinite(gettingLow) ||
+        !Number.isFinite(low) ||
+        low < minAllowed ||
+        gettingLow < low ||
+        gettingLow > 100_000_000
+      ) {
+        return sendError(
+          res,
+          req,
+          400,
+          'INVALID_THRESHOLDS',
+          `Getting Low must be >= Low (${pool === 'third_party' ? 'negative floor allowed for 3P' : 'both >= 0'}).`
+        );
+      }
+
+      await upsertPoolWarningThreshold({
+        platformId,
+        pool,
+        enabled: Boolean(enabled),
+        gettingLowThresholdP: gettingLow,
+        lowThresholdP: low,
+        staffId: req.staffClaims!.sub,
+      });
+
+      await writeAuditLog({
+        actorType: 'staff',
+        actorId: req.staffClaims!.sub,
+        platformId,
+        action: 'finance.pool_threshold.upsert',
+        targetType: 'platform_treasury',
+        targetId: `${platformId}:${pool}`,
+        diff: { pool, enabled: Boolean(enabled), gettingLowThresholdP: gettingLow, lowThresholdP: low },
+      });
+
+      return sendOk(res, req, await getPlatformFinanceSnapshot(platformId));
+    } catch (err) {
+      return next(err);
     }
-    if (!isAnyFinancePool(pool)) {
-      return sendError(res, req, 400, 'INVALID_POOL', 'Unknown finance pool.');
-    }
-
-    const { enabled = true, gettingLowThresholdP = 0, lowThresholdP = 0 } = req.body ?? {};
-    const gettingLow = Math.trunc(Number(gettingLowThresholdP));
-    const low = Math.trunc(Number(lowThresholdP));
-    const minAllowed = pool === 'third_party' ? -100_000_000 : 0;
-
-    if (
-      !Number.isFinite(gettingLow) ||
-      !Number.isFinite(low) ||
-      low < minAllowed ||
-      gettingLow < low ||
-      gettingLow > 100_000_000
-    ) {
-      return sendError(
-        res,
-        req,
-        400,
-        'INVALID_THRESHOLDS',
-        `Getting Low must be >= Low (${pool === 'third_party' ? 'negative floor allowed for 3P' : 'both >= 0'}).`
-      );
-    }
-
-    upsertPoolWarningThreshold({
-      platformId,
-      pool,
-      enabled: Boolean(enabled),
-      gettingLowThresholdP: gettingLow,
-      lowThresholdP: low,
-      staffId: req.staffClaims!.sub,
-    });
-
-    writeAuditLog({
-      actorType: 'staff',
-      actorId: req.staffClaims!.sub,
-      platformId,
-      action: 'finance.pool_threshold.upsert',
-      targetType: 'platform_treasury',
-      targetId: `${platformId}:${pool}`,
-      diff: { pool, enabled: Boolean(enabled), gettingLowThresholdP: gettingLow, lowThresholdP: low },
-    });
-
-    return sendOk(res, req, getPlatformFinanceSnapshot(platformId));
   }
 );
 
 coreAdminRouter.delete(
   '/v1/admin/:platformId/finance/thresholds/pools/:pool',
   requireStaffAuth(['super_admin', 'platform_admin'], 'platformId'),
-  (req: RequestWithContext, res) => {
-    const { platformId, pool } = req.params;
-    const platform = db.prepare(`SELECT id FROM platforms WHERE id = ?`).get(platformId);
-    if (!platform) {
-      return sendError(res, req, 404, 'PLATFORM_NOT_FOUND', 'Platform not found.');
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId, pool } = req.params;
+      const platform = await db.prepare(`SELECT id FROM platforms WHERE id = ?`).get(platformId);
+      if (!platform) {
+        return sendError(res, req, 404, 'PLATFORM_NOT_FOUND', 'Platform not found.');
+      }
+      if (!isAnyFinancePool(pool)) {
+        return sendError(res, req, 400, 'INVALID_POOL', 'Unknown finance pool.');
+      }
+
+      await deletePoolWarningThreshold({
+        platformId,
+        pool,
+        staffId: req.staffClaims!.sub,
+      });
+
+      await writeAuditLog({
+        actorType: 'staff',
+        actorId: req.staffClaims!.sub,
+        platformId,
+        action: 'finance.pool_threshold.delete',
+        targetType: 'platform_treasury',
+        targetId: `${platformId}:${pool}`,
+        diff: { pool, deleted: true },
+      });
+
+      return sendOk(res, req, await getPlatformFinanceSnapshot(platformId));
+    } catch (err) {
+      return next(err);
     }
-    if (!isAnyFinancePool(pool)) {
-      return sendError(res, req, 400, 'INVALID_POOL', 'Unknown finance pool.');
-    }
-
-    deletePoolWarningThreshold({
-      platformId,
-      pool,
-      staffId: req.staffClaims!.sub,
-    });
-
-    writeAuditLog({
-      actorType: 'staff',
-      actorId: req.staffClaims!.sub,
-      platformId,
-      action: 'finance.pool_threshold.delete',
-      targetType: 'platform_treasury',
-      targetId: `${platformId}:${pool}`,
-      diff: { pool, deleted: true },
-    });
-
-    return sendOk(res, req, getPlatformFinanceSnapshot(platformId));
   }
 );
 
 coreAdminRouter.put(
   '/v1/admin/:platformId/finance/rates',
   requireStaffAuth(['super_admin', 'platform_admin'], 'platformId'),
-  (req: RequestWithContext, res) => {
-    const { platformId } = req.params;
-    const platform = db.prepare(`SELECT id FROM platforms WHERE id = ?`).get(platformId);
-    if (!platform) {
-      return sendError(res, req, 404, 'PLATFORM_NOT_FOUND', 'Platform not found.');
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId } = req.params;
+      const platform = await db.prepare(`SELECT id FROM platforms WHERE id = ?`).get(platformId);
+      if (!platform) {
+        return sendError(res, req, 404, 'PLATFORM_NOT_FOUND', 'Platform not found.');
+      }
+
+      const { pPerGbp, pPerEur, pPerUsd } = req.body ?? {};
+      const gbp = Number(pPerGbp);
+      const eur = Number(pPerEur);
+      const usd = Number(pPerUsd);
+
+      const validRate = (v: number) => Number.isFinite(v) && v >= 0.01 && v <= 1_000_000;
+      if (!validRate(gbp) || !validRate(eur) || !validRate(usd)) {
+        return sendError(
+          res,
+          req,
+          400,
+          'INVALID_RATES',
+          'Each currency valuation (P per £, €, $) must be a number between 0.01 and 1,000,000.'
+        );
+      }
+
+      await updateTreasuryRates({
+        platformId,
+        pPerGbp: gbp,
+        pPerEur: eur,
+        pPerUsd: usd,
+        staffId: req.staffClaims!.sub,
+      });
+
+      await writeAuditLog({
+        actorType: 'staff',
+        actorId: req.staffClaims!.sub,
+        platformId,
+        action: 'finance.rates.update',
+        targetType: 'platform_treasury',
+        targetId: platformId,
+        diff: {
+          pPerGbp: Math.round(gbp * 10000) / 10000,
+          pPerEur: Math.round(eur * 10000) / 10000,
+          pPerUsd: Math.round(usd * 10000) / 10000,
+        },
+      });
+
+      return sendOk(res, req, await getPlatformFinanceSnapshot(platformId));
+    } catch (err) {
+      return next(err);
     }
-
-    const { pPerGbp, pPerEur, pPerUsd } = req.body ?? {};
-    const gbp = Number(pPerGbp);
-    const eur = Number(pPerEur);
-    const usd = Number(pPerUsd);
-
-    const validRate = (v: number) => Number.isFinite(v) && v >= 0.01 && v <= 1_000_000;
-    if (!validRate(gbp) || !validRate(eur) || !validRate(usd)) {
-      return sendError(
-        res,
-        req,
-        400,
-        'INVALID_RATES',
-        'Each currency valuation (P per £, €, $) must be a number between 0.01 and 1,000,000.'
-      );
-    }
-
-    updateTreasuryRates({
-      platformId,
-      pPerGbp: gbp,
-      pPerEur: eur,
-      pPerUsd: usd,
-      staffId: req.staffClaims!.sub,
-    });
-
-    writeAuditLog({
-      actorType: 'staff',
-      actorId: req.staffClaims!.sub,
-      platformId,
-      action: 'finance.rates.update',
-      targetType: 'platform_treasury',
-      targetId: platformId,
-      diff: {
-        pPerGbp: Math.round(gbp * 10000) / 10000,
-        pPerEur: Math.round(eur * 10000) / 10000,
-        pPerUsd: Math.round(usd * 10000) / 10000,
-      },
-    });
-
-    return sendOk(res, req, getPlatformFinanceSnapshot(platformId));
   }
 );
 
@@ -2670,23 +2861,31 @@ coreAdminRouter.put(
 coreAdminRouter.get(
   '/v1/admin/analytics/global',
   requireStaffAuth(['super_admin']),
-  (req: RequestWithContext, res) => {
-    const rawRange = req.query.range ?? req.query.days ?? '30d';
-    return sendOk(res, req, getGlobalAnalyticsSnapshot(rawRange));
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const rawRange = req.query.range ?? req.query.days ?? '30d';
+      return sendOk(res, req, await getGlobalAnalyticsSnapshot(rawRange));
+    } catch (err) {
+      return next(err);
+    }
   }
 );
 
 coreAdminRouter.get(
   '/v1/admin/:platformId/analytics',
   requireStaffAuth(undefined, 'platformId'),
-  (req: RequestWithContext, res) => {
-    const { platformId } = req.params;
-    const rawRange = req.query.range ?? req.query.days ?? '30d';
-    const snapshot = getPlatformAnalyticsSnapshot(platformId, rawRange);
-    if (!snapshot) {
-      return sendError(res, req, 404, 'PLATFORM_NOT_FOUND', 'Platform not found.');
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId } = req.params;
+      const rawRange = req.query.range ?? req.query.days ?? '30d';
+      const snapshot = await getPlatformAnalyticsSnapshot(platformId, rawRange);
+      if (!snapshot) {
+        return sendError(res, req, 404, 'PLATFORM_NOT_FOUND', 'Platform not found.');
+      }
+      return sendOk(res, req, snapshot);
+    } catch (err) {
+      return next(err);
     }
-    return sendOk(res, req, snapshot);
   }
 );
 
@@ -2694,12 +2893,16 @@ coreAdminRouter.get(
 coreAdminRouter.get(
   '/v1/admin/audit-logs',
   requireStaffAuth(['super_admin', 'platform_admin']),
-  (req: RequestWithContext, res) => {
-    const platformFilter = typeof req.query.platformId === 'string' ? req.query.platformId : null;
-    const rows = platformFilter
-      ? db.prepare(`SELECT * FROM audit_logs WHERE platform_id = ? ORDER BY created_at DESC LIMIT 100`).all(platformFilter)
-      : db.prepare(`SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 100`).all();
-    return sendOk(res, req, rows);
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const platformFilter = typeof req.query.platformId === 'string' ? req.query.platformId : null;
+      const rows = platformFilter
+        ? await db.prepare(`SELECT * FROM audit_logs WHERE platform_id = ? ORDER BY created_at DESC LIMIT 100`).all(platformFilter)
+        : await db.prepare(`SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 100`).all();
+      return sendOk(res, req, rows);
+    } catch (err) {
+      return next(err);
+    }
   }
 );
 
@@ -2715,39 +2918,43 @@ function handleArenaError(res: any, req: RequestWithContext, err: unknown, fallb
 coreAdminRouter.get(
   '/v1/admin/:platformId/arena',
   requireStaffAuth(undefined, 'platformId'),
-  (req: RequestWithContext, res) => {
-    const { platformId } = req.params;
-    const platform = db.prepare(`SELECT id FROM platforms WHERE id = ?`).get(platformId);
-    if (!platform) return sendError(res, req, 404, 'PLATFORM_NOT_FOUND', 'Platform not found.');
-    return sendOk(res, req, getAdminArenaStudioSnapshot(platformId));
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId } = req.params;
+      const platform = await db.prepare(`SELECT id FROM platforms WHERE id = ?`).get(platformId);
+      if (!platform) return sendError(res, req, 404, 'PLATFORM_NOT_FOUND', 'Platform not found.');
+      return sendOk(res, req, await getAdminArenaStudioSnapshot(platformId));
+    } catch (err) {
+      return next(err);
+    }
   }
 );
 
 coreAdminRouter.patch(
   '/v1/admin/:platformId/arena/governance',
   requireStaffAuth(['super_admin', 'platform_admin', 'maintainer'], 'platformId'),
-  (req: RequestWithContext, res) => {
+  async (req: RequestWithContext, res) => {
     const { platformId } = req.params;
-    const platform = db.prepare(`SELECT id FROM platforms WHERE id = ?`).get(platformId);
-    if (!platform) return sendError(res, req, 404, 'PLATFORM_NOT_FOUND', 'Platform not found.');
-
-    const {
-      globalKillSwitchPaused,
-      refundUnstartedLobbies,
-      minInputIntervalMs,
-      autoHoldAnomalies,
-      autoSettleExpiredRooms,
-      sweepIntervalSec,
-      extraGraceBufferSec,
-      expiredPlayingEntryPolicy,
-      autoSettleAfterReplayReview,
-    } = req.body ?? {};
-    const staffId = req.staffClaims!.sub;
-
     try {
+      const platform = await db.prepare(`SELECT id FROM platforms WHERE id = ?`).get(platformId);
+      if (!platform) return sendError(res, req, 404, 'PLATFORM_NOT_FOUND', 'Platform not found.');
+
+      const {
+        globalKillSwitchPaused,
+        refundUnstartedLobbies,
+        minInputIntervalMs,
+        autoHoldAnomalies,
+        autoSettleExpiredRooms,
+        sweepIntervalSec,
+        extraGraceBufferSec,
+        expiredPlayingEntryPolicy,
+        autoSettleAfterReplayReview,
+      } = req.body ?? {};
+      const staffId = req.staffClaims!.sub;
+
       let killResult = { cancelledRoomsCount: 0, refundedTotalP: 0 };
       if (globalKillSwitchPaused !== undefined) {
-        const resKill = setArenaGlobalKillSwitch({
+        const resKill = await setArenaGlobalKillSwitch({
           platformId,
           paused: Boolean(globalKillSwitchPaused),
           refundUnstartedLobbies: Boolean(refundUnstartedLobbies),
@@ -2768,7 +2975,7 @@ coreAdminRouter.patch(
         expiredPlayingEntryPolicy !== undefined ||
         autoSettleAfterReplayReview !== undefined
       ) {
-        saveArenaGovernance(
+        await saveArenaGovernance(
           platformId,
           {
             ...(minInputIntervalMs !== undefined ? { minInputIntervalMs: Number(minInputIntervalMs) } : {}),
@@ -2787,7 +2994,7 @@ coreAdminRouter.patch(
         );
       }
 
-      writeAuditLog({
+      await writeAuditLog({
         actorType: 'staff',
         actorId: staffId,
         platformId,
@@ -2810,7 +3017,7 @@ coreAdminRouter.patch(
 
       return sendOk(res, req, {
         ...killResult,
-        snapshot: getAdminArenaStudioSnapshot(platformId),
+        snapshot: await getAdminArenaStudioSnapshot(platformId),
       });
     } catch (err) {
       return handleArenaError(res, req, err, 'ARENA_GOVERNANCE_FAILED', 'Could not update Arena governance settings.');
@@ -2821,19 +3028,19 @@ coreAdminRouter.patch(
 coreAdminRouter.post(
   '/v1/admin/:platformId/arena/sweep-expired',
   requireStaffAuth(['super_admin', 'platform_admin', 'maintainer'], 'platformId'),
-  (req: RequestWithContext, res) => {
+  async (req: RequestWithContext, res) => {
     const { platformId } = req.params;
-    const platform = db.prepare(`SELECT id FROM platforms WHERE id = ?`).get(platformId);
-    if (!platform) return sendError(res, req, 404, 'PLATFORM_NOT_FOUND', 'Platform not found.');
-
     try {
-      const summary = sweepExpiredArenaTournaments({
+      const platform = await db.prepare(`SELECT id FROM platforms WHERE id = ?`).get(platformId);
+      if (!platform) return sendError(res, req, 404, 'PLATFORM_NOT_FOUND', 'Platform not found.');
+
+      const summary = await sweepExpiredArenaTournaments({
         platformId,
         staffId: req.staffClaims!.sub,
         ignoreAutoDisabled: true,
       });
 
-      writeAuditLog({
+      await writeAuditLog({
         actorType: 'staff',
         actorId: req.staffClaims!.sub,
         platformId,
@@ -2852,7 +3059,7 @@ coreAdminRouter.post(
 
       return sendOk(res, req, {
         ...summary,
-        snapshot: getAdminArenaStudioSnapshot(platformId),
+        snapshot: await getAdminArenaStudioSnapshot(platformId),
       });
     } catch (err) {
       return handleArenaError(res, req, err, 'ARENA_SWEEP_FAILED', 'Could not run Arena deadline sweep.');
@@ -2863,11 +3070,11 @@ coreAdminRouter.post(
 coreAdminRouter.patch(
   '/v1/admin/:platformId/arena/games/:gameId',
   requireStaffAuth(['super_admin', 'platform_admin', 'maintainer'], 'platformId'),
-  (req: RequestWithContext, res) => {
+  async (req: RequestWithContext, res) => {
     const { platformId, gameId } = req.params;
     try {
-      const updated = updateArenaGame(platformId, gameId, req.body ?? {}, req.staffClaims!.sub);
-      writeAuditLog({
+      const updated = await updateArenaGame(platformId, gameId, req.body ?? {}, req.staffClaims!.sub);
+      await writeAuditLog({
         actorType: 'staff',
         actorId: req.staffClaims!.sub,
         platformId,
@@ -2876,7 +3083,7 @@ coreAdminRouter.patch(
         targetId: gameId,
         diff: req.body ?? {},
       });
-      return sendOk(res, req, { game: updated, snapshot: getAdminArenaStudioSnapshot(platformId) });
+      return sendOk(res, req, { game: updated, snapshot: await getAdminArenaStudioSnapshot(platformId) });
     } catch (err) {
       return handleArenaError(res, req, err, 'ARENA_GAME_UPDATE_FAILED', 'Could not update arena game.');
     }
@@ -2886,11 +3093,11 @@ coreAdminRouter.patch(
 coreAdminRouter.post(
   '/v1/admin/:platformId/arena/modes',
   requireStaffAuth(['super_admin', 'platform_admin', 'maintainer'], 'platformId'),
-  (req: RequestWithContext, res) => {
+  async (req: RequestWithContext, res) => {
     const { platformId } = req.params;
     try {
-      const mode = upsertArenaMode(platformId, req.body ?? {}, req.staffClaims!.sub);
-      writeAuditLog({
+      const mode = await upsertArenaMode(platformId, req.body ?? {}, req.staffClaims!.sub);
+      await writeAuditLog({
         actorType: 'staff',
         actorId: req.staffClaims!.sub,
         platformId,
@@ -2899,7 +3106,7 @@ coreAdminRouter.post(
         targetId: mode.id,
         diff: { title: mode.title, format: mode.format, minEntrants: mode.minEntrants, maxEntrants: mode.maxEntrants },
       });
-      return sendOk(res, req, { mode, snapshot: getAdminArenaStudioSnapshot(platformId) }, req.body?.id ? 200 : 201);
+      return sendOk(res, req, { mode, snapshot: await getAdminArenaStudioSnapshot(platformId) }, req.body?.id ? 200 : 201);
     } catch (err) {
       return handleArenaError(res, req, err, 'ARENA_MODE_SAVE_FAILED', 'Could not save competition mode.');
     }
@@ -2909,11 +3116,11 @@ coreAdminRouter.post(
 coreAdminRouter.delete(
   '/v1/admin/:platformId/arena/modes/:modeId',
   requireStaffAuth(['super_admin', 'platform_admin', 'maintainer'], 'platformId'),
-  (req: RequestWithContext, res) => {
+  async (req: RequestWithContext, res) => {
     const { platformId, modeId } = req.params;
     try {
-      const result = deleteArenaMode(platformId, modeId);
-      writeAuditLog({
+      const result = await deleteArenaMode(platformId, modeId);
+      await writeAuditLog({
         actorType: 'staff',
         actorId: req.staffClaims!.sub,
         platformId,
@@ -2922,7 +3129,7 @@ coreAdminRouter.delete(
         targetId: modeId,
         diff: { archived: result.archived },
       });
-      return sendOk(res, req, { deleted: !result.archived, archived: result.archived, snapshot: getAdminArenaStudioSnapshot(platformId) });
+      return sendOk(res, req, { deleted: !result.archived, archived: result.archived, snapshot: await getAdminArenaStudioSnapshot(platformId) });
     } catch (err) {
       return handleArenaError(res, req, err, 'ARENA_MODE_DELETE_FAILED', 'Could not delete competition mode.');
     }
@@ -2932,11 +3139,11 @@ coreAdminRouter.delete(
 coreAdminRouter.post(
   '/v1/admin/:platformId/arena/tiers',
   requireStaffAuth(['super_admin', 'platform_admin', 'maintainer'], 'platformId'),
-  (req: RequestWithContext, res) => {
+  async (req: RequestWithContext, res) => {
     const { platformId } = req.params;
     try {
-      const tier = upsertArenaTier(platformId, req.body ?? {}, req.staffClaims!.sub);
-      writeAuditLog({
+      const tier = await upsertArenaTier(platformId, req.body ?? {}, req.staffClaims!.sub);
+      await writeAuditLog({
         actorType: 'staff',
         actorId: req.staffClaims!.sub,
         platformId,
@@ -2951,7 +3158,7 @@ coreAdminRouter.post(
           maxGuaranteedLiabilityP: tier.maxGuaranteedLiabilityP,
         },
       });
-      return sendOk(res, req, { tier, snapshot: getAdminArenaStudioSnapshot(platformId) }, req.body?.id ? 200 : 201);
+      return sendOk(res, req, { tier, snapshot: await getAdminArenaStudioSnapshot(platformId) }, req.body?.id ? 200 : 201);
     } catch (err) {
       return handleArenaError(res, req, err, 'ARENA_TIER_SAVE_FAILED', 'Could not save entry tier.');
     }
@@ -2961,11 +3168,11 @@ coreAdminRouter.post(
 coreAdminRouter.delete(
   '/v1/admin/:platformId/arena/tiers/:tierId',
   requireStaffAuth(['super_admin', 'platform_admin', 'maintainer'], 'platformId'),
-  (req: RequestWithContext, res) => {
+  async (req: RequestWithContext, res) => {
     const { platformId, tierId } = req.params;
     try {
-      const result = deleteArenaTier(platformId, tierId);
-      writeAuditLog({
+      const result = await deleteArenaTier(platformId, tierId);
+      await writeAuditLog({
         actorType: 'staff',
         actorId: req.staffClaims!.sub,
         platformId,
@@ -2974,7 +3181,7 @@ coreAdminRouter.delete(
         targetId: tierId,
         diff: { archived: result.archived },
       });
-      return sendOk(res, req, { deleted: !result.archived, archived: result.archived, snapshot: getAdminArenaStudioSnapshot(platformId) });
+      return sendOk(res, req, { deleted: !result.archived, archived: result.archived, snapshot: await getAdminArenaStudioSnapshot(platformId) });
     } catch (err) {
       return handleArenaError(res, req, err, 'ARENA_TIER_DELETE_FAILED', 'Could not delete entry tier.');
     }
@@ -2984,15 +3191,15 @@ coreAdminRouter.delete(
 coreAdminRouter.post(
   '/v1/admin/:platformId/arena/tournaments',
   requireStaffAuth(['super_admin', 'platform_admin', 'maintainer'], 'platformId'),
-  (req: RequestWithContext, res) => {
+  async (req: RequestWithContext, res) => {
     const { platformId } = req.params;
     const { tierId, title } = req.body ?? {};
     if (typeof tierId !== 'string' || !tierId.trim()) {
       return sendError(res, req, 400, 'TIER_ID_REQUIRED', 'tierId is required to open a competition room.');
     }
     try {
-      const tournament = spawnArenaTournament({ platformId, tierId: tierId.trim(), title });
-      writeAuditLog({
+      const tournament = await spawnArenaTournament({ platformId, tierId: tierId.trim(), title });
+      await writeAuditLog({
         actorType: 'staff',
         actorId: req.staffClaims!.sub,
         platformId,
@@ -3001,7 +3208,7 @@ coreAdminRouter.post(
         targetId: tournament.id,
         diff: { title: tournament.title, tierId, maxEntrants: tournament.maxEntrants },
       });
-      return sendOk(res, req, { tournament, snapshot: getAdminArenaStudioSnapshot(platformId) }, 201);
+      return sendOk(res, req, { tournament, snapshot: await getAdminArenaStudioSnapshot(platformId) }, 201);
     } catch (err) {
       return handleArenaError(res, req, err, 'ARENA_SPAWN_FAILED', 'Could not open competition room.');
     }
@@ -3011,20 +3218,20 @@ coreAdminRouter.post(
 coreAdminRouter.post(
   '/v1/admin/:platformId/arena/tournaments/:tournamentId/cancel-refund',
   requireStaffAuth(['super_admin', 'platform_admin'], 'platformId'),
-  (req: RequestWithContext, res) => {
+  async (req: RequestWithContext, res) => {
     const { platformId, tournamentId } = req.params;
     const reason =
       typeof req.body?.reason === 'string' && req.body.reason.trim()
         ? req.body.reason.trim()
         : 'Staff Cancelled & 100% Refunded';
     try {
-      const result = cancelAndRefundArenaTournament({
+      const result = await cancelAndRefundArenaTournament({
         platformId,
         tournamentId,
         reason,
         staffId: req.staffClaims!.sub,
       });
-      writeAuditLog({
+      await writeAuditLog({
         actorType: 'staff',
         actorId: req.staffClaims!.sub,
         platformId,
@@ -3033,7 +3240,7 @@ coreAdminRouter.post(
         targetId: tournamentId,
         diff: { reason, refundedCount: result.refundedCount, refundedTotalP: result.refundedTotalP },
       });
-      return sendOk(res, req, { ...result, snapshot: getAdminArenaStudioSnapshot(platformId) });
+      return sendOk(res, req, { ...result, snapshot: await getAdminArenaStudioSnapshot(platformId) });
     } catch (err) {
       return handleArenaError(res, req, err, 'ARENA_CANCEL_FAILED', 'Could not cancel and refund room.');
     }
@@ -3043,18 +3250,18 @@ coreAdminRouter.post(
 coreAdminRouter.post(
   '/v1/admin/:platformId/arena/tournaments/:tournamentId/force-settle',
   requireStaffAuth(['super_admin', 'platform_admin'], 'platformId'),
-  (req: RequestWithContext, res) => {
+  async (req: RequestWithContext, res) => {
     const { platformId, tournamentId } = req.params;
     const { payoutsOverride, note } = req.body ?? {};
     try {
-      const result = settleArenaTournamentCore({
+      const result = await settleArenaTournamentCore({
         platformId,
         tournamentId,
         payoutsOverride: Array.isArray(payoutsOverride) ? payoutsOverride : undefined,
         staffId: req.staffClaims!.sub,
         note: typeof note === 'string' ? note.trim() : 'Staff Force Settlement',
       });
-      writeAuditLog({
+      await writeAuditLog({
         actorType: 'staff',
         actorId: req.staffClaims!.sub,
         platformId,
@@ -3063,7 +3270,7 @@ coreAdminRouter.post(
         targetId: tournamentId,
         diff: { paidP: result.paidP, releasedP: result.releasedP, rakeP: result.rakeP, subsidyUsedP: result.subsidyUsedP },
       });
-      return sendOk(res, req, { ...result, snapshot: getAdminArenaStudioSnapshot(platformId) });
+      return sendOk(res, req, { ...result, snapshot: await getAdminArenaStudioSnapshot(platformId) });
     } catch (err) {
       return handleArenaError(res, req, err, 'ARENA_SETTLE_FAILED', 'Could not settle competition room.');
     }
@@ -3073,21 +3280,21 @@ coreAdminRouter.post(
 coreAdminRouter.post(
   '/v1/admin/:platformId/arena/replays/:replayId/review',
   requireStaffAuth(['super_admin', 'platform_admin', 'maintainer'], 'platformId'),
-  (req: RequestWithContext, res) => {
+  async (req: RequestWithContext, res) => {
     const { platformId, replayId } = req.params;
     const { decision, note } = req.body ?? {};
     if (decision !== 'approve' && decision !== 'void') {
       return sendError(res, req, 400, 'INVALID_DECISION', 'Decision must be "approve" or "void".');
     }
     try {
-      const replay = reviewArenaReplay({
+      const replay = await reviewArenaReplay({
         platformId,
         replayId,
         decision,
         note: typeof note === 'string' ? note : '',
         staffId: req.staffClaims!.sub,
       });
-      writeAuditLog({
+      await writeAuditLog({
         actorType: 'staff',
         actorId: req.staffClaims!.sub,
         platformId,
@@ -3096,7 +3303,7 @@ coreAdminRouter.post(
         targetId: replayId,
         diff: { entryId: replay.entryId, decision, note: note ?? '' },
       });
-      return sendOk(res, req, { replay, snapshot: getAdminArenaStudioSnapshot(platformId) });
+      return sendOk(res, req, { replay, snapshot: await getAdminArenaStudioSnapshot(platformId) });
     } catch (err) {
       return handleArenaError(res, req, err, 'ARENA_REPLAY_REVIEW_FAILED', 'Could not review replay.');
     }
@@ -3106,11 +3313,11 @@ coreAdminRouter.post(
 coreAdminRouter.post(
   '/v1/admin/:platformId/arena/legal-docs',
   requireStaffAuth(['super_admin', 'platform_admin'], 'platformId'),
-  (req: RequestWithContext, res) => {
+  async (req: RequestWithContext, res) => {
     const { platformId } = req.params;
     try {
-      const doc = publishArenaLegalDoc(platformId, req.body ?? {}, req.staffClaims!.sub);
-      writeAuditLog({
+      const doc = await publishArenaLegalDoc(platformId, req.body ?? {}, req.staffClaims!.sub);
+      await writeAuditLog({
         actorType: 'staff',
         actorId: req.staffClaims!.sub,
         platformId,
@@ -3119,11 +3326,100 @@ coreAdminRouter.post(
         targetId: doc.id,
         diff: { docType: doc.docType, gameId: doc.gameId, version: doc.version, title: doc.title },
       });
-      return sendOk(res, req, { doc, snapshot: getAdminArenaStudioSnapshot(platformId) }, 201);
+      return sendOk(res, req, { doc, snapshot: await getAdminArenaStudioSnapshot(platformId) }, 201);
     } catch (err) {
       return handleArenaError(res, req, err, 'ARENA_LEGAL_PUBLISH_FAILED', 'Could not publish legal document.');
     }
   }
 );
+
+// 3P Surveys Studio (Global Defaults + Platform Overrides + Redacted Postback Event Log)
+coreAdminRouter.get(
+  '/v1/admin/3p-surveys/overview',
+  requireStaffAuth(),
+  async (req: RequestWithContext, res) => {
+    const rawScope = typeof req.query.scope === 'string' && req.query.scope.trim() ? req.query.scope.trim() : 'global';
+    const claims = req.staffClaims!;
+    if (rawScope !== 'global' && claims.role !== 'super_admin' && !claims.assignedPlatforms.includes(rawScope)) {
+      return sendError(res, req, 403, 'PLATFORM_ACCESS_DENIED', 'You do not have access to this platform.');
+    }
+    try {
+      return sendOk(res, req, await getAdminThirdPartyOverview(rawScope));
+    } catch (err) {
+      if (err instanceof Error && err.message === 'PLATFORM_NOT_FOUND') {
+        return sendError(res, req, 404, 'PLATFORM_NOT_FOUND', 'Platform not found.');
+      }
+      return sendError(res, req, 500, 'THIRD_PARTY_OVERVIEW_FAILED', 'Failed to load 3P Surveys overview.');
+    }
+  }
+);
+
+coreAdminRouter.put(
+  '/v1/admin/3p-surveys/config',
+  requireStaffAuth(['super_admin', 'platform_admin', 'maintainer']),
+  async (req: RequestWithContext, res) => {
+    const body = req.body ?? {};
+    const scope = typeof body.scope === 'string' && body.scope.trim() ? body.scope.trim() : 'global';
+    const claims = req.staffClaims!;
+
+    if (scope === 'global' && claims.role !== 'super_admin') {
+      return sendError(res, req, 403, 'SUPER_ADMIN_REQUIRED', 'Only super_admin can edit global 3P defaults.');
+    }
+    if (scope !== 'global' && claims.role !== 'super_admin' && !claims.assignedPlatforms.includes(scope)) {
+      return sendError(res, req, 403, 'PLATFORM_ACCESS_DENIED', 'You do not have access to this platform.');
+    }
+
+    try {
+      const updated = await updateThirdPartyConfig(
+        {
+          scope,
+          masterGate: body.masterGate,
+          masterXp: body.masterXp,
+          providers: body.providers,
+        },
+        claims.sub
+      );
+      return sendOk(res, req, updated);
+    } catch (err) {
+      if (err instanceof Error && err.message === 'PLATFORM_NOT_FOUND') {
+        return sendError(res, req, 404, 'PLATFORM_NOT_FOUND', 'Platform not found.');
+      }
+      return sendError(res, req, 500, 'THIRD_PARTY_SAVE_FAILED', 'Failed to save 3P Surveys configuration.');
+    }
+  }
+);
+
+coreAdminRouter.get(
+  '/v1/admin/3p-surveys/postbacks',
+  requireStaffAuth(),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const claims = req.staffClaims!;
+      const allowedPlatformIds = claims.role === 'super_admin' ? null : claims.assignedPlatforms;
+      const platformId = typeof req.query.platformId === 'string' ? req.query.platformId.trim() : undefined;
+      const provider = typeof req.query.provider === 'string' ? req.query.provider.trim() : undefined;
+      const status = typeof req.query.status === 'string' ? req.query.status.trim() : undefined;
+      const search = typeof req.query.search === 'string' ? req.query.search.trim() : undefined;
+      const limit = typeof req.query.limit === 'string' ? Number(req.query.limit) : undefined;
+
+      return sendOk(
+        res,
+        req,
+        await listAdminPostbackEvents({
+          allowedPlatformIds,
+          platformId,
+          provider,
+          status,
+          search,
+          limit,
+        })
+      );
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+
 
 

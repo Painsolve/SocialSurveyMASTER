@@ -10,6 +10,7 @@ import { ensureDevTreasuryPrefill, recordPlatformFinanceEvent } from './finance.
 
 export type LedgerTxType =
   | 'survey_credit'
+  | 'survey_reversal'
   | 'perk_credit'
   | 'level_reward'
   | 'referral_bonus'
@@ -43,29 +44,29 @@ export interface LedgerMutationResult {
   levelAfter: number;
 }
 
-export function processAutoGrantedLevelRewards(platformId: string, userId: string): {
+export async function processAutoGrantedLevelRewards(platformId: string, userId: string): Promise<{
   grantedCount: number;
   balanceAfter?: number;
   xpAfter?: number;
   levelAfter?: number;
-} {
+}> {
   let grantedCount = 0;
   let lastSnapshot: { balance: number; xp: number; level: number } | undefined;
 
   for (let pass = 0; pass < 5; pass += 1) {
-    const userRow = db
+    const userRow = (await db
       .prepare(`SELECT balance, xp, level FROM platform_users WHERE platform_id = ? AND id = ?`)
-      .get(platformId, userId) as { balance: number; xp: number; level: number } | undefined;
+      .get(platformId, userId)) as { balance: number; xp: number; level: number } | undefined;
 
     if (!userRow) break;
     lastSnapshot = userRow;
 
-    const pending = getPendingAutoGrantRewards(platformId, userId, userRow.level);
+    const pending = await getPendingAutoGrantRewards(platformId, userId, userRow.level);
     if (pending.length === 0) break;
 
     let awardedXpThisPass = false;
     for (const item of pending) {
-      const inserted = recordLevelRewardClaim({
+      const inserted = await recordLevelRewardClaim({
         platformId,
         userId,
         levelNumber: item.levelNumber,
@@ -75,7 +76,7 @@ export function processAutoGrantedLevelRewards(platformId: string, userId: strin
       if (!inserted) continue;
 
       if (item.creditAmount > 0 || item.creditXp > 0) {
-        const res = executeAtomicLedgerMutation({
+        const res = await executeAtomicLedgerMutation({
           platformId,
           userId,
           txType: 'level_reward',
@@ -95,7 +96,7 @@ export function processAutoGrantedLevelRewards(platformId: string, userId: strin
         lastSnapshot = { balance: res.balanceAfter, xp: res.xpAfter, level: res.levelAfter };
         if (item.creditXp > 0) awardedXpThisPass = true;
         if (!res.duplicate && item.creditAmount > 0) {
-          recordPlatformFinanceEvent({
+          await recordPlatformFinanceEvent({
             platformId,
             entryType: 'level_reward_payout',
             category: 'level_reward',
@@ -130,15 +131,15 @@ export function processAutoGrantedLevelRewards(platformId: string, userId: strin
   };
 }
 
-export function executeAtomicLedgerMutation(input: LedgerMutationInput): LedgerMutationResult {
-  const existing = db
+export async function executeAtomicLedgerMutation(input: LedgerMutationInput): Promise<LedgerMutationResult> {
+  const existing = (await db
     .prepare(`SELECT id, balance_after FROM ledger_transactions WHERE platform_id = ? AND idempotency_key = ?`)
-    .get(input.platformId, input.idempotencyKey) as { id: string; balance_after: number } | undefined;
+    .get(input.platformId, input.idempotencyKey)) as { id: string; balance_after: number } | undefined;
 
   if (existing) {
-    const userRow = db
+    const userRow = (await db
       .prepare(`SELECT balance, xp, level FROM platform_users WHERE id = ? AND platform_id = ?`)
-      .get(input.userId, input.platformId) as { balance: number; xp: number; level: number } | undefined;
+      .get(input.userId, input.platformId)) as { balance: number; xp: number; level: number } | undefined;
     return {
       id: existing.id,
       duplicate: true,
@@ -148,21 +149,18 @@ export function executeAtomicLedgerMutation(input: LedgerMutationInput): LedgerM
     };
   }
 
-  let committedResult: LedgerMutationResult | null = null;
   let actualXpDelta = 0;
 
-  db.exec('BEGIN IMMEDIATE');
-  try {
+  const committedResult = await db.transaction(async (): Promise<LedgerMutationResult> => {
     // Re-check inside transaction lock
-    const insideExisting = db
+    const insideExisting = (await db
       .prepare(`SELECT id, balance_after FROM ledger_transactions WHERE platform_id = ? AND idempotency_key = ?`)
-      .get(input.platformId, input.idempotencyKey) as { id: string; balance_after: number } | undefined;
+      .get(input.platformId, input.idempotencyKey)) as { id: string; balance_after: number } | undefined;
 
     if (insideExisting) {
-      db.exec('COMMIT');
-      const userRow = db
+      const userRow = (await db
         .prepare(`SELECT balance, xp, level FROM platform_users WHERE id = ? AND platform_id = ?`)
-        .get(input.userId, input.platformId) as { balance: number; xp: number; level: number };
+        .get(input.userId, input.platformId)) as { balance: number; xp: number; level: number };
       return {
         id: insideExisting.id,
         duplicate: true,
@@ -172,71 +170,64 @@ export function executeAtomicLedgerMutation(input: LedgerMutationInput): LedgerM
       };
     }
 
-    const user = db
+    const user = (await db
       .prepare(`SELECT balance, xp FROM platform_users WHERE id = ? AND platform_id = ?`)
-      .get(input.userId, input.platformId) as { balance: number; xp: number } | undefined;
+      .get(input.userId, input.platformId)) as { balance: number; xp: number } | undefined;
 
     if (!user) {
       throw new Error('USER_NOT_FOUND');
     }
 
-    const newBalance = user.balance + Math.trunc(input.amount);
+    const newBalance = Number(user.balance) + Math.trunc(input.amount);
     if (newBalance < 0) {
       throw new Error('INSUFFICIENT_BALANCE');
     }
 
     const xpDelta = Math.trunc(input.xpDelta ?? 0);
     actualXpDelta = xpDelta;
-    const newXp = Math.max(0, user.xp + xpDelta);
-    const newLevel = computeLevelStateForXp(input.platformId, newXp).level;
+    const newXp = Math.max(0, Number(user.xp) + xpDelta);
+    const newLevel = (await computeLevelStateForXp(input.platformId, newXp)).level;
     const txId = crypto.randomUUID();
     const now = new Date().toISOString();
 
-    db.prepare(`UPDATE platform_users SET balance = ?, xp = ?, level = ? WHERE id = ? AND platform_id = ?`).run(
-      newBalance,
-      newXp,
-      newLevel,
-      input.userId,
-      input.platformId
-    );
+    await db
+      .prepare(`UPDATE platform_users SET balance = ?, xp = ?, level = ? WHERE id = ? AND platform_id = ?`)
+      .run(newBalance, newXp, newLevel, input.userId, input.platformId);
 
-    db.prepare(`
-      INSERT INTO ledger_transactions (
-        id, platform_id, user_id, tx_type, amount, xp_delta, balance_after,
-        reference_type, reference_id, idempotency_key, metadata, created_at
-      )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(
-      txId,
-      input.platformId,
-      input.userId,
-      input.txType,
-      Math.trunc(input.amount),
-      xpDelta,
-      newBalance,
-      input.referenceType ?? null,
-      input.referenceId ?? null,
-      input.idempotencyKey,
-      JSON.stringify(input.metadata ?? {}),
-      now
-    );
+    await db
+      .prepare(`
+        INSERT INTO ledger_transactions (
+          id, platform_id, user_id, tx_type, amount, xp_delta, balance_after,
+          reference_type, reference_id, idempotency_key, metadata, created_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `)
+      .run(
+        txId,
+        input.platformId,
+        input.userId,
+        input.txType,
+        Math.trunc(input.amount),
+        xpDelta,
+        newBalance,
+        input.referenceType ?? null,
+        input.referenceId ?? null,
+        input.idempotencyKey,
+        JSON.stringify(input.metadata ?? {}),
+        now
+      );
 
-    db.exec('COMMIT');
-
-    committedResult = {
+    return {
       id: txId,
       duplicate: false,
       balanceAfter: newBalance,
       xpAfter: newXp,
       levelAfter: newLevel,
     };
-  } catch (err) {
-    db.exec('ROLLBACK');
-    throw err;
-  }
+  });
 
-  if (committedResult && !input.skipLevelAutoGrant && actualXpDelta > 0) {
-    const autoRes = processAutoGrantedLevelRewards(input.platformId, input.userId);
+  if (!committedResult.duplicate && !input.skipLevelAutoGrant && actualXpDelta > 0) {
+    const autoRes = await processAutoGrantedLevelRewards(input.platformId, input.userId);
     if (autoRes.grantedCount > 0) {
       return {
         ...committedResult,
@@ -252,12 +243,12 @@ export function executeAtomicLedgerMutation(input: LedgerMutationInput): LedgerM
 
 export const DEV_STARTER_BALANCE_P = 1000;
 
-export function grantDevStarterBalance(platformId: string, userId: string): void {
+export async function grantDevStarterBalance(platformId: string, userId: string): Promise<void> {
   if (!isDevSeedsEnabled()) return;
-  ensureDevTreasuryPrefill(platformId);
+  await ensureDevTreasuryPrefill(platformId);
   const idemKey = `dev_starter_1000p_v1_${userId}`;
 
-  const txRes = executeAtomicLedgerMutation({
+  const txRes = await executeAtomicLedgerMutation({
     platformId,
     userId,
     txType: 'admin_adjust',
@@ -274,7 +265,7 @@ export function grantDevStarterBalance(platformId: string, userId: string): void
   });
 
   if (!txRes.duplicate) {
-    recordPlatformFinanceEvent({
+    await recordPlatformFinanceEvent({
       platformId,
       entryType: 'user_liability_adjust',
       category: 'capital_deposit',
@@ -294,19 +285,19 @@ export function grantDevStarterBalance(platformId: string, userId: string): void
   }
 }
 
-export function applyDevSeedPrefillsOnStartup(): void {
+export async function applyDevSeedPrefillsOnStartup(): Promise<void> {
   if (!isDevSeedsEnabled()) return;
-  const platforms = db.prepare(`SELECT id FROM platforms`).all() as Array<{ id: string }>;
+  const platforms = (await db.prepare(`SELECT id FROM platforms`).all()) as Array<{ id: string }>;
   for (const p of platforms) {
-    ensureDevTreasuryPrefill(p.id);
+    await ensureDevTreasuryPrefill(p.id);
   }
 
-  const users = db.prepare(`SELECT id, platform_id FROM platform_users`).all() as Array<{
+  const users = (await db.prepare(`SELECT id, platform_id FROM platform_users`).all()) as Array<{
     id: string;
     platform_id: string;
   }>;
   for (const u of users) {
-    grantDevStarterBalance(u.platform_id, u.id);
+    await grantDevStarterBalance(u.platform_id, u.id);
   }
 }
 

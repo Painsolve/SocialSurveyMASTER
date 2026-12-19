@@ -1,21 +1,361 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { DatabaseSync } from 'node:sqlite';
+import pg from 'pg';
+import type { PoolClient } from 'pg';
 import type { ConfigValues } from './types.ts';
+import { getDatabaseEngine } from './env.ts';
 
-const DATA_DIR = path.resolve(process.cwd(), '.data');
-if (!fs.existsSync(DATA_DIR)) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
+// Match SQLite numeric types cleanly on PostgreSQL (int8 BIGINT / COUNT(*), numeric)
+pg.types.setTypeParser(20, (val: string) => Number(val));
+pg.types.setTypeParser(1700, (val: string) => Number(val));
+
+export interface RunResult {
+  changes: number;
+  lastInsertRowid?: number | bigint;
 }
 
-const DB_PATH = path.join(DATA_DIR, 'core_api.db');
-export const db = new DatabaseSync(DB_PATH);
+export interface PreparedStatement {
+  get: (...params: unknown[]) => Promise<any>;
+  all: (...params: unknown[]) => Promise<any[]>;
+  run: (...params: unknown[]) => Promise<RunResult>;
+}
 
-db.exec('PRAGMA journal_mode = WAL;');
-db.exec('PRAGMA foreign_keys = ON;');
+type TxContext =
+  | { engine: 'postgres'; client: PoolClient; depth: number }
+  | { engine: 'sqlite'; sqlite: DatabaseSync; depth: number };
 
-db.exec(`
+const txStorage = new AsyncLocalStorage<TxContext>();
+
+let pgPool: pg.Pool | null = null;
+let sqliteDb: DatabaseSync | null = null;
+let initialized = false;
+let initPromise: Promise<void> | null = null;
+
+// Serialize SQLite transactions and defer outside writes while a SQLite tx awaits
+let sqliteTxTail: Promise<void> = Promise.resolve();
+let activeSqliteTxPromise: Promise<void> | null = null;
+
+function createPostgresPool(): pg.Pool {
+  if (pgPool) return pgPool;
+  const rawUrl = process.env.DATABASE_URL?.trim();
+  if (!rawUrl) {
+    throw new Error('DATABASE_URL is not configured for PostgreSQL mode.');
+  }
+
+  let connectionString = rawUrl;
+  let useSsl = true;
+  try {
+    const parsed = new URL(rawUrl);
+    const sslMode = parsed.searchParams.get('sslmode')?.toLowerCase();
+    if (sslMode === 'disable') {
+      useSsl = false;
+    } else {
+      parsed.searchParams.delete('sslmode');
+      parsed.searchParams.delete('channel_binding');
+      connectionString = parsed.toString();
+    }
+  } catch {
+    // Fallback to raw connection string if URL parsing fails
+  }
+
+  pgPool = new pg.Pool({
+    connectionString,
+    ssl: useSsl ? { rejectUnauthorized: false } : undefined,
+    max: 15,
+    idleTimeoutMillis: 30_000,
+    connectionTimeoutMillis: 15_000,
+  });
+
+  pgPool.on('error', (err) => {
+    console.error('[pg-pool] Idle client error:', err.message);
+  });
+
+  return pgPool;
+}
+
+function getSqliteDb(): DatabaseSync {
+  if (sqliteDb) return sqliteDb;
+  const DATA_DIR = path.resolve(process.cwd(), '.data');
+  if (!fs.existsSync(DATA_DIR)) {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+  }
+  const DB_PATH = path.join(DATA_DIR, 'core_api.db');
+  sqliteDb = new DatabaseSync(DB_PATH);
+  sqliteDb.exec('PRAGMA journal_mode = WAL;');
+  sqliteDb.exec('PRAGMA foreign_keys = ON;');
+  return sqliteDb;
+}
+
+/**
+ * Translates SQLite-style `?` positional parameters to PostgreSQL `$1, $2, ...`
+ * while ignoring `?` inside single-quoted string literals or SQL comments.
+ */
+function translatePlaceholdersToPg(sql: string): string {
+  let out = '';
+  let paramIdx = 1;
+  let inSingle = false;
+  let inDouble = false;
+  let inLineComment = false;
+  let inBlockComment = false;
+
+  for (let i = 0; i < sql.length; i++) {
+    const ch = sql[i];
+    const next = sql[i + 1];
+
+    if (inLineComment) {
+      out += ch;
+      if (ch === '\n') inLineComment = false;
+      continue;
+    }
+    if (inBlockComment) {
+      out += ch;
+      if (ch === '*' && next === '/') {
+        out += '/';
+        i++;
+        inBlockComment = false;
+      }
+      continue;
+    }
+    if (inSingle) {
+      out += ch;
+      if (ch === "'" && next === "'") {
+        out += "'";
+        i++;
+      } else if (ch === "'") {
+        inSingle = false;
+      }
+      continue;
+    }
+    if (inDouble) {
+      out += ch;
+      if (ch === '"' && next === '"') {
+        out += '"';
+        i++;
+      } else if (ch === '"') {
+        inDouble = false;
+      }
+      continue;
+    }
+
+    if (ch === '-' && next === '-') {
+      inLineComment = true;
+      out += '--';
+      i++;
+      continue;
+    }
+    if (ch === '/' && next === '*') {
+      inBlockComment = true;
+      out += '/*';
+      i++;
+      continue;
+    }
+    if (ch === "'") {
+      inSingle = true;
+      out += ch;
+      continue;
+    }
+    if (ch === '"') {
+      inDouble = true;
+      out += ch;
+      continue;
+    }
+    if (ch === '?') {
+      out += `$${paramIdx++}`;
+      continue;
+    }
+    out += ch;
+  }
+
+  return out;
+}
+
+function normalizeSqlParams(params: unknown[]): unknown[] {
+  return params.map((p) => (p === undefined ? null : p));
+}
+
+async function waitIfOutsideSqliteTx(): Promise<void> {
+  if (txStorage.getStore()?.engine === 'sqlite') return;
+  while (activeSqliteTxPromise) {
+    await activeSqliteTxPromise;
+  }
+}
+
+export const db = {
+  prepare(sql: string): PreparedStatement {
+    return {
+      async get(...params: unknown[]) {
+        if (getDatabaseEngine() === 'postgres') {
+          const pgSql = translatePlaceholdersToPg(sql);
+          const cleanParams = normalizeSqlParams(params);
+          const store = txStorage.getStore();
+          const result =
+            store?.engine === 'postgres'
+              ? await store.client.query(pgSql, cleanParams)
+              : await createPostgresPool().query(pgSql, cleanParams);
+          return result.rows[0] ?? undefined;
+        }
+
+        await waitIfOutsideSqliteTx();
+        const sqlite = txStorage.getStore()?.engine === 'sqlite' ? (txStorage.getStore() as { sqlite: DatabaseSync }).sqlite : getSqliteDb();
+        return sqlite.prepare(sql).get(...(normalizeSqlParams(params) as Array<string | number | bigint | Uint8Array | null>));
+      },
+
+      async all(...params: unknown[]) {
+        if (getDatabaseEngine() === 'postgres') {
+          const pgSql = translatePlaceholdersToPg(sql);
+          const cleanParams = normalizeSqlParams(params);
+          const store = txStorage.getStore();
+          const result =
+            store?.engine === 'postgres'
+              ? await store.client.query(pgSql, cleanParams)
+              : await createPostgresPool().query(pgSql, cleanParams);
+          return result.rows;
+        }
+
+        await waitIfOutsideSqliteTx();
+        const sqlite = txStorage.getStore()?.engine === 'sqlite' ? (txStorage.getStore() as { sqlite: DatabaseSync }).sqlite : getSqliteDb();
+        return sqlite.prepare(sql).all(...(normalizeSqlParams(params) as Array<string | number | bigint | Uint8Array | null>));
+      },
+
+      async run(...params: unknown[]): Promise<RunResult> {
+        if (getDatabaseEngine() === 'postgres') {
+          const pgSql = translatePlaceholdersToPg(sql);
+          const cleanParams = normalizeSqlParams(params);
+          const store = txStorage.getStore();
+          const result =
+            store?.engine === 'postgres'
+              ? await store.client.query(pgSql, cleanParams)
+              : await createPostgresPool().query(pgSql, cleanParams);
+          return {
+            changes: Number(result.rowCount ?? 0),
+          };
+        }
+
+        await waitIfOutsideSqliteTx();
+        const sqlite = txStorage.getStore()?.engine === 'sqlite' ? (txStorage.getStore() as { sqlite: DatabaseSync }).sqlite : getSqliteDb();
+        const res = sqlite.prepare(sql).run(...(normalizeSqlParams(params) as Array<string | number | bigint | Uint8Array | null>));
+        return {
+          changes: Number(res.changes ?? 0),
+          lastInsertRowid: res.lastInsertRowid,
+        };
+      },
+    };
+  },
+
+  async exec(sql: string): Promise<void> {
+    if (getDatabaseEngine() === 'postgres') {
+      const store = txStorage.getStore();
+      if (store?.engine === 'postgres') {
+        await store.client.query(sql);
+      } else {
+        await createPostgresPool().query(sql);
+      }
+      return;
+    }
+
+    await waitIfOutsideSqliteTx();
+    const sqlite = txStorage.getStore()?.engine === 'sqlite' ? (txStorage.getStore() as { sqlite: DatabaseSync }).sqlite : getSqliteDb();
+    sqlite.exec(sql);
+  },
+
+  async transaction<T>(fn: () => Promise<T>): Promise<T> {
+    const existing = txStorage.getStore();
+
+    if (getDatabaseEngine() === 'postgres') {
+      if (existing?.engine === 'postgres') {
+        const sp = `sp_${existing.depth + 1}_${crypto.randomBytes(3).toString('hex')}`;
+        await existing.client.query(`SAVEPOINT ${sp}`);
+        try {
+          const res = await txStorage.run({ ...existing, depth: existing.depth + 1 }, fn);
+          await existing.client.query(`RELEASE SAVEPOINT ${sp}`);
+          return res;
+        } catch (err) {
+          try {
+            await existing.client.query(`ROLLBACK TO SAVEPOINT ${sp}`);
+            await existing.client.query(`RELEASE SAVEPOINT ${sp}`);
+          } catch {
+            // Ignore secondary rollback error
+          }
+          throw err;
+        }
+      }
+
+      const client = await createPostgresPool().connect();
+      await client.query('BEGIN');
+      try {
+        const res = await txStorage.run({ engine: 'postgres', client, depth: 0 }, fn);
+        await client.query('COMMIT');
+        return res;
+      } catch (err) {
+        try {
+          await client.query('ROLLBACK');
+        } catch {
+          // Ignore secondary rollback error
+        }
+        throw err;
+      } finally {
+        client.release();
+      }
+    }
+
+    // SQLite mode
+    if (existing?.engine === 'sqlite') {
+      const sp = `sp_${existing.depth + 1}_${crypto.randomBytes(3).toString('hex')}`;
+      existing.sqlite.exec(`SAVEPOINT ${sp}`);
+      try {
+        const res = await txStorage.run({ ...existing, depth: existing.depth + 1 }, fn);
+        existing.sqlite.exec(`RELEASE SAVEPOINT ${sp}`);
+        return res;
+      } catch (err) {
+        try {
+          existing.sqlite.exec(`ROLLBACK TO SAVEPOINT ${sp}`);
+          existing.sqlite.exec(`RELEASE SAVEPOINT ${sp}`);
+        } catch {
+          // Ignore secondary rollback error
+        }
+        throw err;
+      }
+    }
+
+    const prevTail = sqliteTxTail;
+    let releaseTail!: () => void;
+    sqliteTxTail = new Promise<void>((resolve) => {
+      releaseTail = resolve;
+    });
+
+    await prevTail;
+    const sqlite = getSqliteDb();
+    let clearActive!: () => void;
+    activeSqliteTxPromise = new Promise<void>((resolve) => {
+      clearActive = resolve;
+    });
+
+    try {
+      sqlite.exec('BEGIN IMMEDIATE');
+      try {
+        const res = await txStorage.run({ engine: 'sqlite', sqlite, depth: 0 }, fn);
+        sqlite.exec('COMMIT');
+        return res;
+      } catch (err) {
+        try {
+          sqlite.exec('ROLLBACK');
+        } catch {
+          // Ignore secondary rollback error
+        }
+        throw err;
+      }
+    } finally {
+      activeSqliteTxPromise = null;
+      clearActive();
+      releaseTail();
+    }
+  },
+};
+
+const CORE_SCHEMA_SQL = `
   CREATE TABLE IF NOT EXISTS platforms (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
@@ -27,6 +367,9 @@ db.exec(`
     access_mode TEXT NOT NULL DEFAULT 'browser_origin_fallback' CHECK (access_mode IN ('strict_gateway', 'browser_origin_fallback')),
     require_turnstile INTEGER NOT NULL DEFAULT 0,
     rate_limit_rpm INTEGER NOT NULL DEFAULT 120,
+    onboarding_enabled INTEGER NOT NULL DEFAULT 0,
+    onboarding_survey_id TEXT,
+    onboarding_funding_source TEXT NOT NULL DEFAULT 'perks_pool',
     is_active INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL
   );
@@ -89,8 +432,9 @@ db.exec(`
     location TEXT NOT NULL DEFAULT '',
     demographics TEXT NOT NULL DEFAULT '{}',
     profile_completeness_pct INTEGER NOT NULL DEFAULT 0,
-    balance INTEGER NOT NULL DEFAULT 0 CHECK (balance >= 0),
-    xp INTEGER NOT NULL DEFAULT 0 CHECK (xp >= 0),
+    onboarding_completed INTEGER NOT NULL DEFAULT 1,
+    balance BIGINT NOT NULL DEFAULT 0 CHECK (balance >= 0),
+    xp BIGINT NOT NULL DEFAULT 0 CHECK (xp >= 0),
     level INTEGER NOT NULL DEFAULT 1,
     referral_code TEXT NOT NULL,
     referred_by TEXT,
@@ -127,9 +471,9 @@ db.exec(`
     platform_id TEXT NOT NULL REFERENCES platforms(id) ON DELETE CASCADE,
     user_id TEXT NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
     tx_type TEXT NOT NULL,
-    amount INTEGER NOT NULL,
+    amount BIGINT NOT NULL,
     xp_delta INTEGER NOT NULL DEFAULT 0,
-    balance_after INTEGER NOT NULL,
+    balance_after BIGINT NOT NULL,
     reference_type TEXT,
     reference_id TEXT,
     idempotency_key TEXT NOT NULL,
@@ -145,7 +489,7 @@ db.exec(`
     method TEXT NOT NULL CHECK (method IN ('paypal', 'bank', 'crypto')),
     destination_masked TEXT NOT NULL,
     destination_detail TEXT NOT NULL,
-    amount INTEGER NOT NULL CHECK (amount > 0),
+    amount BIGINT NOT NULL CHECK (amount > 0),
     status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'paid', 'rejected')),
     reviewed_by TEXT,
     review_note TEXT NOT NULL DEFAULT '',
@@ -174,7 +518,7 @@ db.exec(`
     base_reward INTEGER NOT NULL,
     base_exp INTEGER NOT NULL,
     estimated_minutes INTEGER NOT NULL,
-    rating REAL NOT NULL DEFAULT 4.5,
+    rating DOUBLE PRECISION NOT NULL DEFAULT 4.5,
     provider TEXT NOT NULL DEFAULT 'internal',
     launch_url TEXT,
     targeting_rules TEXT NOT NULL DEFAULT '{}',
@@ -225,7 +569,7 @@ db.exec(`
     platform_id TEXT PRIMARY KEY REFERENCES platforms(id) ON DELETE CASCADE,
     is_enabled INTEGER NOT NULL DEFAULT 1,
     curve_base_xp INTEGER NOT NULL DEFAULT 250,
-    curve_growth_factor REAL NOT NULL DEFAULT 1.35,
+    curve_growth_factor DOUBLE PRECISION NOT NULL DEFAULT 1.35,
     updated_by TEXT,
     updated_at TEXT NOT NULL
   );
@@ -270,9 +614,9 @@ db.exec(`
     platform_id TEXT NOT NULL REFERENCES platforms(id) ON DELETE CASCADE,
     game_id TEXT NOT NULL,
     user_id TEXT NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
-    wager_amount INTEGER NOT NULL,
+    wager_amount BIGINT NOT NULL,
     outcome TEXT NOT NULL DEFAULT 'pending',
-    payout_amount INTEGER NOT NULL DEFAULT 0,
+    payout_amount BIGINT NOT NULL DEFAULT 0,
     telemetry TEXT NOT NULL DEFAULT '{}',
     created_at TEXT NOT NULL
   );
@@ -354,6 +698,8 @@ db.exec(`
     quota INTEGER,
     completions_count INTEGER NOT NULL DEFAULT 0,
     quality_threshold INTEGER NOT NULL DEFAULT 10,
+    is_onboarding INTEGER NOT NULL DEFAULT 0,
+    onboarding_profile_mapping_json TEXT NOT NULL DEFAULT '{}',
     expires_at TEXT,
     is_active INTEGER NOT NULL DEFAULT 1,
     created_by TEXT,
@@ -389,35 +735,35 @@ db.exec(`
 
   CREATE TABLE IF NOT EXISTS platform_treasury (
     platform_id TEXT PRIMARY KEY REFERENCES platforms(id) ON DELETE CASCADE,
-    master_balance_p INTEGER NOT NULL DEFAULT 0,
-    reserve_pool_p INTEGER NOT NULL DEFAULT 0,
-    users_pool_p INTEGER NOT NULL DEFAULT 0,
-    cashout_pool_p INTEGER NOT NULL DEFAULT 0,
-    third_party_pool_p INTEGER NOT NULL DEFAULT 0,
-    surveys_pool_p INTEGER NOT NULL DEFAULT 0,
-    booster_pool_p INTEGER NOT NULL DEFAULT 0,
-    perks_pool_p INTEGER NOT NULL DEFAULT 0,
-    arena_pool_p INTEGER NOT NULL DEFAULT 0,
-    arena_held_pool_p INTEGER NOT NULL DEFAULT 0,
-    referrals_pool_p INTEGER NOT NULL DEFAULT 0,
+    master_balance_p BIGINT NOT NULL DEFAULT 0,
+    reserve_pool_p BIGINT NOT NULL DEFAULT 0,
+    users_pool_p BIGINT NOT NULL DEFAULT 0,
+    cashout_pool_p BIGINT NOT NULL DEFAULT 0,
+    third_party_pool_p BIGINT NOT NULL DEFAULT 0,
+    surveys_pool_p BIGINT NOT NULL DEFAULT 0,
+    booster_pool_p BIGINT NOT NULL DEFAULT 0,
+    perks_pool_p BIGINT NOT NULL DEFAULT 0,
+    arena_pool_p BIGINT NOT NULL DEFAULT 0,
+    arena_held_pool_p BIGINT NOT NULL DEFAULT 0,
+    referrals_pool_p BIGINT NOT NULL DEFAULT 0,
     pools_initialized INTEGER NOT NULL DEFAULT 0,
-    getting_low_threshold_p INTEGER NOT NULL DEFAULT 0,
-    low_threshold_p INTEGER NOT NULL DEFAULT 0,
+    getting_low_threshold_p BIGINT NOT NULL DEFAULT 0,
+    low_threshold_p BIGINT NOT NULL DEFAULT 0,
     pool_thresholds_json TEXT NOT NULL DEFAULT '{}',
     warning_basis TEXT NOT NULL DEFAULT 'available_balance' CHECK (warning_basis IN ('available_balance', 'master_balance')),
-    p_per_gbp REAL NOT NULL DEFAULT 100,
-    p_per_eur REAL NOT NULL DEFAULT 100,
-    p_per_usd REAL NOT NULL DEFAULT 100,
-    total_3p_platform_p INTEGER NOT NULL DEFAULT 0,
-    total_3p_user_p INTEGER NOT NULL DEFAULT 0,
-    total_3p_settled_p INTEGER NOT NULL DEFAULT 0,
-    total_internal_survey_p INTEGER NOT NULL DEFAULT 0,
-    total_booster_spent_p INTEGER NOT NULL DEFAULT 0,
-    total_perk_level_ref_p INTEGER NOT NULL DEFAULT 0,
-    total_arena_spent_p INTEGER NOT NULL DEFAULT 0,
-    total_payout_settled_p INTEGER NOT NULL DEFAULT 0,
-    total_ops_expense_p INTEGER NOT NULL DEFAULT 0,
-    total_capital_deposited_p INTEGER NOT NULL DEFAULT 0,
+    p_per_gbp DOUBLE PRECISION NOT NULL DEFAULT 100,
+    p_per_eur DOUBLE PRECISION NOT NULL DEFAULT 100,
+    p_per_usd DOUBLE PRECISION NOT NULL DEFAULT 100,
+    total_3p_platform_p BIGINT NOT NULL DEFAULT 0,
+    total_3p_user_p BIGINT NOT NULL DEFAULT 0,
+    total_3p_settled_p BIGINT NOT NULL DEFAULT 0,
+    total_internal_survey_p BIGINT NOT NULL DEFAULT 0,
+    total_booster_spent_p BIGINT NOT NULL DEFAULT 0,
+    total_perk_level_ref_p BIGINT NOT NULL DEFAULT 0,
+    total_arena_spent_p BIGINT NOT NULL DEFAULT 0,
+    total_payout_settled_p BIGINT NOT NULL DEFAULT 0,
+    total_ops_expense_p BIGINT NOT NULL DEFAULT 0,
+    total_capital_deposited_p BIGINT NOT NULL DEFAULT 0,
     updated_by TEXT,
     updated_at TEXT NOT NULL
   );
@@ -427,10 +773,10 @@ db.exec(`
     platform_id TEXT NOT NULL REFERENCES platforms(id) ON DELETE CASCADE,
     entry_type TEXT NOT NULL,
     category TEXT NOT NULL,
-    master_delta_p INTEGER NOT NULL DEFAULT 0,
-    user_delta_p INTEGER NOT NULL DEFAULT 0,
-    platform_earned_p INTEGER NOT NULL DEFAULT 0,
-    master_balance_after_p INTEGER NOT NULL DEFAULT 0,
+    master_delta_p BIGINT NOT NULL DEFAULT 0,
+    user_delta_p BIGINT NOT NULL DEFAULT 0,
+    platform_earned_p BIGINT NOT NULL DEFAULT 0,
+    master_balance_after_p BIGINT NOT NULL DEFAULT 0,
     pool_deltas_json TEXT NOT NULL DEFAULT '{}',
     user_id TEXT,
     reference_type TEXT,
@@ -489,6 +835,7 @@ db.exec(`
     disconnect_policy_summary TEXT NOT NULL DEFAULT '',
     is_active INTEGER NOT NULL DEFAULT 1,
     kill_switch_paused INTEGER NOT NULL DEFAULT 0,
+    is_archived INTEGER NOT NULL DEFAULT 0,
     updated_by TEXT,
     updated_at TEXT NOT NULL,
     UNIQUE (platform_id, game_id, mode_key)
@@ -499,16 +846,17 @@ db.exec(`
     platform_id TEXT NOT NULL REFERENCES platforms(id) ON DELETE CASCADE,
     mode_id TEXT NOT NULL REFERENCES arena_modes(id) ON DELETE CASCADE,
     tier_label TEXT NOT NULL,
-    entry_fee_p INTEGER NOT NULL CHECK (entry_fee_p >= 1),
+    entry_fee_p BIGINT NOT NULL CHECK (entry_fee_p >= 1),
     platform_fee_bps INTEGER NOT NULL DEFAULT 500 CHECK (platform_fee_bps >= 0 AND platform_fee_bps <= 5000),
     base_payouts_json TEXT NOT NULL DEFAULT '[]',
     milestone_tables_json TEXT NOT NULL DEFAULT '[]',
     bounties_json TEXT NOT NULL DEFAULT '[]',
-    min_collected_prize_p INTEGER NOT NULL DEFAULT 0,
-    max_guaranteed_liability_p INTEGER NOT NULL DEFAULT 0,
+    min_collected_prize_p BIGINT NOT NULL DEFAULT 0,
+    max_guaranteed_liability_p BIGINT NOT NULL DEFAULT 0,
     allow_arena_subsidy INTEGER NOT NULL DEFAULT 0,
     is_active INTEGER NOT NULL DEFAULT 1,
     kill_switch_paused INTEGER NOT NULL DEFAULT 0,
+    is_archived INTEGER NOT NULL DEFAULT 0,
     updated_by TEXT,
     updated_at TEXT NOT NULL
   );
@@ -560,10 +908,10 @@ db.exec(`
     registration_closes_at TEXT,
     submission_deadline_at TEXT,
     settled_at TEXT,
-    total_held_p INTEGER NOT NULL DEFAULT 0,
-    total_prizes_paid_p INTEGER NOT NULL DEFAULT 0,
-    platform_fee_swept_p INTEGER NOT NULL DEFAULT 0,
-    arena_subsidy_used_p INTEGER NOT NULL DEFAULT 0,
+    total_held_p BIGINT NOT NULL DEFAULT 0,
+    total_prizes_paid_p BIGINT NOT NULL DEFAULT 0,
+    platform_fee_swept_p BIGINT NOT NULL DEFAULT 0,
+    arena_subsidy_used_p BIGINT NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL
   );
 
@@ -573,21 +921,24 @@ db.exec(`
     platform_id TEXT NOT NULL REFERENCES platforms(id) ON DELETE CASCADE,
     user_id TEXT NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
     attempt_number INTEGER NOT NULL DEFAULT 1,
-    entry_fee_p INTEGER NOT NULL,
-    prize_share_p INTEGER NOT NULL,
-    fee_share_p INTEGER NOT NULL,
+    entry_fee_p BIGINT NOT NULL,
+    prize_share_p BIGINT NOT NULL,
+    fee_share_p BIGINT NOT NULL,
     hold_ledger_id TEXT,
     hold_idempotency_key TEXT NOT NULL,
     settlement_ledger_id TEXT,
     status TEXT NOT NULL DEFAULT 'held' CHECK (status IN ('held', 'playing', 'submitted', 'verified', 'flagged_review', 'settled', 'refunded', 'forfeited')),
-    server_score REAL,
-    tie_breaker_primary REAL,
-    tie_breaker_secondary REAL,
+    server_score DOUBLE PRECISION,
+    tie_breaker_primary DOUBLE PRECISION,
+    tie_breaker_secondary DOUBLE PRECISION,
     final_rank INTEGER,
-    prize_awarded_p INTEGER NOT NULL DEFAULT 0,
+    prize_awarded_p BIGINT NOT NULL DEFAULT 0,
     xp_awarded INTEGER NOT NULL DEFAULT 0,
     started_at TEXT,
     submitted_at TEXT,
+    engine_version TEXT NOT NULL DEFAULT '1.0.0',
+    checkpoint_moves_json TEXT NOT NULL DEFAULT '[]',
+    checkpoint_updated_at TEXT,
     created_at TEXT NOT NULL,
     UNIQUE (platform_id, hold_idempotency_key)
   );
@@ -598,9 +949,11 @@ db.exec(`
     tournament_id TEXT NOT NULL REFERENCES arena_tournaments(id) ON DELETE CASCADE,
     platform_id TEXT NOT NULL REFERENCES platforms(id) ON DELETE CASCADE,
     user_id TEXT NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
+    engine_version TEXT NOT NULL DEFAULT '1.0.0',
     input_log_json TEXT NOT NULL DEFAULT '[]',
-    client_reported_score REAL NOT NULL DEFAULT 0,
-    server_replayed_score REAL NOT NULL DEFAULT 0,
+    replay_summary_json TEXT NOT NULL DEFAULT '{}',
+    client_reported_score DOUBLE PRECISION NOT NULL DEFAULT 0,
+    server_replayed_score DOUBLE PRECISION NOT NULL DEFAULT 0,
     score_mismatch INTEGER NOT NULL DEFAULT 0,
     min_input_interval_ms INTEGER NOT NULL DEFAULT 0,
     anti_cheat_flags_json TEXT NOT NULL DEFAULT '[]',
@@ -610,7 +963,9 @@ db.exec(`
     reviewed_at TEXT,
     created_at TEXT NOT NULL
   );
+`;
 
+const CORE_INDEX_SQL = `
   CREATE INDEX IF NOT EXISTS idx_sec_events_ip ON user_security_events (platform_id, ip_hash);
   CREATE INDEX IF NOT EXISTS idx_sec_events_device ON user_security_events (platform_id, device_hash);
   CREATE INDEX IF NOT EXISTS idx_sec_events_user_time ON user_security_events (platform_id, user_id, created_at);
@@ -630,65 +985,21 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_arena_entries_user ON arena_entries (platform_id, user_id, status);
   CREATE INDEX IF NOT EXISTS idx_arena_entries_tourn ON arena_entries (tournament_id, status);
   CREATE INDEX IF NOT EXISTS idx_arena_replays_review ON arena_replays (platform_id, review_status, created_at);
-`);
-
-function ensureColumn(tableName: string, columnName: string, alterSql: string) {
-  const cols = db.prepare(`PRAGMA table_info(${tableName})`).all() as Array<{ name: string }>;
-  if (!cols.some((c) => c.name === columnName)) {
-    db.exec(`ALTER TABLE ${tableName} ADD COLUMN ${alterSql};`);
-  }
-}
-
-ensureColumn('platforms', 'access_mode', `access_mode TEXT NOT NULL DEFAULT 'browser_origin_fallback'`);
-ensureColumn('platforms', 'require_turnstile', `require_turnstile INTEGER NOT NULL DEFAULT 0`);
-ensureColumn('platforms', 'rate_limit_rpm', `rate_limit_rpm INTEGER NOT NULL DEFAULT 120`);
-ensureColumn('platform_users', 'profile_completeness_pct', `profile_completeness_pct INTEGER NOT NULL DEFAULT 0`);
-ensureColumn('surveys', 'targeting_rules', `targeting_rules TEXT NOT NULL DEFAULT '{}'`);
-ensureColumn('internal_surveys', 'quality_threshold', `quality_threshold INTEGER NOT NULL DEFAULT 10`);
-ensureColumn('internal_surveys', 'screenout_reward_p', `screenout_reward_p INTEGER NOT NULL DEFAULT 0`);
-ensureColumn('internal_surveys', 'screenout_reward_xp', `screenout_reward_xp INTEGER NOT NULL DEFAULT 0`);
-ensureColumn('internal_surveys', 'screenout_min_pct', `screenout_min_pct INTEGER NOT NULL DEFAULT 0`);
-ensureColumn('internal_survey_questions', 'quality_weight', `quality_weight INTEGER NOT NULL DEFAULT 5`);
-ensureColumn('internal_survey_completions', 'quality_score', `quality_score INTEGER NOT NULL DEFAULT 0`);
-ensureColumn('platform_treasury', 'reserve_pool_p', `reserve_pool_p INTEGER NOT NULL DEFAULT 0`);
-ensureColumn('platform_treasury', 'users_pool_p', `users_pool_p INTEGER NOT NULL DEFAULT 0`);
-ensureColumn('platform_treasury', 'cashout_pool_p', `cashout_pool_p INTEGER NOT NULL DEFAULT 0`);
-ensureColumn('platform_treasury', 'third_party_pool_p', `third_party_pool_p INTEGER NOT NULL DEFAULT 0`);
-ensureColumn('platform_treasury', 'surveys_pool_p', `surveys_pool_p INTEGER NOT NULL DEFAULT 0`);
-ensureColumn('platform_treasury', 'booster_pool_p', `booster_pool_p INTEGER NOT NULL DEFAULT 0`);
-ensureColumn('platform_treasury', 'perks_pool_p', `perks_pool_p INTEGER NOT NULL DEFAULT 0`);
-ensureColumn('platform_treasury', 'arena_pool_p', `arena_pool_p INTEGER NOT NULL DEFAULT 0`);
-ensureColumn('platform_treasury', 'arena_held_pool_p', `arena_held_pool_p INTEGER NOT NULL DEFAULT 0`);
-ensureColumn('platform_treasury', 'referrals_pool_p', `referrals_pool_p INTEGER NOT NULL DEFAULT 0`);
-ensureColumn('platform_treasury', 'pools_initialized', `pools_initialized INTEGER NOT NULL DEFAULT 0`);
-ensureColumn('platform_treasury', 'total_3p_settled_p', `total_3p_settled_p INTEGER NOT NULL DEFAULT 0`);
-ensureColumn('platform_treasury', 'total_booster_spent_p', `total_booster_spent_p INTEGER NOT NULL DEFAULT 0`);
-ensureColumn('platform_treasury', 'total_arena_spent_p', `total_arena_spent_p INTEGER NOT NULL DEFAULT 0`);
-ensureColumn('platform_treasury', 'pool_thresholds_json', `pool_thresholds_json TEXT NOT NULL DEFAULT '{}'`);
-ensureColumn('platform_treasury', 'p_per_gbp', `p_per_gbp REAL NOT NULL DEFAULT 100`);
-ensureColumn('platform_treasury', 'p_per_eur', `p_per_eur REAL NOT NULL DEFAULT 100`);
-ensureColumn('platform_treasury', 'p_per_usd', `p_per_usd REAL NOT NULL DEFAULT 100`);
-ensureColumn('platform_financial_ledger', 'pool_deltas_json', `pool_deltas_json TEXT NOT NULL DEFAULT '{}'`);
-ensureColumn('arena_games', 'engine_version', `engine_version TEXT NOT NULL DEFAULT '1.0.0'`);
-ensureColumn('arena_modes', 'is_archived', `is_archived INTEGER NOT NULL DEFAULT 0`);
-ensureColumn('arena_entry_tiers', 'is_archived', `is_archived INTEGER NOT NULL DEFAULT 0`);
-ensureColumn('arena_entries', 'engine_version', `engine_version TEXT NOT NULL DEFAULT '1.0.0'`);
-ensureColumn('arena_entries', 'checkpoint_moves_json', `checkpoint_moves_json TEXT NOT NULL DEFAULT '[]'`);
-ensureColumn('arena_entries', 'checkpoint_updated_at', `checkpoint_updated_at TEXT`);
-ensureColumn('arena_entries', 'xp_awarded', `xp_awarded INTEGER NOT NULL DEFAULT 0`);
-ensureColumn('arena_replays', 'engine_version', `engine_version TEXT NOT NULL DEFAULT '1.0.0'`);
-ensureColumn('arena_replays', 'replay_summary_json', `replay_summary_json TEXT NOT NULL DEFAULT '{}'`);
-ensureColumn('platforms', 'onboarding_enabled', `onboarding_enabled INTEGER NOT NULL DEFAULT 0`);
-ensureColumn('platforms', 'onboarding_survey_id', `onboarding_survey_id TEXT`);
-ensureColumn('platforms', 'onboarding_funding_source', `onboarding_funding_source TEXT NOT NULL DEFAULT 'perks_pool'`);
-ensureColumn('internal_surveys', 'is_onboarding', `is_onboarding INTEGER NOT NULL DEFAULT 0`);
-ensureColumn('internal_surveys', 'onboarding_profile_mapping_json', `onboarding_profile_mapping_json TEXT NOT NULL DEFAULT '{}'`);
-ensureColumn('platform_users', 'onboarding_completed', `onboarding_completed INTEGER NOT NULL DEFAULT 1`);
-
-db.exec(`
   CREATE INDEX IF NOT EXISTS idx_arena_entries_platform_created ON arena_entries (platform_id, created_at);
   CREATE INDEX IF NOT EXISTS idx_arena_replays_platform_created ON arena_replays (platform_id, created_at);
-`);
+`;
+
+async function ensureColumn(tableName: string, columnName: string, alterSql: string): Promise<void> {
+  if (getDatabaseEngine() === 'postgres') {
+    await db.exec(`ALTER TABLE ${tableName} ADD COLUMN IF NOT EXISTS ${alterSql};`);
+    return;
+  }
+
+  const cols = (await db.prepare(`PRAGMA table_info(${tableName})`).all()) as Array<{ name: string }>;
+  if (!cols.some((c) => c.name === columnName)) {
+    await db.exec(`ALTER TABLE ${tableName} ADD COLUMN ${alterSql};`);
+  }
+}
 
 export const DEFAULT_GLOBAL_CONFIG: ConfigValues = {
   features: {
@@ -721,7 +1032,7 @@ export const DEFAULT_GLOBAL_CONFIG: ConfigValues = {
     defaultBoostPct: 0,
     boostSchedule: {
       enabled: true,
-      dayOfWeek: 1, // Monday global promo example
+      dayOfWeek: 1,
       pct: 10,
       label: 'MONDAY 10% BOOST',
       minLevel: 1,
@@ -732,43 +1043,58 @@ export const DEFAULT_GLOBAL_CONFIG: ConfigValues = {
       bank: 1000,
       crypto: 2000,
     },
+    thirdPartyXp: {
+      successXp: 25,
+      screenoutXp: 5,
+    },
   },
 };
 
-function seedDefaults() {
+async function seedDefaults(): Promise<void> {
   const now = new Date().toISOString();
 
-  // Seed initial registered platforms (non-secret tenant metadata)
-  const insertPlatform = db.prepare(`
-    INSERT OR IGNORE INTO platforms (id, name, api_host, web_origins, currency_symbol, cpx_app_id, enabled_modules, is_active, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)
-  `);
+  await db
+    .prepare(`
+      INSERT INTO platforms (id, name, api_host, web_origins, currency_symbol, cpx_app_id, enabled_modules, is_active, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)
+      ON CONFLICT (id) DO NOTHING
+    `)
+    .run(
+      'ss',
+      'SocialSurveys',
+      'ss.api.socialsurvey.co.uk',
+      JSON.stringify(['https://socialsurvey.co.uk', 'https://www.socialsurvey.co.uk']),
+      'P',
+      32138,
+      JSON.stringify(['surveys', 'cpx', 'perks', 'payouts', 'leaderboard', 'chat', 'arena']),
+      now
+    );
 
-  insertPlatform.run(
-    'ss',
-    'SocialSurveys',
-    'ss.api.socialsurvey.co.uk',
-    JSON.stringify(['https://socialsurvey.co.uk', 'https://www.socialsurvey.co.uk']),
-    'P',
-    32138,
-    JSON.stringify(['surveys', 'cpx', 'perks', 'payouts', 'leaderboard', 'chat', 'arena']),
-    now
-  );
+  await db
+    .prepare(`
+      INSERT INTO platform_treasury (
+        platform_id, master_balance_p, getting_low_threshold_p, low_threshold_p, warning_basis, updated_at
+      )
+      VALUES ('ss', 0, 25000, 5000, 'available_balance', ?)
+      ON CONFLICT (platform_id) DO NOTHING
+    `)
+    .run(now);
 
-  db.prepare(`
-    INSERT OR IGNORE INTO platform_treasury (
-      platform_id, master_balance_p, getting_low_threshold_p, low_threshold_p, warning_basis, updated_at
-    )
-    VALUES ('ss', 0, 25000, 5000, 'available_balance', ?)
-  `).run(now);
+  await db
+    .prepare(`
+      INSERT INTO global_configs (key, value, updated_by, updated_at)
+      VALUES (?, ?, NULL, ?)
+      ON CONFLICT (key) DO NOTHING
+    `)
+    .run('features', JSON.stringify(DEFAULT_GLOBAL_CONFIG.features), now);
 
-  // Seed default global configs
-  const insertGlobal = db.prepare(`
-    INSERT OR IGNORE INTO global_configs (key, value, updated_by, updated_at)
-    VALUES (?, ?, NULL, ?)
-  `);
-  insertGlobal.run('features', JSON.stringify(DEFAULT_GLOBAL_CONFIG.features), now);
-  insertGlobal.run('rates', JSON.stringify(DEFAULT_GLOBAL_CONFIG.rates), now);
+  await db
+    .prepare(`
+      INSERT INTO global_configs (key, value, updated_by, updated_at)
+      VALUES (?, ?, NULL, ?)
+      ON CONFLICT (key) DO NOTHING
+    `)
+    .run('rates', JSON.stringify(DEFAULT_GLOBAL_CONFIG.rates), now);
 
   const REMOVED_LEGACY_FEATURE_KEYS = [
     'feature.arena_bolt',
@@ -778,7 +1104,6 @@ function seedDefaults() {
     'feature.milestones',
   ];
 
-  // Migrate legacy 'feature.season_pass' -> 'feature.milestone_pass' and backfill missing default keys
   const migrateFeatureMap = (rawJson: string): { changed: boolean; nextJson: string } => {
     try {
       const parsed = JSON.parse(rawJson) as Record<string, unknown>;
@@ -802,9 +1127,10 @@ function seedDefaults() {
     }
   };
 
-  const existingGlobalFeaturesRow = db
+  const existingGlobalFeaturesRow = (await db
     .prepare(`SELECT value FROM global_configs WHERE key = 'features'`)
-    .get() as { value: string } | undefined;
+    .get()) as { value: string } | undefined;
+
   if (existingGlobalFeaturesRow) {
     try {
       const parsed = JSON.parse(existingGlobalFeaturesRow.value) as Record<string, unknown>;
@@ -829,29 +1155,30 @@ function seedDefaults() {
         }
       }
       if (updated) {
-        db.prepare(`UPDATE global_configs SET value = ? WHERE key = 'features'`).run(JSON.stringify(parsed));
+        await db.prepare(`UPDATE global_configs SET value = ? WHERE key = 'features'`).run(JSON.stringify(parsed));
       }
     } catch {
       // Ignore malformed JSON
     }
   }
 
-  const platformFeatureRows = db
+  const platformFeatureRows = (await db
     .prepare(`SELECT platform_id, value FROM platform_configs WHERE key = 'features'`)
-    .all() as Array<{ platform_id: string; value: string }>;
+    .all()) as Array<{ platform_id: string; value: string }>;
+
   for (const row of platformFeatureRows) {
     const res = migrateFeatureMap(row.value);
     if (res.changed) {
-      db.prepare(`UPDATE platform_configs SET value = ? WHERE platform_id = ? AND key = 'features'`).run(
-        res.nextJson,
-        row.platform_id
-      );
+      await db
+        .prepare(`UPDATE platform_configs SET value = ? WHERE platform_id = ? AND key = 'features'`)
+        .run(res.nextJson, row.platform_id);
     }
   }
 
-  const userOverrideRows = db
+  const userOverrideRows = (await db
     .prepare(`SELECT platform_id, user_id, overrides FROM user_overrides`)
-    .all() as Array<{ platform_id: string; user_id: string; overrides: string }>;
+    .all()) as Array<{ platform_id: string; user_id: string; overrides: string }>;
+
   for (const row of userOverrideRows) {
     try {
       const parsed = JSON.parse(row.overrides) as {
@@ -876,20 +1203,19 @@ function seedDefaults() {
         }
       }
       if (changed) {
-        db.prepare(`UPDATE user_overrides SET overrides = ? WHERE platform_id = ? AND user_id = ?`).run(
-          JSON.stringify(parsed),
-          row.platform_id,
-          row.user_id
-        );
+        await db
+          .prepare(`UPDATE user_overrides SET overrides = ? WHERE platform_id = ? AND user_id = ?`)
+          .run(JSON.stringify(parsed), row.platform_id, row.user_id);
       }
     } catch {
       // Ignore malformed JSON
     }
   }
 
-  const levelDefRows = db
+  const levelDefRows = (await db
     .prepare(`SELECT id, feature_unlocks FROM platform_level_definitions`)
-    .all() as Array<{ id: string; feature_unlocks: string }>;
+    .all()) as Array<{ id: string; feature_unlocks: string }>;
+
   for (const row of levelDefRows) {
     try {
       const gates = JSON.parse(row.feature_unlocks) as Array<{ featureKey?: string }>;
@@ -901,10 +1227,9 @@ function seedDefaults() {
           const migrated = gates
             .filter((g) => !g.featureKey || !REMOVED_LEGACY_FEATURE_KEYS.includes(g.featureKey))
             .map((g) => (g.featureKey === 'feature.season_pass' ? { ...g, featureKey: 'feature.milestone_pass' } : g));
-          db.prepare(`UPDATE platform_level_definitions SET feature_unlocks = ? WHERE id = ?`).run(
-            JSON.stringify(migrated),
-            row.id
-          );
+          await db
+            .prepare(`UPDATE platform_level_definitions SET feature_unlocks = ? WHERE id = ?`)
+            .run(JSON.stringify(migrated), row.id);
         }
       }
     } catch {
@@ -912,161 +1237,224 @@ function seedDefaults() {
     }
   }
 
-  // Ensure platforms default to Global Sync unless explicitly overridden
-  const ssFeaturesRow = db
+  const ssFeaturesRow = (await db
     .prepare(`SELECT value, updated_by FROM platform_configs WHERE platform_id = 'ss' AND key = 'features'`)
-    .get() as { value: string; updated_by: string | null } | undefined;
+    .get()) as { value: string; updated_by: string | null } | undefined;
   if (ssFeaturesRow && !ssFeaturesRow.updated_by && ssFeaturesRow.value === JSON.stringify(DEFAULT_GLOBAL_CONFIG.features)) {
-    db.prepare(`DELETE FROM platform_configs WHERE platform_id = 'ss' AND key = 'features'`).run();
+    await db.prepare(`DELETE FROM platform_configs WHERE platform_id = 'ss' AND key = 'features'`).run();
   }
-  const ssRatesRow = db
+
+  const ssRatesRow = (await db
     .prepare(`SELECT value, updated_by FROM platform_configs WHERE platform_id = 'ss' AND key = 'rates'`)
-    .get() as { value: string; updated_by: string | null } | undefined;
+    .get()) as { value: string; updated_by: string | null } | undefined;
   if (ssRatesRow && !ssRatesRow.updated_by && ssRatesRow.value === JSON.stringify(DEFAULT_GLOBAL_CONFIG.rates)) {
-    db.prepare(`DELETE FROM platform_configs WHERE platform_id = 'ss' AND key = 'rates'`).run();
+    await db.prepare(`DELETE FROM platform_configs WHERE platform_id = 'ss' AND key = 'rates'`).run();
   }
 
-  // Platforms start with zero auto-issued catalog surveys or perks;
-  // staff can create perks in Perk Studio or generate sample internal surveys in Internal Survey Studio.
-
-  // Seed default progressive Milestone Pass & level config for 'ss' if empty
-  db.prepare(`
-    INSERT OR IGNORE INTO platform_level_configs (
-      platform_id, is_enabled, curve_base_xp, curve_growth_factor, updated_by, updated_at
-    )
-    VALUES ('ss', 1, 250, 1.35, NULL, ?)
-  `).run(now);
-
-  const ssLevelCount = db
-    .prepare(`SELECT COUNT(*) AS count FROM platform_level_definitions WHERE platform_id = 'ss'`)
-    .get() as { count: number };
-
-  if (ssLevelCount.count === 0) {
-    const insertLevel = db.prepare(`
-      INSERT INTO platform_level_definitions (
-        id, platform_id, level_number, title, xp_required_override,
-        feature_unlocks, rewards, rate_bonuses, updated_by, updated_at
+  await db
+    .prepare(`
+      INSERT INTO platform_level_configs (
+        platform_id, is_enabled, curve_base_xp, curve_growth_factor, updated_by, updated_at
       )
-      VALUES (?, 'ss', ?, ?, NULL, ?, ?, ?, NULL, ?)
-    `);
+      VALUES ('ss', 1, 250, 1.35, NULL, ?)
+      ON CONFLICT (platform_id) DO NOTHING
+    `)
+    .run(now);
 
+  const ssLevelCount = (await db
+    .prepare(`SELECT COUNT(*) AS count FROM platform_level_definitions WHERE platform_id = 'ss'`)
+    .get()) as { count: number };
+
+  if (Number(ssLevelCount.count) === 0) {
     const seedLevels = [
-      {
-        levelNumber: 1,
-        title: 'Initiate',
-        featureUnlocks: [],
-        rewards: [],
-        rateBonuses: {},
-      },
+      { levelNumber: 1, title: 'Initiate', featureUnlocks: [], rewards: [], rateBonuses: {} },
       {
         levelNumber: 2,
         title: 'Explorer',
         featureUnlocks: [],
-        rewards: [
-          { id: 'ss_l2_bonus', type: 'currency', amount: 100, title: 'Explorer Welcome Bonus', grantMode: 'auto_grant' },
-        ],
+        rewards: [{ id: 'ss_l2_bonus', type: 'currency', amount: 100, title: 'Explorer Welcome Bonus', grantMode: 'auto_grant' }],
         rateBonuses: {},
       },
       {
         levelNumber: 3,
         title: 'Challenger',
         featureUnlocks: [],
-        rewards: [
-          { id: 'ss_l3_pass', type: 'currency', amount: 150, title: 'Challenger Cache', grantMode: 'manual_claim' },
-        ],
+        rewards: [{ id: 'ss_l3_pass', type: 'currency', amount: 150, title: 'Challenger Cache', grantMode: 'manual_claim' }],
         rateBonuses: { boostPctBonus: 2 },
       },
       {
         levelNumber: 4,
         title: 'Pathfinder',
         featureUnlocks: [],
-        rewards: [
-          { id: 'ss_l4_xp', type: 'xp', amount: 150, title: 'Momentum XP Burst', grantMode: 'manual_claim' },
-        ],
+        rewards: [{ id: 'ss_l4_xp', type: 'xp', amount: 150, title: 'Momentum XP Burst', grantMode: 'manual_claim' }],
         rateBonuses: { referralPctBonus: 1 },
       },
       {
         levelNumber: 5,
         title: 'Insider',
         featureUnlocks: [],
-        rewards: [
-          { id: 'ss_l5_bonus', type: 'currency', amount: 300, title: 'Insider Tier Drop', grantMode: 'manual_claim' },
-        ],
+        rewards: [{ id: 'ss_l5_bonus', type: 'currency', amount: 300, title: 'Insider Tier Drop', grantMode: 'manual_claim' }],
         rateBonuses: { boostPctBonus: 3 },
       },
       {
         levelNumber: 6,
         title: 'Specialist',
         featureUnlocks: [],
-        rewards: [
-          { id: 'ss_l6_auto', type: 'currency', amount: 250, title: 'Specialist Stipend', grantMode: 'auto_grant' },
-        ],
+        rewards: [{ id: 'ss_l6_auto', type: 'currency', amount: 250, title: 'Specialist Stipend', grantMode: 'auto_grant' }],
         rateBonuses: { payoutMinDiscountPct: 5 },
       },
       {
         levelNumber: 7,
         title: 'Strategist',
         featureUnlocks: [],
-        rewards: [
-          { id: 'ss_l7_cache', type: 'currency', amount: 500, title: 'Strategist Vault', grantMode: 'manual_claim' },
-        ],
+        rewards: [{ id: 'ss_l7_cache', type: 'currency', amount: 500, title: 'Strategist Vault', grantMode: 'manual_claim' }],
         rateBonuses: { referralPctBonus: 2 },
       },
       {
         levelNumber: 8,
         title: 'Vanguard',
         featureUnlocks: [],
-        rewards: [
-          { id: 'ss_l8_drop', type: 'currency', amount: 650, title: 'Vanguard Milestone', grantMode: 'manual_claim' },
-        ],
+        rewards: [{ id: 'ss_l8_drop', type: 'currency', amount: 650, title: 'Vanguard Milestone', grantMode: 'manual_claim' }],
         rateBonuses: { boostPctBonus: 5 },
       },
       {
         levelNumber: 9,
         title: 'Mastermind',
         featureUnlocks: [],
-        rewards: [
-          { id: 'ss_l9_auto', type: 'currency', amount: 750, title: 'Mastermind Surge', grantMode: 'auto_grant' },
-        ],
+        rewards: [{ id: 'ss_l9_auto', type: 'currency', amount: 750, title: 'Mastermind Surge', grantMode: 'auto_grant' }],
         rateBonuses: { payoutMinDiscountPct: 5 },
       },
       {
         levelNumber: 10,
         title: 'Elite Champion',
         featureUnlocks: [],
-        rewards: [
-          { id: 'ss_l10_grand', type: 'currency', amount: 1500, title: 'Apex Milestone Grand Prize', grantMode: 'manual_claim' },
-        ],
+        rewards: [{ id: 'ss_l10_grand', type: 'currency', amount: 1500, title: 'Apex Milestone Grand Prize', grantMode: 'manual_claim' }],
         rateBonuses: { boostPctBonus: 5, referralPctBonus: 2, payoutMinDiscountPct: 10 },
       },
     ];
 
     for (const lvl of seedLevels) {
-      insertLevel.run(
-        crypto.randomUUID(),
-        lvl.levelNumber,
-        lvl.title,
-        JSON.stringify(lvl.featureUnlocks),
-        JSON.stringify(lvl.rewards),
-        JSON.stringify(lvl.rateBonuses),
-        now
-      );
+      await db
+        .prepare(`
+          INSERT INTO platform_level_definitions (
+            id, platform_id, level_number, title, xp_required_override,
+            feature_unlocks, rewards, rate_bonuses, updated_by, updated_at
+          )
+          VALUES (?, 'ss', ?, ?, NULL, ?, ?, ?, NULL, ?)
+          ON CONFLICT (platform_id, level_number) DO NOTHING
+        `)
+        .run(
+          crypto.randomUUID(),
+          lvl.levelNumber,
+          lvl.title,
+          JSON.stringify(lvl.featureUnlocks),
+          JSON.stringify(lvl.rewards),
+          JSON.stringify(lvl.rateBonuses),
+          now
+        );
     }
   }
 
-  // Seed initial system chat message if empty
-  const chatCount = db.prepare(`SELECT COUNT(*) AS count FROM chat_messages WHERE platform_id = 'ss'`).get() as { count: number };
-  if (chatCount.count === 0) {
-    db.prepare(`
-      INSERT INTO chat_messages (id, platform_id, room, user_id, sender_name, body, is_deleted, created_at)
-      VALUES (?, 'ss', 'global', NULL, 'System', 'Connected to SocialSurveys Live API.', 0, ?)
-    `).run(crypto.randomUUID(), now);
+  const chatCount = (await db
+    .prepare(`SELECT COUNT(*) AS count FROM chat_messages WHERE platform_id = 'ss'`)
+    .get()) as { count: number };
+  if (Number(chatCount.count) === 0) {
+    await db
+      .prepare(`
+        INSERT INTO chat_messages (id, platform_id, room, user_id, sender_name, body, is_deleted, created_at)
+        VALUES (?, 'ss', 'global', NULL, 'System', 'Connected to SocialSurveys Live API.', 0, ?)
+      `)
+      .run(crypto.randomUUID(), now);
   }
 }
 
-seedDefaults();
+export async function initDatabase(): Promise<void> {
+  if (initialized) return;
+  if (initPromise) return initPromise;
 
-export function writeAuditLog(params: {
+  initPromise = (async () => {
+    const engine = getDatabaseEngine();
+    if (engine === 'postgres') {
+      createPostgresPool();
+    } else {
+      getSqliteDb();
+    }
+
+    await db.exec(CORE_SCHEMA_SQL);
+
+    await ensureColumn('platforms', 'access_mode', `access_mode TEXT NOT NULL DEFAULT 'browser_origin_fallback'`);
+    await ensureColumn('platforms', 'require_turnstile', `require_turnstile INTEGER NOT NULL DEFAULT 0`);
+    await ensureColumn('platforms', 'rate_limit_rpm', `rate_limit_rpm INTEGER NOT NULL DEFAULT 120`);
+    await ensureColumn('platform_users', 'profile_completeness_pct', `profile_completeness_pct INTEGER NOT NULL DEFAULT 0`);
+    await ensureColumn('surveys', 'targeting_rules', `targeting_rules TEXT NOT NULL DEFAULT '{}'`);
+    await ensureColumn('internal_surveys', 'quality_threshold', `quality_threshold INTEGER NOT NULL DEFAULT 10`);
+    await ensureColumn('internal_surveys', 'screenout_reward_p', `screenout_reward_p INTEGER NOT NULL DEFAULT 0`);
+    await ensureColumn('internal_surveys', 'screenout_reward_xp', `screenout_reward_xp INTEGER NOT NULL DEFAULT 0`);
+    await ensureColumn('internal_surveys', 'screenout_min_pct', `screenout_min_pct INTEGER NOT NULL DEFAULT 0`);
+    await ensureColumn('internal_survey_questions', 'quality_weight', `quality_weight INTEGER NOT NULL DEFAULT 5`);
+    await ensureColumn('internal_survey_completions', 'quality_score', `quality_score INTEGER NOT NULL DEFAULT 0`);
+    await ensureColumn('platform_treasury', 'reserve_pool_p', `reserve_pool_p BIGINT NOT NULL DEFAULT 0`);
+    await ensureColumn('platform_treasury', 'users_pool_p', `users_pool_p BIGINT NOT NULL DEFAULT 0`);
+    await ensureColumn('platform_treasury', 'cashout_pool_p', `cashout_pool_p BIGINT NOT NULL DEFAULT 0`);
+    await ensureColumn('platform_treasury', 'third_party_pool_p', `third_party_pool_p BIGINT NOT NULL DEFAULT 0`);
+    await ensureColumn('platform_treasury', 'surveys_pool_p', `surveys_pool_p BIGINT NOT NULL DEFAULT 0`);
+    await ensureColumn('platform_treasury', 'booster_pool_p', `booster_pool_p BIGINT NOT NULL DEFAULT 0`);
+    await ensureColumn('platform_treasury', 'perks_pool_p', `perks_pool_p BIGINT NOT NULL DEFAULT 0`);
+    await ensureColumn('platform_treasury', 'arena_pool_p', `arena_pool_p BIGINT NOT NULL DEFAULT 0`);
+    await ensureColumn('platform_treasury', 'arena_held_pool_p', `arena_held_pool_p BIGINT NOT NULL DEFAULT 0`);
+    await ensureColumn('platform_treasury', 'referrals_pool_p', `referrals_pool_p BIGINT NOT NULL DEFAULT 0`);
+    await ensureColumn('platform_treasury', 'pools_initialized', `pools_initialized INTEGER NOT NULL DEFAULT 0`);
+    await ensureColumn('platform_treasury', 'total_3p_settled_p', `total_3p_settled_p BIGINT NOT NULL DEFAULT 0`);
+    await ensureColumn('platform_treasury', 'total_booster_spent_p', `total_booster_spent_p BIGINT NOT NULL DEFAULT 0`);
+    await ensureColumn('platform_treasury', 'total_arena_spent_p', `total_arena_spent_p BIGINT NOT NULL DEFAULT 0`);
+    await ensureColumn('platform_treasury', 'pool_thresholds_json', `pool_thresholds_json TEXT NOT NULL DEFAULT '{}'`);
+    await ensureColumn('platform_treasury', 'p_per_gbp', `p_per_gbp DOUBLE PRECISION NOT NULL DEFAULT 100`);
+    await ensureColumn('platform_treasury', 'p_per_eur', `p_per_eur DOUBLE PRECISION NOT NULL DEFAULT 100`);
+    await ensureColumn('platform_treasury', 'p_per_usd', `p_per_usd DOUBLE PRECISION NOT NULL DEFAULT 100`);
+    await ensureColumn('platform_financial_ledger', 'pool_deltas_json', `pool_deltas_json TEXT NOT NULL DEFAULT '{}'`);
+    await ensureColumn('arena_games', 'engine_version', `engine_version TEXT NOT NULL DEFAULT '1.0.0'`);
+    await ensureColumn('arena_modes', 'is_archived', `is_archived INTEGER NOT NULL DEFAULT 0`);
+    await ensureColumn('arena_entry_tiers', 'is_archived', `is_archived INTEGER NOT NULL DEFAULT 0`);
+    await ensureColumn('arena_entries', 'engine_version', `engine_version TEXT NOT NULL DEFAULT '1.0.0'`);
+    await ensureColumn('arena_entries', 'checkpoint_moves_json', `checkpoint_moves_json TEXT NOT NULL DEFAULT '[]'`);
+    await ensureColumn('arena_entries', 'checkpoint_updated_at', `checkpoint_updated_at TEXT`);
+    await ensureColumn('arena_entries', 'xp_awarded', `xp_awarded INTEGER NOT NULL DEFAULT 0`);
+    await ensureColumn('arena_replays', 'engine_version', `engine_version TEXT NOT NULL DEFAULT '1.0.0'`);
+    await ensureColumn('arena_replays', 'replay_summary_json', `replay_summary_json TEXT NOT NULL DEFAULT '{}'`);
+    await ensureColumn('platforms', 'onboarding_enabled', `onboarding_enabled INTEGER NOT NULL DEFAULT 0`);
+    await ensureColumn('platforms', 'onboarding_survey_id', `onboarding_survey_id TEXT`);
+    await ensureColumn('platforms', 'onboarding_funding_source', `onboarding_funding_source TEXT NOT NULL DEFAULT 'perks_pool'`);
+    await ensureColumn('internal_surveys', 'is_onboarding', `is_onboarding INTEGER NOT NULL DEFAULT 0`);
+    await ensureColumn('internal_surveys', 'onboarding_profile_mapping_json', `onboarding_profile_mapping_json TEXT NOT NULL DEFAULT '{}'`);
+    await ensureColumn('platform_users', 'onboarding_completed', `onboarding_completed INTEGER NOT NULL DEFAULT 1`);
+
+    await db.exec(CORE_INDEX_SQL);
+    await seedDefaults();
+    initialized = true;
+  })();
+
+  try {
+    await initPromise;
+  } catch (err) {
+    initPromise = null;
+    throw err;
+  }
+}
+
+export async function closeDatabase(): Promise<void> {
+  if (pgPool) {
+    await pgPool.end();
+    pgPool = null;
+  }
+  if (sqliteDb) {
+    sqliteDb.close();
+    sqliteDb = null;
+  }
+  initialized = false;
+  initPromise = null;
+}
+
+export async function writeAuditLog(params: {
   actorType: 'staff' | 'system' | 'user';
   actorId: string;
   platformId?: string | null;
@@ -1074,19 +1462,21 @@ export function writeAuditLog(params: {
   targetType: string;
   targetId: string;
   diff?: Record<string, unknown>;
-}) {
-  db.prepare(`
-    INSERT INTO audit_logs (id, actor_type, actor_id, platform_id, action, target_type, target_id, diff, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(
-    crypto.randomUUID(),
-    params.actorType,
-    params.actorId,
-    params.platformId ?? null,
-    params.action,
-    params.targetType,
-    params.targetId,
-    JSON.stringify(params.diff ?? {}),
-    new Date().toISOString()
-  );
+}): Promise<void> {
+  await db
+    .prepare(`
+      INSERT INTO audit_logs (id, actor_type, actor_id, platform_id, action, target_type, target_id, diff, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `)
+    .run(
+      crypto.randomUUID(),
+      params.actorType,
+      params.actorId,
+      params.platformId ?? null,
+      params.action,
+      params.targetType,
+      params.targetId,
+      JSON.stringify(params.diff ?? {}),
+      new Date().toISOString()
+    );
 }
