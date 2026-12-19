@@ -67,6 +67,7 @@ export const SHOWCASE_USER: UserProfile = {
     'feature.internal_surveys': { type: 'display' },
     'feature.leaderboard': { type: 'display' },
     'feature.chat': { type: 'display' },
+    'feature.payouts': { type: 'display' },
     'feature.arena_tile_blitz': { type: 'display' },
     'feature.arena_grid_recall': { type: 'display' },
     'feature.arena_circuit_rush': { type: 'display' },

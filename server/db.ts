@@ -701,6 +701,7 @@ export const DEFAULT_GLOBAL_CONFIG: ConfigValues = {
     'feature.me_account': { type: 'display' },
     'feature.me_analytics': { type: 'display' },
     'feature.milestone_pass': { type: 'display' },
+    'feature.payouts': { type: 'display' },
     'feature.chat': { type: 'display' },
     'feature.survey_boost': { type: 'display' },
     'feature.internal_surveys': { type: 'display' },

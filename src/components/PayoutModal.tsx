@@ -1,8 +1,8 @@
 import { type FormEvent, useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { X, Wallet, CreditCard, Landmark, ArrowRight, ShieldCheck, ArrowLeft } from 'lucide-react';
+import { X, Wallet, CreditCard, Landmark, ArrowRight, ShieldCheck, ArrowLeft, Lock } from 'lucide-react';
 import { ApiError, dataService } from '../services/dataService';
-import type { PayoutRecord, PlatformRates } from '../types';
+import type { FeatureSettings, PayoutRecord, PlatformRates } from '../types';
 import TurnstileWidget from './TurnstileWidget';
 
 interface PayoutModalProps {
@@ -10,6 +10,7 @@ interface PayoutModalProps {
   onClose: () => void;
   balance: number;
   rates?: PlatformRates;
+  featureSettings?: FeatureSettings;
   onPayoutCreated: (newBalance: number) => void;
   onNotify: (msg: string, type?: 'success' | 'info' | 'error') => void;
   previewHistory?: PayoutRecord[];
@@ -21,6 +22,7 @@ export default function PayoutModal({
   onClose,
   balance,
   rates,
+  featureSettings,
   onPayoutCreated,
   onNotify,
   previewHistory,
@@ -58,9 +60,14 @@ export default function PayoutModal({
     }
   }, [isOpen, previewHistory, initialMethod]);
 
-  if (!isOpen) return null;
+  const isPayoutsHidden = featureSettings?.type === 'hidden';
+  const isPayoutsDisabled = featureSettings?.type === 'disabled';
+  const disabledMessage =
+    featureSettings?.unlockRequirement?.trim() || 'Withdrawals are currently unavailable for your account.';
 
-  const activeMethod = payoutMethods.find((m) => m.id === selectedMethod);
+  if (!isOpen || isPayoutsHidden) return null;
+
+  const activeMethod = isPayoutsDisabled ? undefined : payoutMethods.find((m) => m.id === selectedMethod);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -137,12 +144,24 @@ export default function PayoutModal({
               </span>
             </div>
 
+            {isPayoutsDisabled && (
+              <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/35 flex items-start gap-2.5 text-xs text-amber-200">
+                <Lock size={16} className="text-amber-400 shrink-0 mt-0.5" />
+                <div>
+                  <span className="font-extrabold uppercase tracking-wider text-amber-300 block mb-0.5">
+                    Withdrawals Locked
+                  </span>
+                  <span className="leading-relaxed text-amber-100/90">{disabledMessage}</span>
+                </div>
+              </div>
+            )}
+
             {!activeMethod ? (
               <div className="space-y-3">
                 <h4 className="text-[0.7rem] font-extrabold text-gray-500 uppercase tracking-widest ml-1">Select Method</h4>
                 {payoutMethods.map((method) => {
                   const Icon = method.icon;
-                  const isLocked = balance < method.min;
+                  const isLocked = isPayoutsDisabled || balance < method.min;
                   return (
                     <motion.button
                       key={method.id}

@@ -200,6 +200,9 @@ export default function App() {
   };
 
   const isOnboardingLocked = Boolean(user?.onboardingRequired && !user?.onboardingCompleted);
+  const payoutsGate = user?.displaySettings?.['feature.payouts'];
+  const isPayoutsHidden = isOnboardingLocked || payoutsGate?.type === 'hidden';
+  const isPayoutsDisabled = !isPayoutsHidden && payoutsGate?.type === 'disabled';
   const visibleSections = isOnboardingLocked
     ? (['surveys'] as Section[])
     : SECTION_ORDER.filter((sec) => user?.displaySettings?.[`section.${sec}`]?.type !== 'hidden');
@@ -434,7 +437,9 @@ export default function App() {
           level={user?.level || 1}
           username={user?.username}
           isAuthenticated={Boolean(user)}
-          onBalanceClick={isOnboardingLocked ? undefined : () => setIsPayoutModalOpen(true)}
+          payoutsDisabled={isPayoutsDisabled}
+          hidePayoutTrigger={isPayoutsHidden}
+          onBalanceClick={isPayoutsHidden ? undefined : () => setIsPayoutModalOpen(true)}
           onAuthClick={() => openAuth('login')}
           onRegisterClick={() => openAuth('register')}
           onLogoutClick={handleLogout}
@@ -712,10 +717,11 @@ export default function App() {
         />
 
         <PayoutModal
-          isOpen={isPayoutModalOpen}
+          isOpen={isPayoutModalOpen && !isPayoutsHidden}
           onClose={() => setIsPayoutModalOpen(false)}
           balance={user?.balance || 0}
           rates={user?.rates}
+          featureSettings={payoutsGate}
           onPayoutCreated={(newBalance) =>
             setUser((prev) => (prev ? { ...prev, balance: newBalance } : prev))
           }
