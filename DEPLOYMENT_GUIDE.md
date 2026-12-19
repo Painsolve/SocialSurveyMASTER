@@ -1,0 +1,101 @@
+# Deployment Guide — 1 Repo, 2 Branches, 6 Targets
+
+One source of truth (edited in AI Studio, synced to GitHub) automatically powers **Test** and **Live**, each split into 3 independent deployments (**6 targets total**):
+
+| Target | `main` branch (`APP_ENV=test`) | `live` branch (`APP_ENV=live`) | Hosting |
+| :--- | :--- | :--- | :--- |
+| **API** | `test-api` | `live-api` | Google Cloud Run (`Dockerfile`, `SERVE_STATIC=false`) |
+| **User UI** | `test-user-ui` | `live-user-ui` | Static CDN (`VITE_APP_TARGET=user`) |
+| **Admin UI** | `test-admin-ui` | `live-admin-ui` | Static CDN (`VITE_APP_TARGET=admin`) |
+
+Local dev / AI Studio preview continues to run with `VITE_APP_TARGET=all` (default) so User UI and `/admin` work together in one window.
+
+---
+
+## 1. GitHub Branches & Promotion Flow
+
+- **`main` (default)** → **Test**: Every sync/push from here updates all 3 **Test** targets (`test-api`, `test-user-ui`, `test-admin-ui`).
+- **`live`** → **Production**: Protected branch in GitHub (require a Pull Request + passing `verify` CI check before merging).
+
+Workflow:
+1. Push changes to **`main`** → CI verifies + deploys all 3 **Test** targets.
+2. Verify manually on the Test URLs.
+3. Open & merge a PR from **`main` → `live`** → CI verifies + deploys all 3 **Live** targets.
+
+---
+
+## 2. Environment Variables by Target
+
+### API (`test-api` and `live-api` on Cloud Run)
+Set `min-instances = 0` and request-based billing in `europe-west1` (Tier 1 region) to maximize the Cloud Run monthly free tier.
+
+| Variable | Test (`test-api`) | Live (`live-api`) |
+| :--- | :--- | :--- |
+| `APP_ENV` | `test` | `live` |
+| `SERVE_STATIC` | `false` | `false` |
+| `ALLOW_DEV_SEEDS` | `false` *(or `true`)* | ignored (always off) |
+| `JWT_SECRET` | unique `>= 16` char secret | unique `>= 16` char secret |
+| `PLATFORM_KEY_MASTER_SECRET` | unique secret | unique secret |
+| `IP_HASH_SALT` | unique secret | unique secret |
+| `ARENA_SWEEP_SECRET` | unique `>= 16` char secret | unique `>= 16` char secret |
+| `MIRROR_SYNC_SECRET` | unique `>= 16` char secret | *leave unset* (disabled in live) |
+| `CPX_POSTBACK_SECRET` | sandbox secret | live secret |
+| `ADMIN_BOOTSTRAP_PASSCODE` | optional | recommended |
+| `APP_URL` | `test-user-ui` origin | `live-user-ui` origin |
+| `DATABASE_URL` | Test Postgres URL *(once wired)* | Live Postgres URL *(once wired)* |
+
+> **Important:** The backend currently runs embedded SQLite (`.data/core_api.db`), which is ephemeral on Cloud Run restarts/scale-to-zero. Wire PostgreSQL (`DATABASE_URL` + `server/schema.pg.sql`) before running real closed-alpha users on Cloud Run.
+
+### User UI (`test-user-ui` and `live-user-ui`)
+Static host (Cloudflare Pages, Firebase Hosting, or Netlify) building `npm run build` → `dist/`:
+- `VITE_APP_TARGET=user` *(locks out Admin view & hides Staff Portal link)*
+- `VITE_HIDE_ADMIN_LINK=true`
+- `VITE_API_BASE_URL=<test-api or live-api HTTPS URL>`
+- `VITE_TURNSTILE_SITE_KEY=<optional public Turnstile site key>`
+
+### Admin UI (`test-admin-ui` and `live-admin-ui`)
+Static host building `npm run build` → `dist/`:
+- `VITE_APP_TARGET=admin` *(boots straight into `AdminConsole` at `/` with Back/Exit hidden)*
+- `VITE_ADMIN_API_BASE_URL=<test-api or live-api HTTPS URL>`
+- `VITE_TURNSTILE_SITE_KEY=<optional public Turnstile site key>`
+
+*(Remember to add both the User UI and Admin UI origins to each platform's `web_origins` allowlist in Admin Studio so CORS works in `APP_ENV=live`.)*
+
+---
+
+## 3. Scheduled Arena Sweeps on Scale-to-Zero Cloud Run
+
+Because Cloud Run pauses background `setInterval` timers while idle, create one **Cloud Scheduler** HTTP job per API service (e.g. every 2–5 minutes):
+
+- **Method:** `POST`
+- **URL:** `https://<your-api-url>/v1/system/arena-sweep`
+- **Headers:** `Content-Type: application/json`, `X-Sweep-Secret: <ARENA_SWEEP_SECRET>`
+- **Body:** `{}` *(or `{"platformId":"ss"}` to target one platform)*
+
+---
+
+## 4. Local Dev Mirroring Test DB
+
+In your local `.env`:
+```env
+APP_ENV=local
+TEST_DB_MIRROR_URL=https://<test-api-url>
+MIRROR_SYNC_SECRET=<same value as test-api>
+```
+
+---
+
+## 5. Activating GitHub Actions Auto-Deploy
+
+`.github/workflows/ci-deploy.yml` runs `lint` + both split UI builds immediately on every push/PR to `main` or `live`.
+
+To turn on the deploy jobs once GCP & your static hosts are created:
+1. In GitHub **Settings → Environments**, create **`test`** and **`live`**.
+2. In each environment, add:
+   - Secret: `GCP_SA_KEY` (service account JSON with Cloud Run deploy permissions)
+   - Variable: `CLOUD_RUN_API_SERVICE` (`test-api` / `live-api`)
+   - Variable: `GCP_REGION` (`europe-west1`)
+   - Variable: `API_BASE_URL` (the Cloud Run URL for that env)
+   - Variable: `TURNSTILE_SITE_KEY` (optional)
+3. Connect your static host (Cloudflare Pages / Firebase Hosting / Netlify) directly to the same repo for each of the 4 UI projects (`main` branch for Test UIs, `live` branch for Live UIs), or replace the `upload-artifact` step with your host's deploy action.
+4. Set repository/environment variable `DEPLOY_ENABLED=true`.

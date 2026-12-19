@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useState, useEffect, useRef, type SyntheticEvent } from 'react';
+import { useState, useEffect, useRef, lazy, Suspense, type SyntheticEvent } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import { ApiError, dataService, UserProfile } from './services/dataService';
 import { RESPONSES } from './constants';
@@ -24,15 +24,23 @@ import GlobalPopup from './components/GlobalPopup';
 import PersistentNotification from './components/PersistentNotification';
 import DisplayWrapper from './components/DisplayWrapper';
 import AuthModal from './components/AuthModal';
-import AdminConsole from './components/Admin/AdminConsole';
 import LandingPage from './components/LandingPage';
 
+const AdminConsole = lazy(() => import('./components/Admin/AdminConsole'));
+
 export type Section = 'surveys' | 'arena' | 'social' | 'incentives' | 'account';
+export type AppTarget = 'all' | 'user' | 'admin';
 
 const SECTION_ORDER: Section[] = ['surveys', 'arena', 'social', 'incentives', 'account'];
 
 const viteEnv = (import.meta as unknown as { env?: Record<string, string | undefined> }).env ?? {};
-const HIDE_ADMIN_LINK = viteEnv.VITE_HIDE_ADMIN_LINK === 'true';
+const APP_TARGET: AppTarget =
+  viteEnv.VITE_APP_TARGET === 'user' || viteEnv.VITE_APP_TARGET === 'admin'
+    ? viteEnv.VITE_APP_TARGET
+    : 'all';
+const IS_USER_ONLY = APP_TARGET === 'user';
+const IS_ADMIN_ONLY = APP_TARGET === 'admin';
+const HIDE_ADMIN_LINK = IS_USER_ONLY || viteEnv.VITE_HIDE_ADMIN_LINK === 'true';
 
 export default function App() {
   const prefersReducedMotion = useReducedMotion();
@@ -47,6 +55,8 @@ export default function App() {
     mode: 'register',
   });
   const [isAdminView, setIsAdminView] = useState(() => {
+    if (IS_ADMIN_ONLY) return true;
+    if (IS_USER_ONLY) return false;
     return window.location.pathname === '/admin' || window.location.hash === '#admin';
   });
 
@@ -81,8 +91,9 @@ export default function App() {
   const [internalSurveys, setInternalSurveys] = useState<InternalSurveySummary[]>([]);
   const [perks, setPerks] = useState<Perk[]>([]);
 
-  // Listen for #admin hash navigation
+  // Listen for #admin hash navigation (disabled in split single-target builds)
   useEffect(() => {
+    if (IS_ADMIN_ONLY || IS_USER_ONLY) return;
     const onHashChange = () => {
       setIsAdminView(window.location.pathname === '/admin' || window.location.hash === '#admin');
     };
@@ -189,6 +200,9 @@ export default function App() {
   };
 
   const isOnboardingLocked = Boolean(user?.onboardingRequired && !user?.onboardingCompleted);
+  const payoutsGate = user?.displaySettings?.['feature.payouts'];
+  const isPayoutsHidden = isOnboardingLocked || payoutsGate?.type === 'hidden';
+  const isPayoutsDisabled = !isPayoutsHidden && payoutsGate?.type === 'disabled';
   const visibleSections = isOnboardingLocked
     ? (['surveys'] as Section[])
     : SECTION_ORDER.filter((sec) => user?.displaySettings?.[`section.${sec}`]?.type !== 'hidden');
@@ -349,36 +363,48 @@ export default function App() {
     (window as any).openSurveyInApp = (url: string) => openSurvey(url, null);
   }, []);
 
-  if (isAdminView) {
+  if (IS_ADMIN_ONLY || (!IS_USER_ONLY && isAdminView)) {
     return (
       <>
-        <AdminConsole
-          onExit={() => {
-            if (window.location.hash === '#admin') {
-              window.location.hash = '';
+        <Suspense
+          fallback={
+            <div className="min-h-screen bg-[#020202] text-gray-300 flex items-center justify-center text-xs font-extrabold uppercase tracking-widest">
+              Loading Control Plane...
+            </div>
+          }
+        >
+          <AdminConsole
+            onExit={
+              IS_ADMIN_ONLY
+                ? undefined
+                : () => {
+                    if (window.location.hash === '#admin') {
+                      window.location.hash = '';
+                    }
+                    setIsAdminView(false);
+                    if (dataService.getUserToken()) {
+                      loadAuthenticatedData();
+                    }
+                  }
             }
-            setIsAdminView(false);
-            if (dataService.getUserToken()) {
-              loadAuthenticatedData();
-            }
-          }}
-          onUserBlocked={(blockedUserId) => {
-            if (user?.id === blockedUserId) {
-              dataService.setUserToken(null);
-              setUser(null);
-              setSurveys([]);
-              setInternalSurveys([]);
-              setPerks([]);
-              setIsTransitioning(false);
-              setSurveyModal({ isOpen: false, url: '', activeSurveyId: null });
-              setActiveInternalSurveyId(null);
-              setIsPayoutModalOpen(false);
-              setGlobalPopup({ isOpen: false, type: 'survey', data: null });
-              setActiveSection('surveys');
-            }
-          }}
-          onNotify={showNotification}
-        />
+            onUserBlocked={(blockedUserId) => {
+              if (user?.id === blockedUserId) {
+                dataService.setUserToken(null);
+                setUser(null);
+                setSurveys([]);
+                setInternalSurveys([]);
+                setPerks([]);
+                setIsTransitioning(false);
+                setSurveyModal({ isOpen: false, url: '', activeSurveyId: null });
+                setActiveInternalSurveyId(null);
+                setIsPayoutModalOpen(false);
+                setGlobalPopup({ isOpen: false, type: 'survey', data: null });
+                setActiveSection('surveys');
+              }
+            }}
+            onNotify={showNotification}
+          />
+        </Suspense>
         <AnimatePresence>
           {notification && (
             <motion.div
@@ -411,7 +437,9 @@ export default function App() {
           level={user?.level || 1}
           username={user?.username}
           isAuthenticated={Boolean(user)}
-          onBalanceClick={isOnboardingLocked ? undefined : () => setIsPayoutModalOpen(true)}
+          payoutsDisabled={isPayoutsDisabled}
+          hidePayoutTrigger={isPayoutsHidden}
+          onBalanceClick={isPayoutsHidden ? undefined : () => setIsPayoutModalOpen(true)}
           onAuthClick={() => openAuth('login')}
           onRegisterClick={() => openAuth('register')}
           onLogoutClick={handleLogout}
@@ -689,10 +717,11 @@ export default function App() {
         />
 
         <PayoutModal
-          isOpen={isPayoutModalOpen}
+          isOpen={isPayoutModalOpen && !isPayoutsHidden}
           onClose={() => setIsPayoutModalOpen(false)}
           balance={user?.balance || 0}
           rates={user?.rates}
+          featureSettings={payoutsGate}
           onPayoutCreated={(newBalance) =>
             setUser((prev) => (prev ? { ...prev, balance: newBalance } : prev))
           }

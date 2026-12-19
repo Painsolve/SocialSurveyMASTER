@@ -108,6 +108,7 @@ function buildUserResponse(platformId: string, userRow: Record<string, unknown>,
         'section.incentives': { type: 'hidden' as const },
         'section.account': { type: 'hidden' as const },
         'feature.chat': { type: 'hidden' as const },
+        'feature.payouts': { type: 'hidden' as const },
         'feature.internal_surveys': { type: 'display' as const },
         'feature.3p_surveys': { type: 'hidden' as const },
         'feature.survey_boost': { type: 'hidden' as const },
@@ -758,6 +759,17 @@ platformCoreRouter.post(
     }
 
     const resolved = resolveConfigForUser(platformId, userId, user.level);
+    const payoutsGate = resolved.effective.displaySettings['feature.payouts'];
+    if (payoutsGate?.type === 'hidden' || payoutsGate?.type === 'disabled') {
+      return sendError(
+        res,
+        req,
+        403,
+        'PAYOUTS_UNAVAILABLE',
+        payoutsGate.unlockRequirement || 'Withdrawals are currently unavailable for your account.'
+      );
+    }
+
     const minimum = resolved.effective.rates.payoutMinimums[method as 'paypal' | 'bank' | 'crypto'];
 
     if (parsedAmount < minimum) {

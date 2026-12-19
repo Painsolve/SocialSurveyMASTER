@@ -1,19 +1,25 @@
-# Full-Stack Core API & SocialSurveys Production Container
-FROM node:22-alpine
+FROM node:22-slim
 
 WORKDIR /app
 
-# Copy package manifests and install dependencies
-COPY package*.json ./
-RUN npm install
+# Install dependencies (including tsx and vite)
+COPY package.json package-lock.json* ./
+RUN npm install --no-audit --no-fund
 
-# Copy application source and build frontend bundle
-COPY . .
+# Copy server, shared runtime modules, and frontend source
+COPY server.ts tsconfig.json vite.config.ts index.html ./
+COPY server ./server
+COPY shared ./shared
+COPY src ./src
+COPY public ./public
+
+# Build the SPA so full-stack Cloud Run deploys (e.g. AI Studio Share) serve the UI;
+# API-only deploys pass SERVE_STATIC=false at runtime.
 RUN npm run build
 
 ENV NODE_ENV=production
-ENV PORT=3000
+ENV PORT=8080
 
-EXPOSE 3000
+EXPOSE 8080
 
-CMD ["node", "server.ts"]
+CMD ["./node_modules/.bin/tsx", "server.ts"]
