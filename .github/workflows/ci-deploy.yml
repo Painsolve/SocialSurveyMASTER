@@ -28,6 +28,11 @@ jobs:
           VITE_HIDE_ADMIN_LINK: 'true'
         run: npm run build
 
+      - name: Build Landing UI target
+        env:
+          VITE_APP_TARGET: landing
+        run: npm run build
+
       - name: Build Admin UI target
         env:
           VITE_APP_TARGET: admin

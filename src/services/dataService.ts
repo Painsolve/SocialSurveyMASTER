@@ -103,11 +103,19 @@ export class ApiError extends Error {
   }
 }
 
-class DataService {
-  private apiBase = viteEnv.VITE_API_BASE_URL?.replace(/\/$/, '') ?? '';
-  private adminApiBase = viteEnv.VITE_ADMIN_API_BASE_URL?.replace(/\/$/, '') ?? this.apiBase;
+const normalizeApiBase = (raw?: string): string => {
+  const trimmed = raw?.trim().replace(/\/+$/, '') ?? '';
+  if (!trimmed) return '';
+  return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+};
 
-  // Tokens are kept strictly in JS memory (never localStorage/sessionStorage)
+const USER_SESSION_STORAGE_KEY = 'ss_user_session_v1';
+const STAFF_TOKEN_STORAGE_KEY = 'ss_staff_token_v1';
+
+class DataService {
+  private apiBase = normalizeApiBase(viteEnv.VITE_API_BASE_URL);
+  private adminApiBase = normalizeApiBase(viteEnv.VITE_ADMIN_API_BASE_URL) || this.apiBase;
+
   private userToken: string | null = null;
   private refreshToken: string | null = null;
   private refreshPromise: Promise<string | null> | null = null;
@@ -117,8 +125,70 @@ class DataService {
   private timezone =
     typeof Intl !== 'undefined' ? Intl.DateTimeFormat().resolvedOptions().timeZone || '' : '';
 
+  constructor() {
+    this.hydrateStoredSessions();
+  }
+
+  private hydrateStoredSessions() {
+    try {
+      if (typeof window === 'undefined' || !window.localStorage) return;
+      const rawUser = window.localStorage.getItem(USER_SESSION_STORAGE_KEY);
+      if (rawUser) {
+        const parsed = JSON.parse(rawUser) as { accessToken?: unknown; refreshToken?: unknown };
+        if (typeof parsed.accessToken === 'string' && parsed.accessToken) {
+          this.userToken = parsed.accessToken;
+        }
+        if (typeof parsed.refreshToken === 'string' && parsed.refreshToken) {
+          this.refreshToken = parsed.refreshToken;
+        }
+      }
+      const rawStaff = window.localStorage.getItem(STAFF_TOKEN_STORAGE_KEY);
+      if (rawStaff) {
+        this.staffToken = rawStaff;
+      }
+    } catch {
+      // Ignore storage access failures in restricted environments
+    }
+  }
+
+  private persistUserSession() {
+    try {
+      if (typeof window === 'undefined' || !window.localStorage) return;
+      if (this.userToken || this.refreshToken) {
+        window.localStorage.setItem(
+          USER_SESSION_STORAGE_KEY,
+          JSON.stringify({
+            accessToken: this.userToken,
+            refreshToken: this.refreshToken,
+          })
+        );
+      } else {
+        window.localStorage.removeItem(USER_SESSION_STORAGE_KEY);
+      }
+    } catch {
+      // Ignore storage access failures
+    }
+  }
+
+  private persistStaffSession() {
+    try {
+      if (typeof window === 'undefined' || !window.localStorage) return;
+      if (this.staffToken) {
+        window.localStorage.setItem(STAFF_TOKEN_STORAGE_KEY, this.staffToken);
+      } else {
+        window.localStorage.removeItem(STAFF_TOKEN_STORAGE_KEY);
+      }
+    } catch {
+      // Ignore storage access failures
+    }
+  }
+
   setOnUserSessionInvalidated(cb: ((code: string, message: string) => void) | null) {
     this.onUserSessionInvalidated = cb;
+  }
+
+  hasUserSession(): boolean {
+    return Boolean(this.userToken || this.refreshToken);
   }
 
   getUserToken(): string | null {
@@ -134,10 +204,12 @@ class DataService {
     if (!token) {
       this.refreshToken = null;
     }
+    this.persistUserSession();
   }
 
   setStaffToken(token: string | null) {
     this.staffToken = token;
+    this.persistStaffSession();
   }
 
   private async refreshAccessToken(): Promise<string | null> {
@@ -164,13 +236,16 @@ class DataService {
           ? (JSON.parse(rawText) as ApiEnvelope<{ accessToken: string; refreshToken?: string }>)
           : null;
         if (!res.ok || !json?.ok || !json.data?.accessToken) {
+          this.userToken = null;
           this.refreshToken = null;
+          this.persistUserSession();
           return null;
         }
         this.userToken = json.data.accessToken;
         if (json.data.refreshToken) {
           this.refreshToken = json.data.refreshToken;
         }
+        this.persistUserSession();
         return this.userToken;
       } catch {
         return null;
@@ -245,7 +320,12 @@ class DataService {
       ) {
         this.userToken = null;
         this.refreshToken = null;
+        this.persistUserSession();
         this.onUserSessionInvalidated?.(errCode || 'UNAUTHORIZED', errMsg);
+      }
+      if (token && token === this.staffToken && res.status === 401) {
+        this.staffToken = null;
+        this.persistStaffSession();
       }
       throw new ApiError(errMsg, res.status, errCode);
     }
@@ -275,6 +355,7 @@ class DataService {
     );
     this.userToken = data.accessToken;
     this.refreshToken = data.refreshToken || null;
+    this.persistUserSession();
     return data;
   }
 
@@ -296,6 +377,7 @@ class DataService {
     );
     this.userToken = data.accessToken;
     this.refreshToken = data.refreshToken || null;
+    this.persistUserSession();
     return data;
   }
 
@@ -318,6 +400,7 @@ class DataService {
     }
     this.userToken = null;
     this.refreshToken = null;
+    this.persistUserSession();
   }
 
   async getUserProfile(): Promise<UserProfile> {
@@ -529,6 +612,7 @@ class DataService {
       { method: 'POST', body: JSON.stringify(input) }
     );
     this.staffToken = data.accessToken;
+    this.persistStaffSession();
     return data;
   }
 
@@ -542,6 +626,7 @@ class DataService {
       { method: 'POST', body: JSON.stringify(input) }
     );
     this.staffToken = data.accessToken;
+    this.persistStaffSession();
     return data;
   }
 

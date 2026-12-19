@@ -29,18 +29,21 @@ import LandingPage from './components/LandingPage';
 const AdminConsole = lazy(() => import('./components/Admin/AdminConsole'));
 
 export type Section = 'surveys' | 'arena' | 'social' | 'incentives' | 'account';
-export type AppTarget = 'all' | 'user' | 'admin';
+export type AppTarget = 'all' | 'user' | 'admin' | 'landing';
 
 const SECTION_ORDER: Section[] = ['surveys', 'arena', 'social', 'incentives', 'account'];
 
 const viteEnv = (import.meta as unknown as { env?: Record<string, string | undefined> }).env ?? {};
 const APP_TARGET: AppTarget =
-  viteEnv.VITE_APP_TARGET === 'user' || viteEnv.VITE_APP_TARGET === 'admin'
+  viteEnv.VITE_APP_TARGET === 'user' ||
+  viteEnv.VITE_APP_TARGET === 'admin' ||
+  viteEnv.VITE_APP_TARGET === 'landing'
     ? viteEnv.VITE_APP_TARGET
     : 'all';
 const IS_USER_ONLY = APP_TARGET === 'user';
 const IS_ADMIN_ONLY = APP_TARGET === 'admin';
-const HIDE_ADMIN_LINK = IS_USER_ONLY || viteEnv.VITE_HIDE_ADMIN_LINK === 'true';
+const IS_LANDING_ONLY = APP_TARGET === 'landing';
+const HIDE_ADMIN_LINK = IS_USER_ONLY || IS_LANDING_ONLY || viteEnv.VITE_HIDE_ADMIN_LINK === 'true';
 const IS_TEST_DEPLOYMENT = (() => {
   const explicit = viteEnv.VITE_APP_ENV?.trim().toLowerCase();
   if (explicit === 'live') return false;
@@ -48,9 +51,22 @@ const IS_TEST_DEPLOYMENT = (() => {
   const host = typeof window !== 'undefined' ? window.location.hostname.toLowerCase() : '';
   const apiBase = (viteEnv.VITE_ADMIN_API_BASE_URL || viteEnv.VITE_API_BASE_URL || '').toLowerCase();
   return (
-    /(^|\.)(test|staging)[-._]/.test(host) ||
-    /^https?:\/\/(test|staging)[-._]/.test(apiBase)
+    /(^|[.-])(test|staging)([.-]|$)/.test(host) ||
+    /^https?:\/\/([^/]*[.-])?(test|staging)([.-]|$)/.test(apiBase)
   );
+})();
+const LANDING_APP_ORIGIN = (() => {
+  const explicit = viteEnv.VITE_APP_URL?.trim().replace(/\/+$/, '');
+  if (explicit) {
+    return /^https?:\/\//i.test(explicit) ? explicit : `https://${explicit}`;
+  }
+  if (typeof window !== 'undefined') {
+    const host = window.location.hostname.toLowerCase();
+    if (host === 'test.socialsurveys.co.uk' || IS_TEST_DEPLOYMENT) {
+      return 'https://app-test.socialsurveys.co.uk';
+    }
+  }
+  return 'https://app.socialsurveys.co.uk';
 })();
 
 export default function App() {
@@ -67,9 +83,18 @@ export default function App() {
   });
   const [isAdminView, setIsAdminView] = useState(() => {
     if (IS_ADMIN_ONLY) return true;
-    if (IS_USER_ONLY) return false;
+    if (IS_USER_ONLY || IS_LANDING_ONLY) return false;
     return window.location.pathname === '/admin' || window.location.hash === '#admin';
   });
+  const [isRestoringSession, setIsRestoringSession] = useState(
+    () =>
+      !IS_LANDING_ONLY &&
+      !IS_ADMIN_ONLY &&
+      !(APP_TARGET === 'all' && (window.location.pathname === '/admin' || window.location.hash === '#admin')) &&
+      dataService.hasUserSession()
+  );
+  const isRestoringSessionRef = useRef(isRestoringSession);
+  isRestoringSessionRef.current = isRestoringSession;
 
   // Notification State
   const [notification, setNotification] = useState<{ message: string; type: 'success' | 'info' | 'error' } | null>(null);
@@ -104,7 +129,7 @@ export default function App() {
 
   // Listen for #admin hash navigation (disabled in split single-target builds)
   useEffect(() => {
-    if (IS_ADMIN_ONLY || IS_USER_ONLY) return;
+    if (IS_ADMIN_ONLY || IS_USER_ONLY || IS_LANDING_ONLY) return;
     const onHashChange = () => {
       setIsAdminView(window.location.pathname === '/admin' || window.location.hash === '#admin');
     };
@@ -129,15 +154,70 @@ export default function App() {
       setIsPayoutModalOpen(false);
       setGlobalPopup({ isOpen: false, type: 'survey', data: null });
       setActiveSection('surveys');
-      showNotification(
-        code === 'ACCOUNT_INACTIVE'
-          ? 'Account suspended. You have been signed out.'
-          : 'Your session expired. Please sign in again.',
-        'info'
-      );
+      if (!isRestoringSessionRef.current || code === 'ACCOUNT_INACTIVE') {
+        showNotification(
+          code === 'ACCOUNT_INACTIVE'
+            ? 'Account suspended. You have been signed out.'
+            : 'Your session expired. Please sign in again.',
+          'info'
+        );
+      }
     });
     return () => dataService.setOnUserSessionInvalidated(null);
   }, []);
+
+  useEffect(() => {
+    if (IS_LANDING_ONLY || IS_ADMIN_ONLY || isAdminView) return;
+
+    let cancelled = false;
+    const consumeAuthQueryParam = () => {
+      const params = new URLSearchParams(window.location.search);
+      const authParam = params.get('auth');
+      if (authParam === 'login' || authParam === 'register') {
+        params.delete('auth');
+        const nextQuery = params.toString();
+        const nextUrl = `${window.location.pathname}${nextQuery ? `?${nextQuery}` : ''}${window.location.hash}`;
+        window.history.replaceState({}, '', nextUrl);
+        setAuthModal({ isOpen: true, mode: authParam });
+      }
+    };
+
+    if (!dataService.hasUserSession()) {
+      setIsRestoringSession(false);
+      consumeAuthQueryParam();
+      return;
+    }
+
+    (async () => {
+      try {
+        const userData = await dataService.getUserProfile();
+        if (cancelled) return;
+        setUser(userData);
+        const [surveyData, internalSurveyData, perkData] = await Promise.all([
+          dataService.getSurveys().catch(() => [] as Survey[]),
+          dataService.getInternalSurveys().catch(() => [] as InternalSurveySummary[]),
+          dataService.getPerks().catch(() => [] as Perk[]),
+        ]);
+        if (cancelled) return;
+        setSurveys(surveyData);
+        setInternalSurveys(internalSurveyData);
+        setPerks(perkData);
+      } catch {
+        if (cancelled) return;
+        dataService.setUserToken(null);
+        setUser(null);
+        consumeAuthQueryParam();
+      } finally {
+        if (!cancelled) {
+          setIsRestoringSession(false);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isAdminView]);
 
   const loadAuthenticatedData = async () => {
     try {
@@ -193,6 +273,10 @@ export default function App() {
   };
 
   const openAuth = (mode: 'login' | 'register') => {
+    if (IS_LANDING_ONLY) {
+      window.location.href = `${LANDING_APP_ORIGIN}/?auth=${mode}`;
+      return;
+    }
     setAuthModal({ isOpen: true, mode });
   };
 
@@ -461,7 +545,19 @@ export default function App() {
           onLogoutClick={handleLogout}
         />
 
-        {!user ? (
+        {IS_LANDING_ONLY ? (
+          <LandingPage
+            onGetStarted={() => openAuth('register')}
+            onSignIn={() => openAuth('login')}
+          />
+        ) : isRestoringSession ? (
+          <div className="w-[92%] max-w-[1100px] min-h-[55vh] flex flex-col items-center justify-center gap-3 text-center">
+            <div className="w-8 h-8 rounded-full border-2 border-[#eb008b] border-t-transparent animate-spin" />
+            <p className="text-[0.65rem] font-extrabold uppercase tracking-widest text-gray-400">
+              Restoring Session...
+            </p>
+          </div>
+        ) : !user ? (
           <LandingPage
             onGetStarted={() => openAuth('register')}
             onSignIn={() => openAuth('login')}
