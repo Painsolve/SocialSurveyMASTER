@@ -8,11 +8,12 @@ interface AuthModalProps {
   isOpen: boolean;
   initialMode?: 'login' | 'register';
   canClose: boolean;
+  inline?: boolean;
   onClose: () => void;
   onSuccess: (user: UserProfile) => void;
 }
 
-export default function AuthModal({ isOpen, initialMode = 'register', canClose, onClose, onSuccess }: AuthModalProps) {
+export default function AuthModal({ isOpen, initialMode = 'register', canClose, inline = false, onClose, onSuccess }: AuthModalProps) {
   const [mode, setMode] = useState<'login' | 'register'>(initialMode);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -67,14 +68,15 @@ export default function AuthModal({ isOpen, initialMode = 'register', canClose, 
     }
   };
 
-  return (
-    <div className="fixed inset-0 z-[2500] flex items-center justify-center bg-black/85 backdrop-blur-md p-3 sm:p-4">
-      <motion.div
-        initial={{ scale: 0.94, opacity: 0 }}
-        animate={{ scale: 1, opacity: 1 }}
-        className="w-full max-w-md max-h-[90dvh] overflow-y-auto glass-card-purple rounded-3xl p-5 sm:p-6 relative border border-[#b500ff]/30"
-      >
-        {canClose && (
+  const card = (
+    <motion.div
+      initial={{ scale: 0.96, opacity: 0 }}
+      animate={{ scale: 1, opacity: 1 }}
+      className={`w-full max-w-md glass-card-purple rounded-3xl p-5 sm:p-6 relative border border-[#b500ff]/30 ${
+        inline ? '' : 'max-h-[90dvh] overflow-y-auto'
+      }`}
+    >
+      {canClose && (
           <button
             type="button"
             onClick={onClose}
@@ -244,6 +246,15 @@ export default function AuthModal({ isOpen, initialMode = 'register', canClose, 
           </motion.button>
         </form>
       </motion.div>
+  );
+
+  if (inline) {
+    return <div className="w-[92%] max-w-md mx-auto py-8 sm:py-12">{card}</div>;
+  }
+
+  return (
+    <div className="fixed inset-0 z-[2500] flex items-center justify-center bg-black/85 backdrop-blur-md p-3 sm:p-4">
+      {card}
     </div>
   );
 }

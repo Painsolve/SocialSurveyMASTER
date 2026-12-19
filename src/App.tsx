@@ -79,7 +79,7 @@ export default function App() {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [authModal, setAuthModal] = useState<{ isOpen: boolean; mode: 'login' | 'register' }>({
     isOpen: false,
-    mode: 'register',
+    mode: IS_USER_ONLY ? 'login' : 'register',
   });
   const [isAdminView, setIsAdminView] = useState(() => {
     if (IS_ADMIN_ONLY) return true;
@@ -178,7 +178,7 @@ export default function App() {
         const nextQuery = params.toString();
         const nextUrl = `${window.location.pathname}${nextQuery ? `?${nextQuery}` : ''}${window.location.hash}`;
         window.history.replaceState({}, '', nextUrl);
-        setAuthModal({ isOpen: true, mode: authParam });
+        setAuthModal({ isOpen: !IS_USER_ONLY, mode: authParam });
       }
     };
 
@@ -277,7 +277,7 @@ export default function App() {
       window.location.href = `${LANDING_APP_ORIGIN}/?auth=${mode}`;
       return;
     }
-    setAuthModal({ isOpen: true, mode });
+    setAuthModal({ isOpen: !IS_USER_ONLY, mode });
   };
 
   const handleAuthSuccess = async (loggedInUser: UserProfile) => {
@@ -558,10 +558,21 @@ export default function App() {
             </p>
           </div>
         ) : !user ? (
-          <LandingPage
-            onGetStarted={() => openAuth('register')}
-            onSignIn={() => openAuth('login')}
-          />
+          IS_USER_ONLY ? (
+            <AuthModal
+              isOpen={true}
+              inline={true}
+              initialMode={authModal.mode}
+              canClose={false}
+              onClose={() => {}}
+              onSuccess={handleAuthSuccess}
+            />
+          ) : (
+            <LandingPage
+              onGetStarted={() => openAuth('register')}
+              onSignIn={() => openAuth('login')}
+            />
+          )
         ) : (
           <>
             <main className="w-[92%] max-w-[1100px] min-h-[500px]">
@@ -841,7 +852,7 @@ export default function App() {
         />
 
         <AuthModal
-          isOpen={authModal.isOpen}
+          isOpen={!IS_USER_ONLY && !IS_LANDING_ONLY && authModal.isOpen}
           initialMode={authModal.mode}
           canClose={true}
           onClose={() => setAuthModal({ ...authModal, isOpen: false })}
