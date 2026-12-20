@@ -96,8 +96,10 @@ function base64UrlDecode(input: string): string {
 
 export function signJwt(payload: Omit<UserClaims, 'exp'> | Omit<StaffClaims, 'exp'>, ttlSeconds = 60 * 60 * 8): string {
   const header = base64UrlEncode(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
-  const exp = Math.floor(Date.now() / 1000) + ttlSeconds;
-  const body = base64UrlEncode(JSON.stringify({ ...payload, exp }));
+  const nowMs = Date.now();
+  const nowSec = Math.floor(nowMs / 1000);
+  const exp = nowSec + ttlSeconds;
+  const body = base64UrlEncode(JSON.stringify({ iat: nowSec, iatMs: nowMs, ...payload, exp }));
   const signature = base64UrlEncode(
     crypto.createHmac('sha256', JWT_SIGNING_SECRET).update(`${header}.${body}`).digest()
   );

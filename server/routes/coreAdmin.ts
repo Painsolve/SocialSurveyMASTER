@@ -490,6 +490,15 @@ coreAdminRouter.get('/v1/admin/platforms', requireStaffAuth(), async (req: Reque
         rateLimitRpm: Number(p.rate_limit_rpm ?? 120),
         activeKeyCount: Number(p.active_key_count ?? 0),
         isActive: Boolean(p.is_active),
+        allowRegistration:
+          p.allow_registration === undefined || p.allow_registration === null
+            ? true
+            : Number(p.allow_registration) !== 0,
+        allowLogin:
+          p.allow_login === undefined || p.allow_login === null
+            ? true
+            : Number(p.allow_login) !== 0,
+        sessionsRevokedAt: p.sessions_revoked_at ? String(p.sessions_revoked_at) : null,
         onboardingEnabled: Boolean(p.onboarding_enabled),
         onboardingSurveyId: p.onboarding_survey_id ? String(p.onboarding_survey_id) : null,
         onboardingFundingSource: String(p.onboarding_funding_source || 'perks_pool'),
@@ -554,7 +563,7 @@ coreAdminRouter.patch(
   async (req: RequestWithContext, res, next) => {
     try {
       const { platformId } = req.params;
-      const { accessMode, requireTurnstile, rateLimitRpm } = req.body ?? {};
+      const { accessMode, requireTurnstile, rateLimitRpm, allowRegistration, allowLogin } = req.body ?? {};
 
       const platform = (await db.prepare(`SELECT * FROM platforms WHERE id = ?`).get(platformId)) as Record<string, unknown> | undefined;
       if (!platform) {
@@ -594,11 +603,31 @@ coreAdminRouter.patch(
         return sendError(res, req, 400, 'INVALID_RATE_LIMIT', 'Rate limit must be between 10 and 5000 requests/min.');
       }
 
+      if (allowRegistration !== undefined && typeof allowRegistration !== 'boolean') {
+        return sendError(res, req, 400, 'INVALID_ACCESS_FLAG', 'allowRegistration must be a boolean.');
+      }
+      if (allowLogin !== undefined && typeof allowLogin !== 'boolean') {
+        return sendError(res, req, 400, 'INVALID_ACCESS_FLAG', 'allowLogin must be a boolean.');
+      }
+
+      const nextAllowReg =
+        allowRegistration !== undefined
+          ? allowRegistration
+            ? 1
+            : 0
+          : Number(platform.allow_registration ?? 1);
+      const nextAllowLogin =
+        allowLogin !== undefined
+          ? allowLogin
+            ? 1
+            : 0
+          : Number(platform.allow_login ?? 1);
+
       await db.prepare(`
         UPDATE platforms
-        SET access_mode = ?, require_turnstile = ?, rate_limit_rpm = ?
+        SET access_mode = ?, require_turnstile = ?, rate_limit_rpm = ?, allow_registration = ?, allow_login = ?
         WHERE id = ?
-      `).run(nextAccessMode, nextTurnstile, nextRpm, platformId);
+      `).run(nextAccessMode, nextTurnstile, nextRpm, nextAllowReg, nextAllowLogin, platformId);
 
       await writeAuditLog({
         actorType: 'staff',
@@ -607,7 +636,13 @@ coreAdminRouter.patch(
         action: 'platform.security.update',
         targetType: 'platform',
         targetId: platformId,
-        diff: { accessMode: nextAccessMode, requireTurnstile: Boolean(nextTurnstile), rateLimitRpm: nextRpm },
+        diff: {
+          accessMode: nextAccessMode,
+          requireTurnstile: Boolean(nextTurnstile),
+          rateLimitRpm: nextRpm,
+          allowRegistration: Boolean(nextAllowReg),
+          allowLogin: Boolean(nextAllowLogin),
+        },
       });
 
       return sendOk(res, req, {
@@ -615,6 +650,53 @@ coreAdminRouter.patch(
         accessMode: nextAccessMode,
         requireTurnstile: Boolean(nextTurnstile),
         rateLimitRpm: nextRpm,
+        allowRegistration: Boolean(nextAllowReg),
+        allowLogin: Boolean(nextAllowLogin),
+      });
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+coreAdminRouter.post(
+  '/v1/admin/platforms/:platformId/revoke-sessions',
+  requireStaffAuth(['super_admin'], 'platformId'),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId } = req.params;
+      const now = new Date().toISOString();
+      const platform = (await db.prepare(`SELECT id, name FROM platforms WHERE id = ?`).get(platformId)) as
+        | { id: string; name: string }
+        | undefined;
+      if (!platform) {
+        return sendError(res, req, 404, 'PLATFORM_NOT_FOUND', 'Platform not found.');
+      }
+
+      let revokedSessionCount = 0;
+      await db.transaction(async () => {
+        await db.prepare(`UPDATE platforms SET sessions_revoked_at = ? WHERE id = ?`).run(now, platformId);
+        const result = await db
+          .prepare(`UPDATE user_sessions SET revoked_at = ? WHERE platform_id = ? AND revoked_at IS NULL`)
+          .run(now, platformId);
+        revokedSessionCount = Number(result.changes ?? 0);
+      });
+
+      await writeAuditLog({
+        actorType: 'staff',
+        actorId: req.staffClaims!.sub,
+        platformId,
+        action: 'platform.sessions.killswitch',
+        targetType: 'platform',
+        targetId: platformId,
+        diff: { revokedAt: now, revokedSessionCount },
+      });
+
+      return sendOk(res, req, {
+        platformId,
+        sessionsRevokedAt: now,
+        revokedSessionCount,
+        message: 'All active user sessions for this platform have been terminated.',
       });
     } catch (err) {
       return next(err);

@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { Router } from 'express';
+import { Router, type NextFunction, type Response } from 'express';
 import { db } from '../db.ts';
 import { resolveConfigForUser } from '../configResolver.ts';
 import { executeAtomicLedgerMutation, grantDevStarterBalance } from '../ledger.ts';
@@ -143,10 +143,37 @@ async function buildUserResponse(platformId: string, userRow: Record<string, unk
   };
 }
 
+function requireRegistrationEnabled(req: RequestWithContext, res: Response, next: NextFunction) {
+  if (req.platform && Number(req.platform.allow_registration ?? 1) === 0) {
+    return sendError(
+      res,
+      req,
+      403,
+      'REGISTRATION_DISABLED',
+      'New user registrations are currently closed on this platform.'
+    );
+  }
+  return next();
+}
+
+function requireLoginEnabled(req: RequestWithContext, res: Response, next: NextFunction) {
+  if (req.platform && Number(req.platform.allow_login ?? 1) === 0) {
+    return sendError(
+      res,
+      req,
+      403,
+      'LOGIN_DISABLED',
+      'User logins are temporarily paused on this platform.'
+    );
+  }
+  return next();
+}
+
 // Tenant-isolated registration
 platformCoreRouter.post(
   '/v1/auth/register',
   rateLimitPlatform('auth_register', 12),
+  requireRegistrationEnabled,
   requireTurnstileIfEnabled,
   async (req: RequestWithContext, res, next) => {
     try {
@@ -296,6 +323,7 @@ platformCoreRouter.post(
 platformCoreRouter.post(
   '/v1/auth/login',
   rateLimitPlatform('auth_login', 25),
+  requireLoginEnabled,
   requireTurnstileIfEnabled,
   async (req: RequestWithContext, res, next) => {
     try {
@@ -375,7 +403,7 @@ platformCoreRouter.post(
   }
 );
 
-platformCoreRouter.post('/v1/auth/refresh', rateLimitPlatform('auth_refresh', 30), async (req: RequestWithContext, res, next) => {
+platformCoreRouter.post('/v1/auth/refresh', rateLimitPlatform('auth_refresh', 30), requireLoginEnabled, async (req: RequestWithContext, res, next) => {
   try {
     const platformId = req.platformId!;
     const { refreshToken } = req.body ?? {};

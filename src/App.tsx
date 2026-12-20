@@ -62,11 +62,13 @@ const LANDING_APP_ORIGIN = (() => {
   }
   if (typeof window !== 'undefined') {
     const host = window.location.hostname.toLowerCase();
-    if (host === 'test.socialsurveys.co.uk' || IS_TEST_DEPLOYMENT) {
-      return 'https://app-test.socialsurveys.co.uk';
+    const baseDomain = 'socialsurvey.co.uk';
+    if (host.startsWith('test.') || IS_TEST_DEPLOYMENT) {
+      return `https://app-test.${baseDomain}`;
     }
+    return `https://app.${baseDomain}`;
   }
-  return 'https://app.socialsurveys.co.uk';
+  return 'https://app.socialsurvey.co.uk';
 })();
 
 export default function App() {
@@ -154,13 +156,16 @@ export default function App() {
       setIsPayoutModalOpen(false);
       setGlobalPopup({ isOpen: false, type: 'survey', data: null });
       setActiveSection('surveys');
-      if (!isRestoringSessionRef.current || code === 'ACCOUNT_INACTIVE') {
-        showNotification(
+      if (!isRestoringSessionRef.current || code === 'ACCOUNT_INACTIVE' || code === 'SESSION_REVOKED' || code === 'LOGIN_DISABLED') {
+        const message =
           code === 'ACCOUNT_INACTIVE'
             ? 'Account suspended. You have been signed out.'
-            : 'Your session expired. Please sign in again.',
-          'info'
-        );
+            : code === 'SESSION_REVOKED'
+              ? 'Your session was signed out by an administrator. Please sign in again.'
+              : code === 'LOGIN_DISABLED'
+                ? 'User logins are temporarily paused on this platform.'
+                : 'Your session expired. Please sign in again.';
+        showNotification(message, 'info');
       }
     });
     return () => dataService.setOnUserSessionInvalidated(null);

@@ -271,6 +271,9 @@ export interface AdminPlatformInfo {
   rateLimitRpm: number;
   activeKeyCount: number;
   isActive: boolean;
+  allowRegistration?: boolean;
+  allowLogin?: boolean;
+  sessionsRevokedAt?: string | null;
   onboardingEnabled?: boolean;
   onboardingSurveyId?: string | null;
   onboardingFundingSource?: string;

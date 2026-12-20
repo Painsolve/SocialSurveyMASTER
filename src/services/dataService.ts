@@ -118,7 +118,12 @@ class DataService {
 
   private userToken: string | null = null;
   private refreshToken: string | null = null;
-  private refreshPromise: Promise<string | null> | null = null;
+  private refreshPromise: Promise<{
+    accessToken: string | null;
+    invalidated: boolean;
+    code?: string;
+    message?: string;
+  }> | null = null;
   private staffToken: string | null = null;
   private onUserSessionInvalidated: ((code: string, message: string) => void) | null = null;
   private deviceFingerprint = computeLightweightDeviceDigest();
@@ -212,8 +217,13 @@ class DataService {
     this.persistStaffSession();
   }
 
-  private async refreshAccessToken(): Promise<string | null> {
-    if (!this.refreshToken) return null;
+  private async refreshAccessToken(): Promise<{
+    accessToken: string | null;
+    invalidated: boolean;
+    code?: string;
+    message?: string;
+  }> {
+    if (!this.refreshToken) return { accessToken: null, invalidated: true };
     if (this.refreshPromise) {
       return this.refreshPromise;
     }
@@ -236,19 +246,22 @@ class DataService {
           ? (JSON.parse(rawText) as ApiEnvelope<{ accessToken: string; refreshToken?: string }>)
           : null;
         if (!res.ok || !json?.ok || !json.data?.accessToken) {
-          this.userToken = null;
-          this.refreshToken = null;
-          this.persistUserSession();
-          return null;
+          const isAuthRejection = res.status === 401 || res.status === 403;
+          return {
+            accessToken: null,
+            invalidated: isAuthRejection,
+            code: json?.error?.code,
+            message: json?.error?.message,
+          };
         }
         this.userToken = json.data.accessToken;
         if (json.data.refreshToken) {
           this.refreshToken = json.data.refreshToken;
         }
         this.persistUserSession();
-        return this.userToken;
+        return { accessToken: this.userToken, invalidated: false };
       } catch {
-        return null;
+        return { accessToken: null, invalidated: false };
       } finally {
         this.refreshPromise = null;
       }
@@ -295,28 +308,48 @@ class DataService {
       const errCode = json?.error?.code;
       const errMsg = json?.error?.message || `Request failed (${res.status})`;
 
+      const shouldSkipRefresh =
+        errCode === 'ACCOUNT_INACTIVE' || errCode === 'SESSION_REVOKED';
+
       if (
         !isRetry &&
         token &&
         this.userToken &&
         this.refreshToken &&
         path !== '/v1/auth/refresh' &&
-        errCode !== 'ACCOUNT_INACTIVE' &&
+        !shouldSkipRefresh &&
         res.status === 401
       ) {
         if (token !== this.userToken) {
           return this.request<T>(base, path, options, this.userToken, platformHeader, true);
         }
-        const refreshedToken = await this.refreshAccessToken();
-        if (refreshedToken) {
-          return this.request<T>(base, path, options, refreshedToken, platformHeader, true);
+        const refreshResult = await this.refreshAccessToken();
+        if (refreshResult.accessToken) {
+          return this.request<T>(base, path, options, refreshResult.accessToken, platformHeader, true);
         }
+        if (refreshResult.invalidated) {
+          if (this.userToken === token || this.refreshToken) {
+            this.userToken = null;
+            this.refreshToken = null;
+            this.persistUserSession();
+            this.onUserSessionInvalidated?.(
+              refreshResult.code || errCode || 'UNAUTHORIZED',
+              refreshResult.message || errMsg
+            );
+          }
+          throw new ApiError(refreshResult.message || errMsg, res.status, refreshResult.code || errCode);
+        }
+        // Transient network/server error while refreshing: do not clear stored session
+        throw new ApiError(errMsg, res.status, errCode);
       }
 
       if (
         token &&
         token === this.userToken &&
-        (errCode === 'ACCOUNT_INACTIVE' || errCode === 'INVALID_TOKEN' || res.status === 401)
+        (errCode === 'ACCOUNT_INACTIVE' ||
+          errCode === 'SESSION_REVOKED' ||
+          errCode === 'INVALID_TOKEN' ||
+          res.status === 401)
       ) {
         this.userToken = null;
         this.refreshToken = null;
@@ -664,12 +697,39 @@ class DataService {
 
   async updatePlatformSecurity(
     platformId: string,
-    input: { accessMode?: PlatformAccessMode; requireTurnstile?: boolean; rateLimitRpm?: number }
-  ): Promise<{ platformId: string; accessMode: PlatformAccessMode; requireTurnstile: boolean; rateLimitRpm: number }> {
+    input: {
+      accessMode?: PlatformAccessMode;
+      requireTurnstile?: boolean;
+      rateLimitRpm?: number;
+      allowRegistration?: boolean;
+      allowLogin?: boolean;
+    }
+  ): Promise<{
+    platformId: string;
+    accessMode: PlatformAccessMode;
+    requireTurnstile: boolean;
+    rateLimitRpm: number;
+    allowRegistration?: boolean;
+    allowLogin?: boolean;
+  }> {
     return this.request(
       this.adminApiBase,
       `/v1/admin/platforms/${platformId}/security`,
       { method: 'PATCH', body: JSON.stringify(input) },
+      this.staffToken
+    );
+  }
+
+  async revokePlatformSessions(platformId: string): Promise<{
+    platformId: string;
+    sessionsRevokedAt: string;
+    revokedSessionCount?: number;
+    message: string;
+  }> {
+    return this.request(
+      this.adminApiBase,
+      `/v1/admin/platforms/${platformId}/revoke-sessions`,
+      { method: 'POST' },
       this.staffToken
     );
   }
