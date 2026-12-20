@@ -10,10 +10,10 @@ export default function Incentives({ perks, onClaim }: IncentivesProps) {
   const localPerks = perks.filter(p => !p.isGlobal);
   
   return (
-    <div className="glass-card-purple rounded-[20px] p-5 mb-5">
-      <h2 className="font-extrabold uppercase tracking-widest text-[#eb008b] text-xl mb-5">Live Incentives</h2>
+    <div className="glass-card-purple rounded-2xl sm:rounded-[20px] p-3 sm:p-5 mb-5">
+      <h2 className="font-extrabold uppercase tracking-widest text-[#eb008b] text-xl mb-3.5 sm:mb-5">Live Incentives</h2>
       
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-4">
         {localPerks.map((perk) => (
           <IncentiveCard 
             key={perk.id} 

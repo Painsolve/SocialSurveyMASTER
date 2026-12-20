@@ -62,7 +62,7 @@ export default function MobileTileDropdown({
         aria-expanded={open}
         aria-label={ariaLabel}
         onClick={() => setOpen((prev) => !prev)}
-        className={`w-full p-3.5 rounded-2xl border flex items-center justify-between gap-3 text-left transition-colors ${triggerClassName}`}
+        className={`w-full p-3 sm:p-3.5 rounded-xl sm:rounded-2xl border flex items-center justify-between gap-2.5 sm:gap-3 text-left transition-colors ${triggerClassName}`}
       >
         <div className="min-w-0 flex-1">
           {label && (
@@ -80,7 +80,7 @@ export default function MobileTileDropdown({
 
       {open && (
         <div
-          className={`absolute top-full left-0 right-0 mt-2 ${zIndexClassName} p-3 rounded-2xl border border-white/30 shadow-2xl space-y-2 bg-[#0d0d12] max-h-[65vh] overflow-y-auto`}
+          className={`absolute top-full left-0 right-0 mt-1.5 sm:mt-2 ${zIndexClassName} p-2 sm:p-3 rounded-xl sm:rounded-2xl border border-white/30 shadow-2xl space-y-1.5 sm:space-y-2 bg-[#0d0d12] max-h-[65vh] overflow-y-auto`}
         >
           {children(() => setOpen(false))}
         </div>

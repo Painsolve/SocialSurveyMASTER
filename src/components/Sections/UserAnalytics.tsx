@@ -87,7 +87,7 @@ export default function UserAnalytics({ user, previewAnalytics }: UserAnalyticsP
 
   if (!user && !previewAnalytics) {
     return (
-      <div className="glass-card-purple rounded-[20px] p-8 text-center text-sm text-gray-400">
+      <div className="glass-card-purple rounded-2xl sm:rounded-[20px] p-5 sm:p-8 text-center text-sm text-gray-400">
         Sign in to view your survey performance and earnings analytics.
       </div>
     );
@@ -95,10 +95,10 @@ export default function UserAnalytics({ user, previewAnalytics }: UserAnalyticsP
 
   if (loading && !data) {
     return (
-      <div className="space-y-4">
-        <div className="glass-card-purple rounded-[20px] p-5 space-y-4 animate-pulse">
+      <div className="space-y-3.5 sm:space-y-4">
+        <div className="glass-card-purple rounded-2xl sm:rounded-[20px] p-3 sm:p-5 space-y-3.5 sm:space-y-4 animate-pulse">
           <div className="h-5 w-44 bg-white/10 rounded" />
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-2 sm:gap-3">
             {[1, 2, 3, 4].map((i) => (
               <div key={i} className="h-20 bg-white/5 rounded-xl" />
             ))}
@@ -111,7 +111,7 @@ export default function UserAnalytics({ user, previewAnalytics }: UserAnalyticsP
 
   if (error && !data) {
     return (
-      <div className="glass-card-purple rounded-[20px] p-6 text-center space-y-3">
+      <div className="glass-card-purple rounded-2xl sm:rounded-[20px] p-4 sm:p-6 text-center space-y-3">
         <p className="text-sm text-red-300">{error}</p>
         <button
           type="button"
@@ -169,9 +169,9 @@ export default function UserAnalytics({ user, previewAnalytics }: UserAnalyticsP
   ];
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3.5 sm:space-y-5">
       {/* Header & Timeframe Selector */}
-      <div className="glass-card-purple rounded-[20px] p-5 space-y-5">
+      <div className="glass-card-purple rounded-2xl sm:rounded-[20px] p-3 sm:p-5 space-y-3.5 sm:space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <span className="text-[0.65rem] font-extrabold uppercase tracking-widest text-[#00d4ff] flex items-center gap-1.5">
@@ -253,7 +253,7 @@ export default function UserAnalytics({ user, previewAnalytics }: UserAnalyticsP
 
         {/* Top KPI Strip */}
         {activeSection === 'surveys' ? (
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 pt-3 border-t border-white/10">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 pt-3 border-t border-white/10">
             <div className="space-y-1">
               <span className="text-[0.65rem] uppercase tracking-wider text-gray-400 block">Lifetime Earned</span>
               <span className="text-xl font-extrabold font-mono tabular-nums text-[#00ff88] block">
@@ -298,7 +298,7 @@ export default function UserAnalytics({ user, previewAnalytics }: UserAnalyticsP
             </div>
           </div>
         ) : (
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 pt-3 border-t border-white/10">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 pt-3 border-t border-white/10">
             <div className="space-y-1">
               <span className="text-[0.65rem] uppercase tracking-wider text-gray-400 block">Matches Played</span>
               <span className="text-xl font-extrabold font-mono tabular-nums text-white block">
@@ -353,7 +353,7 @@ export default function UserAnalytics({ user, previewAnalytics }: UserAnalyticsP
         <>
 
       {/* Survey Funnel & Channel Breakdown */}
-      <div className="glass-card rounded-[20px] p-5 space-y-5">
+      <div className="glass-card rounded-2xl sm:rounded-[20px] p-3 sm:p-5 space-y-3.5 sm:space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-extrabold uppercase tracking-wider text-white">
@@ -444,7 +444,7 @@ export default function UserAnalytics({ user, previewAnalytics }: UserAnalyticsP
       </div>
 
       {/* Daily Activity Trend Chart */}
-      <div className="glass-card rounded-[20px] p-5 space-y-4">
+      <div className="glass-card rounded-2xl sm:rounded-[20px] p-3 sm:p-5 space-y-3 sm:space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-extrabold uppercase tracking-wider text-white flex items-center gap-1.5">
@@ -509,8 +509,8 @@ export default function UserAnalytics({ user, previewAnalytics }: UserAnalyticsP
       </div>
 
       {/* Earnings Split + Engagement + Arena Readiness */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        <div className="glass-card rounded-[20px] p-5 space-y-3">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 sm:gap-5">
+        <div className="glass-card rounded-2xl sm:rounded-[20px] p-3 sm:p-5 space-y-3">
           <h3 className="text-sm font-extrabold uppercase tracking-wider text-white">
             Period Earnings Breakdown
           </h3>
@@ -526,8 +526,8 @@ export default function UserAnalytics({ user, previewAnalytics }: UserAnalyticsP
           </div>
         </div>
 
-        <div className="space-y-5">
-          <div className="glass-card rounded-[20px] p-5 space-y-3">
+        <div className="space-y-3.5 sm:space-y-5">
+          <div className="glass-card rounded-2xl sm:rounded-[20px] p-3 sm:p-5 space-y-3">
             <h3 className="text-sm font-extrabold uppercase tracking-wider text-white flex items-center gap-1.5">
               <Flame size={14} className="text-[#eb008b]" /> Engagement &amp; Profile
             </h3>
@@ -565,7 +565,7 @@ export default function UserAnalytics({ user, previewAnalytics }: UserAnalyticsP
             </div>
           </div>
 
-          <div className="glass-card rounded-[20px] p-5 space-y-3">
+          <div className="glass-card rounded-2xl sm:rounded-[20px] p-3 sm:p-5 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-sm font-extrabold uppercase tracking-wider text-white flex items-center gap-1.5">
                 <Swords size={14} className="text-[#b500ff]" /> Challenge Arena Snapshot
@@ -611,9 +611,9 @@ export default function UserAnalytics({ user, previewAnalytics }: UserAnalyticsP
       )}
 
       {activeSection === 'arena' && (
-        <div className="space-y-5">
+        <div className="space-y-3.5 sm:space-y-5">
           {arena.matchesPlayed === 0 ? (
-            <div className="glass-card rounded-[20px] p-8 text-center space-y-2">
+            <div className="glass-card rounded-2xl sm:rounded-[20px] p-5 sm:p-8 text-center space-y-2">
               <Swords size={22} className="text-[#b500ff] mx-auto" />
               <h3 className="text-sm font-extrabold uppercase text-white">No Arena Matches Yet</h3>
               <p className="text-xs text-gray-400">
@@ -623,7 +623,7 @@ export default function UserAnalytics({ user, previewAnalytics }: UserAnalyticsP
           ) : (
             <>
               {/* Daily Arena Activity */}
-              <div className="glass-card rounded-[20px] p-5 space-y-4">
+              <div className="glass-card rounded-2xl sm:rounded-[20px] p-3 sm:p-5 space-y-3 sm:space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h3 className="text-sm font-extrabold uppercase tracking-wider text-white flex items-center gap-1.5">
@@ -686,7 +686,7 @@ export default function UserAnalytics({ user, previewAnalytics }: UserAnalyticsP
 
               {/* Mode Format Breakdown */}
               {(arena.byFormat ?? []).length > 0 && (
-                <div className="glass-card rounded-[20px] p-5 space-y-3">
+                <div className="glass-card rounded-2xl sm:rounded-[20px] p-3 sm:p-5 space-y-3">
                   <h3 className="text-sm font-extrabold uppercase tracking-wider text-white">
                     Performance by Mode Format
                   </h3>
@@ -727,7 +727,7 @@ export default function UserAnalytics({ user, previewAnalytics }: UserAnalyticsP
 
               {/* Tile-Clearing Blitz Personal Stats */}
               {arena.tileBlitz && arena.tileBlitz.runsAnalyzed > 0 && (
-                <div className="glass-card rounded-[20px] p-5 space-y-4">
+                <div className="glass-card rounded-2xl sm:rounded-[20px] p-3 sm:p-5 space-y-3 sm:space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <h3 className="text-sm font-extrabold uppercase tracking-wider text-[#00d4ff]">
@@ -743,8 +743,8 @@ export default function UserAnalytics({ user, previewAnalytics }: UserAnalyticsP
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono tabular-nums">
-                    <div className="rounded-xl bg-black/30 border border-white/10 p-3">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3 text-xs font-mono tabular-nums">
+                    <div className="rounded-xl bg-black/30 border border-white/10 p-2.5 sm:p-3">
                       <span className="text-[0.6rem] uppercase font-sans text-gray-400 block">Best / Avg Score</span>
                       <strong className="text-white text-sm">
                         {arena.tileBlitz.bestScore.toLocaleString()}
@@ -753,7 +753,7 @@ export default function UserAnalytics({ user, previewAnalytics }: UserAnalyticsP
                         Avg {arena.tileBlitz.avgScore.toLocaleString()} &middot; Med {arena.tileBlitz.medianScore.toLocaleString()}
                       </span>
                     </div>
-                    <div className="rounded-xl bg-black/30 border border-white/10 p-3">
+                    <div className="rounded-xl bg-black/30 border border-white/10 p-2.5 sm:p-3">
                       <span className="text-[0.6rem] uppercase font-sans text-gray-400 block">Speed Multiplier</span>
                       <strong className="text-[#eb008b] text-sm">
                         {arena.tileBlitz.bestMultiplier.toFixed(2)}x peak
@@ -762,14 +762,14 @@ export default function UserAnalytics({ user, previewAnalytics }: UserAnalyticsP
                         Avg {arena.tileBlitz.avgMultiplier.toFixed(2)}x &middot; Chain {arena.tileBlitz.maxChain}
                       </span>
                     </div>
-                    <div className="rounded-xl bg-black/30 border border-white/10 p-3">
+                    <div className="rounded-xl bg-black/30 border border-white/10 p-2.5 sm:p-3">
                       <span className="text-[0.6rem] uppercase font-sans text-gray-400 block">Move Accuracy</span>
                       <strong className="text-[#00ff88] text-sm">{arena.tileBlitz.moveAccuracyPct}%</strong>
                       <span className="text-[0.6rem] text-gray-400 block">
                         {arena.tileBlitz.totalClearedTiles.toLocaleString()} tiles cleared
                       </span>
                     </div>
-                    <div className="rounded-xl bg-black/30 border border-white/10 p-3">
+                    <div className="rounded-xl bg-black/30 border border-white/10 p-2.5 sm:p-3">
                       <span className="text-[0.6rem] uppercase font-sans text-gray-400 block">Avg Run Time</span>
                       <strong className="text-white text-sm">{arena.tileBlitz.avgElapsedSec}s</strong>
                       <span className="text-[0.6rem] text-gray-400 block">

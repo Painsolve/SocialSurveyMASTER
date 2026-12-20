@@ -461,7 +461,7 @@ export default function Arena({
 
   if (loading && !overview) {
     return (
-      <div className="glass-card-purple rounded-[20px] p-8 mb-5 text-center text-xs text-gray-400">
+      <div className="glass-card-purple rounded-2xl sm:rounded-[20px] p-5 sm:p-8 mb-5 text-center text-xs text-gray-400">
         Loading Challenge Arena Hub...
       </div>
     );
@@ -473,9 +473,9 @@ export default function Arena({
     overview.legalDocs.find((d) => d.id === selectedDocId) ?? overview.legalDocs[0];
 
   return (
-    <div className="glass-card-purple rounded-[20px] p-4 sm:p-5 mb-5 space-y-5">
+    <div className="glass-card-purple rounded-2xl sm:rounded-[20px] p-3 sm:p-5 mb-5 space-y-3.5 sm:space-y-5">
       {/* Header Banner */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3 sm:pb-4">
         <div className="space-y-1 min-w-0">
           <div className="flex items-center gap-2.5 flex-wrap">
             <h2 className="font-extrabold uppercase tracking-widest text-[#eb008b] text-xl flex items-center gap-2">
@@ -494,7 +494,7 @@ export default function Arena({
 
       {/* Global Kill-Switch Pause Banner */}
       {overview.globalKillSwitchPaused && (
-        <div className="bg-amber-500/10 border border-amber-500/35 rounded-2xl p-4 flex items-center gap-3 text-xs text-amber-200">
+        <div className="bg-amber-500/10 border border-amber-500/35 rounded-xl sm:rounded-2xl p-3 sm:p-4 flex items-center gap-3 text-xs text-amber-200">
           <AlertTriangle size={18} className="text-amber-300 shrink-0" />
           <div>
             <strong className="uppercase block text-amber-300">Challenge Arena Temporarily Paused</strong>
@@ -504,28 +504,28 @@ export default function Arena({
       )}
 
       {/* KPI Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <div className="glass-card p-3.5 rounded-xl border border-white/10">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3">
+        <div className="glass-card p-2.5 sm:p-3.5 rounded-xl border border-white/10">
           <span className="text-[0.6rem] uppercase font-bold text-gray-400 block">Matches Entered</span>
           <span className="text-lg font-mono font-extrabold text-white tabular-nums">
             {overview.stats.matchesEntered}
           </span>
         </div>
-        <div className="glass-card p-3.5 rounded-xl border border-white/10">
+        <div className="glass-card p-2.5 sm:p-3.5 rounded-xl border border-white/10">
           <span className="text-[0.6rem] uppercase font-bold text-gray-400 block">Total Prizes Won</span>
           <span className="text-lg font-mono font-extrabold text-[#00ff88] tabular-nums">
             {sym}
             {overview.stats.totalPrizesWonP.toLocaleString()}
           </span>
         </div>
-        <div className="glass-card p-3.5 rounded-xl border border-white/10">
+        <div className="glass-card p-2.5 sm:p-3.5 rounded-xl border border-white/10">
           <span className="text-[0.6rem] uppercase font-bold text-gray-400 block">Held Entry Fees</span>
           <span className="text-lg font-mono font-extrabold text-[#00d4ff] tabular-nums">
             {sym}
             {overview.stats.activeHeldEntriesP.toLocaleString()}
           </span>
         </div>
-        <div className="glass-card p-3.5 rounded-xl border border-white/10">
+        <div className="glass-card p-2.5 sm:p-3.5 rounded-xl border border-white/10">
           <span className="text-[0.6rem] uppercase font-bold text-gray-400 block">Win Rate</span>
           <span className="text-lg font-mono font-extrabold text-white tabular-nums">
             {overview.stats.winRatePct}%
@@ -534,14 +534,14 @@ export default function Arena({
       </div>
 
       {overview.stats.matchesEntered > 0 && (
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-          <div className="glass-card px-3 py-2 rounded-xl border border-white/10 flex items-center justify-between gap-2">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-2.5">
+          <div className="glass-card px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl border border-white/10 flex items-center justify-between gap-2">
             <span className="text-[0.6rem] uppercase font-bold text-gray-400">XP Won</span>
             <span className="text-xs font-mono font-extrabold text-[#eb008b] tabular-nums">
               +{(overview.stats.totalXpWon ?? 0).toLocaleString()} XP
             </span>
           </div>
-          <div className="glass-card px-3 py-2 rounded-xl border border-white/10 flex items-center justify-between gap-2">
+          <div className="glass-card px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl border border-white/10 flex items-center justify-between gap-2">
             <span className="text-[0.6rem] uppercase font-bold text-gray-400">Net P</span>
             <span
               className={`text-xs font-mono font-extrabold tabular-nums ${
@@ -553,7 +553,7 @@ export default function Arena({
               {Math.abs(overview.stats.netP ?? 0).toLocaleString()}
             </span>
           </div>
-          <div className="glass-card px-3 py-2 rounded-xl border border-white/10 flex items-center justify-between gap-2">
+          <div className="glass-card px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl border border-white/10 flex items-center justify-between gap-2">
             <span className="text-[0.6rem] uppercase font-bold text-gray-400">Best Score</span>
             <span className="text-xs font-mono font-extrabold text-[#00d4ff] tabular-nums">
               {overview.stats.bestScore !== null && overview.stats.bestScore !== undefined
@@ -561,7 +561,7 @@ export default function Arena({
                 : '—'}
             </span>
           </div>
-          <div className="glass-card px-3 py-2 rounded-xl border border-white/10 flex items-center justify-between gap-2">
+          <div className="glass-card px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl border border-white/10 flex items-center justify-between gap-2">
             <span className="text-[0.6rem] uppercase font-bold text-gray-400">Accuracy</span>
             <span className="text-xs font-mono font-extrabold text-white tabular-nums">
               {overview.stats.moveAccuracyPct !== null && overview.stats.moveAccuracyPct !== undefined
@@ -581,11 +581,11 @@ export default function Arena({
         if (arenaChallenges.length === 0 || !onClaimPerk) return null;
         const claimableCount = arenaChallenges.filter((p) => p.isClaimable).length;
         return (
-          <div className="glass-card rounded-2xl border border-[#b500ff]/35 overflow-hidden">
+          <div className="glass-card rounded-xl sm:rounded-2xl border border-[#b500ff]/35 overflow-hidden">
             <button
               type="button"
               onClick={() => setChallengesOpen((prev) => !prev)}
-              className="w-full px-4 py-3 flex items-center justify-between gap-3 hover:bg-white/[0.03] transition-colors text-left"
+              className="w-full px-3 sm:px-4 py-2.5 sm:py-3 flex items-center justify-between gap-3 hover:bg-white/[0.03] transition-colors text-left"
             >
               <div className="flex items-center gap-2.5 min-w-0">
                 <Target size={15} className="text-[#b500ff] shrink-0" />
@@ -604,7 +604,7 @@ export default function Arena({
               />
             </button>
             {challengesOpen && (
-              <div className="p-4 pt-1 border-t border-white/10 grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="p-2.5 sm:p-4 pt-1 border-t border-white/10 grid grid-cols-1 md:grid-cols-2 gap-2.5 sm:gap-3">
                 {arenaChallenges.map((perk) => (
                   <IncentiveCard key={perk.id} perk={perk} onClaim={onClaimPerk} />
                 ))}
@@ -657,9 +657,9 @@ export default function Arena({
       </div>
 
       {activeTab === 'browse' && (
-        <div className="space-y-5 relative">
+        <div className="space-y-3.5 sm:space-y-5 relative">
           {overview.pendingConsentDocs.length > 0 && (
-            <div className="absolute inset-0 bg-black/85 backdrop-blur-md z-20 rounded-2xl flex flex-col items-center justify-center p-6 text-center space-y-3.5 border border-amber-500/40">
+            <div className="absolute inset-0 bg-black/85 backdrop-blur-md z-20 rounded-2xl flex flex-col items-center justify-center p-4 sm:p-6 text-center space-y-3.5 border border-amber-500/40">
               <AlertTriangle size={38} className="text-amber-400" />
               <div className="space-y-1">
                 <h3 className="text-base font-extrabold text-amber-300 uppercase">Arena Rules Acceptance Required</h3>
@@ -685,13 +685,13 @@ export default function Arena({
             <button
               type="button"
               onClick={() => setIsGameDropdownOpen(!isGameDropdownOpen)}
-              className="w-full glass-card p-3.5 rounded-2xl border border-[#00d4ff]/40 flex items-center justify-between gap-3 text-left"
+              className="w-full glass-card p-3 sm:p-3.5 rounded-xl sm:rounded-2xl border border-[#00d4ff]/40 flex items-center justify-between gap-2.5 sm:gap-3 text-left"
             >
               {selectedGame ? (() => {
                 const SelectedIcon = ENGINE_ICONS[selectedGame.engineType] ?? Trophy;
                 return (
-                  <div className="flex items-center gap-3 min-w-0 flex-1">
-                    <div className="bg-[#b500ff]/20 p-2.5 rounded-xl text-[#00d4ff] border border-[#b500ff]/30 shrink-0">
+                  <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+                    <div className="bg-[#b500ff]/20 p-2 sm:p-2.5 rounded-xl text-[#00d4ff] border border-[#b500ff]/30 shrink-0">
                       <SelectedIcon size={20} />
                     </div>
                     <div className="min-w-0 flex-1">
@@ -708,7 +708,7 @@ export default function Arena({
             </button>
 
             {isGameDropdownOpen && (
-              <div className="absolute top-full left-0 right-0 mt-2 z-30 p-3 rounded-2xl border border-white/30 shadow-2xl space-y-2 bg-[#0d0d12]">
+              <div className="absolute top-full left-0 right-0 mt-1.5 sm:mt-2 z-30 p-2 sm:p-3 rounded-xl sm:rounded-2xl border border-white/30 shadow-2xl space-y-1.5 sm:space-y-2 bg-[#0d0d12]">
                 {overview.games.map((game) => {
                   const Icon = ENGINE_ICONS[game.engineType] ?? Trophy;
                   const isSelected = selectedGame?.id === game.id;
@@ -723,7 +723,7 @@ export default function Arena({
                         setSelectedModeId(firstMode?.id ?? '');
                         setIsGameDropdownOpen(false);
                       }}
-                      className={`w-full text-left p-3 rounded-xl border transition-colors flex items-center justify-between gap-3 ${
+                      className={`w-full text-left p-2.5 sm:p-3 rounded-xl border transition-colors flex items-center justify-between gap-2.5 sm:gap-3 ${
                         isSelected
                           ? 'bg-[#00d4ff]/15 border-[#00d4ff]/60 text-white'
                           : 'bg-black/40 border-white/10 hover:border-white/25 text-gray-300'
@@ -794,7 +794,7 @@ export default function Arena({
 
           {/* Mode Tabs & Entry Tier Matrix */}
           {selectedGame && isGameDisplayEnabled(selectedGame) && (
-            <div className="glass-card p-5 rounded-2xl border border-white/10 space-y-4">
+            <div className="pt-3 border-t border-white/10 space-y-3 sm:bg-[#0c0c12]/85 sm:p-5 sm:rounded-2xl sm:border sm:border-white/10 sm:shadow-[0_6px_20px_rgba(0,0,0,0.35)] sm:space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="space-y-1">
                   <h3 className="text-sm font-extrabold uppercase text-white">{selectedGame.title} · Competition Modes</h3>
@@ -896,7 +896,7 @@ export default function Arena({
                               setSelectedModeId(m.id);
                               close();
                             }}
-                            className={`w-full text-left p-3 rounded-xl border transition-colors flex items-center justify-between gap-3 ${
+                            className={`w-full text-left p-2.5 sm:p-3 rounded-xl border transition-colors flex items-center justify-between gap-2.5 sm:gap-3 ${
                               isSelected
                                 ? 'bg-[#eb008b]/15 border-[#eb008b]/60 text-white'
                                 : 'bg-black/40 border-white/10 hover:border-white/25 text-gray-300'
@@ -1010,7 +1010,7 @@ export default function Arena({
                   </div>
 
                   {selectedMode && (
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 pt-1">
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-4 pt-1">
                       {tiersForMode.length === 0 ? (
                         <p className="text-xs text-gray-500 col-span-full py-4">
                           No active entry tiers configured for this mode yet.
@@ -1037,7 +1037,7 @@ export default function Arena({
                           return (
                             <div
                               key={tier.id}
-                              className={`bg-black/40 border rounded-2xl p-4 flex flex-col justify-between gap-4 ${
+                              className={`bg-black/40 border rounded-xl sm:rounded-2xl p-3 sm:p-4 flex flex-col justify-between gap-3 sm:gap-4 ${
                                 activeState.isThisTierActive
                                   ? 'border-[#00d4ff]/45'
                                   : activeState.isLockedByOtherTier
@@ -1296,7 +1296,7 @@ export default function Arena({
 
       {/* MY ACTIVE MATCHES & ENTRY HISTORY */}
       {activeTab === 'matches' && (
-        <div className="glass-card p-5 rounded-2xl border border-white/10 space-y-3">
+        <div className="pt-3 border-t border-white/10 space-y-2.5 sm:bg-[#0c0c12]/85 sm:p-5 sm:rounded-2xl sm:border sm:border-white/10 sm:shadow-[0_6px_20px_rgba(0,0,0,0.35)] sm:space-y-3">
           <h3 className="text-sm font-extrabold uppercase text-[#00d4ff]">My Arena Competition History</h3>
           {overview.myEntries.length === 0 ? (
             <p className="text-xs text-gray-500 py-8 text-center">
@@ -1316,7 +1316,7 @@ export default function Arena({
                 return (
                   <div
                     key={entry.id}
-                    className="bg-black/40 border border-white/10 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-xs"
+                    className="bg-black/40 border border-white/10 rounded-xl p-2.5 sm:p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-3 text-xs"
                   >
                     <div className="space-y-1 min-w-0 flex-1">
                       <div className="flex items-center gap-2 flex-wrap">
@@ -1552,14 +1552,14 @@ export default function Arena({
                 standingsModal.modeFormat === 'lobby_fixed' ||
                 standingsModal.modeFormat === 'lobby_flexible';
               return (
-                <div className="fixed inset-0 z-[4620] h-[100dvh] w-screen flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-md">
+                <div className="fixed inset-0 z-[4620] h-[100dvh] w-screen flex items-center justify-center p-2 sm:p-4 bg-black/80 backdrop-blur-md">
                   <motion.div
                     initial={{ opacity: 0, scale: 0.96 }}
                     animate={{ opacity: 1, scale: 1 }}
                     exit={{ opacity: 0, scale: 0.96 }}
-                    className="w-full max-w-2xl max-h-[90dvh] flex flex-col rounded-[24px] bg-[#0f071a] border border-[#00d4ff]/35 shadow-2xl overflow-hidden"
+                    className="w-full max-w-2xl max-h-[90dvh] flex flex-col rounded-2xl sm:rounded-[24px] bg-[#0f071a] border border-[#00d4ff]/35 shadow-2xl overflow-hidden"
                   >
-                    <div className="shrink-0 px-5 py-4 border-b border-white/10 flex items-center justify-between gap-4">
+                    <div className="shrink-0 px-3.5 sm:px-5 py-3 sm:py-4 border-b border-white/10 flex items-center justify-between gap-3 sm:gap-4">
                       <div className="min-w-0">
                         <span className="text-[0.6rem] uppercase font-extrabold tracking-widest text-[#00d4ff] block">
                           {isDuelModal
@@ -1581,7 +1581,7 @@ export default function Arena({
                         <X size={16} />
                       </button>
                     </div>
-                    <div className="flex-1 min-h-0 p-4 sm:p-5 overflow-y-auto space-y-2 text-xs">
+                    <div className="flex-1 min-h-0 p-3 sm:p-5 overflow-y-auto space-y-2 text-xs">
                       {standingsModal.loading ? (
                         <p className="text-gray-400 text-center py-8">
                           {isDuelModal ? 'Loading 1v1 matchup...' : 'Loading bracket leaderboard...'}
@@ -1591,11 +1591,11 @@ export default function Arena({
                           {isDuelModal ? 'No players in this 1v1 duel yet.' : 'No entries recorded in this bracket yet.'}
                         </p>
                       ) : isDuelModal ? (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3">
                           {standingsModal.rows.slice(0, 2).map((row) => (
                             <div
                               key={row.entryId}
-                              className={`rounded-2xl border p-4 space-y-2 ${
+                              className={`rounded-xl sm:rounded-2xl border p-3 sm:p-4 space-y-2 ${
                                 row.isCurrentUser
                                   ? 'bg-[#00d4ff]/10 border-[#00d4ff]/45'
                                   : 'bg-black/40 border-white/10'
@@ -1632,7 +1632,7 @@ export default function Arena({
                             </div>
                           ))}
                           {standingsModal.rows.length < 2 && (
-                            <div className="rounded-2xl border border-dashed border-white/15 bg-black/25 p-4 flex flex-col items-center justify-center text-center gap-1.5 min-h-[120px]">
+                            <div className="rounded-xl sm:rounded-2xl border border-dashed border-white/15 bg-black/25 p-3 sm:p-4 flex flex-col items-center justify-center text-center gap-1.5 min-h-[120px]">
                               <Swords size={18} className="text-gray-500" />
                               <span className="text-xs font-extrabold uppercase text-gray-400">
                                 Awaiting Challenger
@@ -1645,7 +1645,7 @@ export default function Arena({
                         </div>
                       ) : (
                         <div className="space-y-1.5">
-                          <div className="px-3.5 py-1.5 text-[0.6rem] font-extrabold uppercase tracking-wider text-gray-400 grid grid-cols-12 gap-2 border-b border-white/10">
+                          <div className="px-2.5 sm:px-3.5 py-1.5 text-[0.6rem] font-extrabold uppercase tracking-wider text-gray-400 grid grid-cols-12 gap-2 border-b border-white/10">
                             <span className="col-span-2">Rank</span>
                             <span className="col-span-6">Player / Entrant</span>
                             <span className="col-span-2 text-right">Score</span>
@@ -1654,7 +1654,7 @@ export default function Arena({
                           {standingsModal.rows.map((row) => (
                             <div
                               key={row.entryId}
-                              className={`px-3.5 py-2.5 rounded-xl border grid grid-cols-12 gap-2 items-center ${
+                              className={`px-2.5 sm:px-3.5 py-2 sm:py-2.5 rounded-xl border grid grid-cols-12 gap-2 items-center ${
                                 row.isCurrentUser
                                   ? 'bg-[#00d4ff]/10 border-[#00d4ff]/40'
                                   : 'bg-black/40 border-white/10'
@@ -1699,14 +1699,14 @@ export default function Arena({
         createPortal(
           <AnimatePresence>
             {isLegalOpen && (
-              <div className="fixed inset-0 z-[4650] h-[100dvh] w-screen flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-md">
+              <div className="fixed inset-0 z-[4650] h-[100dvh] w-screen flex items-center justify-center p-2 sm:p-4 bg-black/80 backdrop-blur-md">
                 <motion.div
                   initial={{ opacity: 0, scale: 0.96 }}
                   animate={{ opacity: 1, scale: 1 }}
                   exit={{ opacity: 0, scale: 0.96 }}
-                  className="w-full max-w-2xl max-h-[90dvh] flex flex-col rounded-[24px] bg-[#0f071a] border border-white/15 shadow-2xl overflow-hidden"
+                  className="w-full max-w-2xl max-h-[90dvh] flex flex-col rounded-2xl sm:rounded-[24px] bg-[#0f071a] border border-white/15 shadow-2xl overflow-hidden"
                 >
-                  <div className="shrink-0 px-5 py-4 border-b border-white/10 flex items-center justify-between gap-4">
+                  <div className="shrink-0 px-3.5 sm:px-5 py-3 sm:py-4 border-b border-white/10 flex items-center justify-between gap-3 sm:gap-4">
                     <div className="flex items-center gap-2">
                       <ShieldCheck size={18} className="text-[#00d4ff]" />
                       <h3 className="text-sm font-extrabold uppercase tracking-wider text-white">
@@ -1723,7 +1723,7 @@ export default function Arena({
                     </button>
                   </div>
 
-                  <div className="flex-1 min-h-0 p-4 sm:p-5 space-y-3 overflow-y-auto text-xs">
+                  <div className="flex-1 min-h-0 p-3 sm:p-5 space-y-3 overflow-y-auto text-xs">
                     {overview.legalDocs.length === 0 ? (
                       <p className="text-gray-400 py-6 text-center">No published Arena legal documents available yet.</p>
                     ) : (
@@ -1747,7 +1747,7 @@ export default function Arena({
                         </div>
 
                         {activeDoc && (
-                          <div className="bg-black/45 border border-white/10 rounded-2xl p-4 space-y-2">
+                          <div className="bg-black/45 border border-white/10 rounded-xl sm:rounded-2xl p-3 sm:p-4 space-y-2">
                             <div className="flex items-center justify-between gap-2 flex-wrap">
                               <span className="font-extrabold text-white text-sm">{activeDoc.title}</span>
                               <span className="text-[0.65rem] font-mono text-[#00d4ff]">
@@ -1763,7 +1763,7 @@ export default function Arena({
                     )}
                   </div>
 
-                  <div className="shrink-0 px-5 py-3.5 border-t border-white/10 flex flex-wrap items-center justify-between gap-3 bg-black/30">
+                  <div className="shrink-0 px-3.5 sm:px-5 py-3 sm:py-3.5 border-t border-white/10 flex flex-wrap items-center justify-between gap-2 sm:gap-3 bg-black/30">
                     <div className="text-[0.68rem] text-gray-400">
                       {overview.pendingConsentDocs.length > 0
                         ? `${overview.pendingConsentDocs.length} updated policy document(s) require your acceptance.`

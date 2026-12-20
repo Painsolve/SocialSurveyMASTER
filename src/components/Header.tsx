@@ -35,8 +35,8 @@ export default function Header({
     <header
       className={
         centerNav
-          ? 'w-[92%] max-w-[1100px] flex justify-between items-center py-4 gap-3 md:fixed md:top-4 md:inset-x-0 md:mx-auto md:z-[1000] md:grid md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] md:items-center md:gap-2 lg:gap-3 md:px-4 md:py-2 md:bg-[#08080c]/88 md:backdrop-blur-md md:border md:border-white/10 md:rounded-[20px] md:shadow-[0_8px_28px_rgba(0,0,0,0.45)]'
-          : 'w-[92%] max-w-[1100px] flex justify-between items-center py-4 sm:py-5 gap-3'
+          ? 'w-full px-2.5 sm:px-0 sm:w-[92%] max-w-[1100px] flex justify-between items-center py-3 sm:py-4 gap-3 md:fixed md:top-4 md:inset-x-0 md:mx-auto md:z-[1000] md:grid md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] md:items-center md:gap-2 lg:gap-3 md:px-4 md:py-2 md:bg-[#08080c]/88 md:backdrop-blur-md md:border md:border-white/10 md:rounded-[20px] md:shadow-[0_8px_28px_rgba(0,0,0,0.45)]'
+          : 'w-full px-2.5 sm:px-0 sm:w-[92%] max-w-[1100px] flex justify-between items-center py-3 sm:py-5 gap-3'
       }
     >
       <div

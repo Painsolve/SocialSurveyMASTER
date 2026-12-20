@@ -552,7 +552,7 @@ export default function App() {
             onSignIn={() => openAuth('login')}
           />
         ) : isRestoringSession ? (
-          <div className="w-[92%] max-w-[1100px] min-h-[55vh] flex flex-col items-center justify-center gap-3 text-center">
+          <div className="w-full px-2.5 sm:px-0 sm:w-[92%] max-w-[1100px] min-h-[55vh] flex flex-col items-center justify-center gap-3 text-center">
             <div className="w-8 h-8 rounded-full border-2 border-[#eb008b] border-t-transparent animate-spin" />
             <p className="text-[0.65rem] font-extrabold uppercase tracking-widest text-gray-400">
               Restoring Session...
@@ -576,10 +576,10 @@ export default function App() {
           )
         ) : (
           <>
-            <main className="w-[92%] max-w-[1100px] min-h-[500px]">
+            <main className="w-full px-2.5 sm:px-0 sm:w-[92%] max-w-[1100px] min-h-[500px]">
               {/* Cross-page Featured Incentive remains anchored outside the horizontal page track */}
               {!isOnboardingLocked && perks.find((p) => p.isGlobal) && (
-                <div className="mb-6">
+                <div className="mb-4 sm:mb-6">
                   <h3 className="text-[0.6rem] font-extrabold text-[#eb008b] uppercase tracking-widest mb-2 ml-1">
                     Featured Incentive
                   </h3>

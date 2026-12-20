@@ -107,7 +107,7 @@ export default function MeSection({
 
   if (visibleTabs.length === 0) {
     return (
-      <div className="glass-card-purple rounded-[20px] p-8 text-center text-xs text-gray-400">
+      <div className="glass-card-purple rounded-2xl sm:rounded-[20px] p-5 sm:p-8 text-center text-xs text-gray-400">
         No views are currently enabled in this section.
       </div>
     );
@@ -118,7 +118,7 @@ export default function MeSection({
   const activeSetting = user?.displaySettings?.[activeOption.featureKey];
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3 sm:space-y-4">
       {/* Top Me Section Dropdown Switcher */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div ref={menuRef} className="relative inline-block w-full sm:w-auto">
@@ -127,7 +127,7 @@ export default function MeSection({
             aria-expanded={menuOpen}
             aria-haspopup="listbox"
             onClick={() => setMenuOpen((o) => !o)}
-            className="w-full sm:w-[290px] min-h-[46px] bg-[#0d0d14] border border-white/15 hover:border-[#eb008b]/60 rounded-xl px-4 py-2.5 flex items-center justify-between gap-3 transition-colors"
+            className="w-full sm:w-[290px] min-h-[46px] bg-[#0d0d14] border border-white/15 hover:border-[#eb008b]/60 rounded-xl px-3 sm:px-4 py-2 sm:py-2.5 flex items-center justify-between gap-3 transition-colors"
           >
             <span className="flex items-center gap-2.5 min-w-0">
               <span className="p-1.5 rounded-lg bg-[#eb008b]/20 text-[#eb008b] shrink-0">
