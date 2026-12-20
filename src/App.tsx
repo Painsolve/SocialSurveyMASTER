@@ -536,7 +536,13 @@ export default function App() {
     <div className="min-h-screen bg-[#020202] text-white selection:bg-[#eb008b]/30">
       <div className="fixed inset-0 pointer-events-none bg-[radial-gradient(circle_at_50%_-20%,#1e0033_0%,#020202_80%)] z-0" />
 
-      <div className="relative z-10 flex flex-col items-center pb-24 md:pb-10">
+      <div
+        className={`relative z-10 flex flex-col items-center pb-24 md:pb-10 ${
+          !IS_LANDING_ONLY && !isRestoringSession && user && !isOnboardingLocked
+            ? 'md:pt-24'
+            : ''
+        }`}
+      >
         <Header
           balance={user?.balance || 0}
           level={user?.level || 1}
