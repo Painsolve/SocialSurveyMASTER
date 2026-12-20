@@ -143,17 +143,17 @@ export default function ProfileView({ user, onUserUpdated, onNotify, previewMile
       : 100;
 
   return (
-    <div className="space-y-6 mb-6">
+    <div className="space-y-4 sm:space-y-6 mb-5 sm:mb-6">
       {/* Player Identity & XP Progress Hero */}
-      <div className="glass-card-purple rounded-[20px] p-5 sm:p-6">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="flex items-center gap-4 min-w-0">
-            <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-gradient-to-br from-[#eb008b] via-[#b500ff] to-[#00d4ff] p-[2px] shrink-0">
-              <div className="w-full h-full rounded-[14px] bg-[#0a0812] flex flex-col items-center justify-center">
+      <div className="glass-card-purple rounded-2xl sm:rounded-[20px] p-3 sm:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-3 sm:gap-4">
+          <div className="flex items-center gap-3 sm:gap-4 min-w-0">
+            <div className="w-12 h-12 sm:w-16 sm:h-16 rounded-xl sm:rounded-2xl bg-gradient-to-br from-[#eb008b] via-[#b500ff] to-[#00d4ff] p-[2px] shrink-0">
+              <div className="w-full h-full rounded-[10px] sm:rounded-[14px] bg-[#0a0812] flex flex-col items-center justify-center">
                 <span className="text-[0.55rem] font-extrabold uppercase tracking-widest text-[#00d4ff] leading-none">
                   LVL
                 </span>
-                <span className="text-xl sm:text-2xl font-extrabold font-mono tabular-nums text-white leading-tight">
+                <span className="text-lg sm:text-2xl font-extrabold font-mono tabular-nums text-white leading-tight">
                   {progress.level}
                 </span>
               </div>
@@ -181,7 +181,7 @@ export default function ProfileView({ user, onUserUpdated, onNotify, previewMile
         </div>
 
         {/* Next Level Progress Track */}
-        <div className="mt-5 bg-black/40 border border-white/10 rounded-2xl p-4">
+        <div className="mt-4 sm:mt-5 bg-black/40 border border-white/10 rounded-xl sm:rounded-2xl p-3 sm:p-4">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs mb-2">
             <span className="font-extrabold uppercase tracking-wider text-white flex items-center gap-1.5">
               <TrendingUp size={14} className="text-[#eb008b]" />
@@ -216,9 +216,9 @@ export default function ProfileView({ user, onUserUpdated, onNotify, previewMile
         {(activeBonuses.boostPctBonus > 0 ||
           activeBonuses.referralPctBonus > 0 ||
           activeBonuses.payoutMinDiscountPct > 0) && (
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-3 mt-3 sm:mt-4">
             {activeBonuses.boostPctBonus > 0 && (
-              <div className="bg-black/35 border border-[#00ff88]/25 rounded-xl px-3.5 py-2.5 flex items-center justify-between">
+              <div className="bg-black/35 border border-[#00ff88]/25 rounded-xl px-3 sm:px-3.5 py-2 sm:py-2.5 flex items-center justify-between">
                 <span className="text-[0.65rem] font-extrabold uppercase text-gray-300">Level Boost Bonus</span>
                 <span className="text-sm font-extrabold font-mono tabular-nums text-[#00ff88]">
                   +{activeBonuses.boostPctBonus}%
@@ -226,7 +226,7 @@ export default function ProfileView({ user, onUserUpdated, onNotify, previewMile
               </div>
             )}
             {activeBonuses.referralPctBonus > 0 && (
-              <div className="bg-black/35 border border-[#00d4ff]/25 rounded-xl px-3.5 py-2.5 flex items-center justify-between">
+              <div className="bg-black/35 border border-[#00d4ff]/25 rounded-xl px-3 sm:px-3.5 py-2 sm:py-2.5 flex items-center justify-between">
                 <span className="text-[0.65rem] font-extrabold uppercase text-gray-300">Referral Bonus</span>
                 <span className="text-sm font-extrabold font-mono tabular-nums text-[#00d4ff]">
                   +{activeBonuses.referralPctBonus}%
@@ -234,7 +234,7 @@ export default function ProfileView({ user, onUserUpdated, onNotify, previewMile
               </div>
             )}
             {activeBonuses.payoutMinDiscountPct > 0 && (
-              <div className="bg-black/35 border border-[#eb008b]/25 rounded-xl px-3.5 py-2.5 flex items-center justify-between">
+              <div className="bg-black/35 border border-[#eb008b]/25 rounded-xl px-3 sm:px-3.5 py-2 sm:py-2.5 flex items-center justify-between">
                 <span className="text-[0.65rem] font-extrabold uppercase text-gray-300">Cashout Min Discount</span>
                 <span className="text-sm font-extrabold font-mono tabular-nums text-[#eb008b]">
                   -{activeBonuses.payoutMinDiscountPct}%
@@ -247,7 +247,7 @@ export default function ProfileView({ user, onUserUpdated, onNotify, previewMile
 
       {/* Milestone Pass Unlocks Track */}
       <DisplayWrapper settings={user.displaySettings?.['feature.milestone_pass']}>
-      <div className="glass-card-purple rounded-[20px] p-5 sm:p-6 space-y-5">
+      <div className="glass-card-purple rounded-2xl sm:rounded-[20px] p-3 sm:p-6 space-y-3.5 sm:space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="text-base sm:text-lg font-extrabold uppercase tracking-wider text-white flex items-center gap-2">
@@ -255,7 +255,7 @@ export default function ProfileView({ user, onUserUpdated, onNotify, previewMile
               Milestone Pass Progression
             </h3>
             <p className="text-xs text-gray-400 mt-0.5">
-              Earn XP across surveys and incentives to climb tiers, unlock platform features, and claim milestone rewards.
+              Earn XP across surveys and perks to climb tiers, unlock platform features, and claim milestone rewards.
             </p>
           </div>
           {claimableCount > 0 && (
@@ -272,11 +272,11 @@ export default function ProfileView({ user, onUserUpdated, onNotify, previewMile
             ))}
           </div>
         ) : !progress.levelsEnabled ? (
-          <div className="bg-black/40 border border-white/10 rounded-2xl p-6 text-center text-xs text-gray-400">
+          <div className="bg-black/40 border border-white/10 rounded-xl sm:rounded-2xl p-4 sm:p-6 text-center text-xs text-gray-400">
             Level progression is currently paused on this platform. Check back soon for the next Milestone Pass.
           </div>
         ) : levels.length === 0 ? (
-          <div className="bg-black/40 border border-white/10 rounded-2xl p-6 text-center text-xs text-gray-400">
+          <div className="bg-black/40 border border-white/10 rounded-xl sm:rounded-2xl p-4 sm:p-6 text-center text-xs text-gray-400">
             No Milestone Pass levels have been configured yet.
           </div>
         ) : (
@@ -292,13 +292,13 @@ export default function ProfileView({ user, onUserUpdated, onNotify, previewMile
                   />
                 </div>
 
-                <div className="flex gap-3.5 items-stretch pt-1">
+                <div className="flex gap-2.5 sm:gap-3.5 items-stretch pt-1">
                   {levels.map((node) => {
                     const isSelected = selectedNode?.levelNumber === node.levelNumber;
                     return (
                       <div
                         key={node.levelNumber}
-                        className="w-[235px] sm:w-[250px] shrink-0 flex flex-col items-center"
+                        className="w-[220px] sm:w-[250px] shrink-0 flex flex-col items-center"
                       >
                         {/* Level Node Pin */}
                         <button
@@ -321,7 +321,7 @@ export default function ProfileView({ user, onUserUpdated, onNotify, previewMile
                         {/* Pass Tier Card */}
                         <div
                           onClick={() => setSelectedLevel(node.levelNumber)}
-                          className={`mt-3 w-full flex-1 rounded-2xl border p-4 flex flex-col justify-between gap-3 cursor-pointer transition-colors ${
+                          className={`mt-2.5 sm:mt-3 w-full flex-1 rounded-xl sm:rounded-2xl border p-3 sm:p-4 flex flex-col justify-between gap-2.5 sm:gap-3 cursor-pointer transition-colors ${
                             isSelected
                               ? 'bg-[#131022] border-[#00d4ff]/60'
                               : node.isCurrent
@@ -398,7 +398,7 @@ export default function ProfileView({ user, onUserUpdated, onNotify, previewMile
                                   return (
                                     <div
                                       key={rw.id}
-                                      className="bg-black/45 border border-white/10 rounded-xl p-2.5 space-y-2"
+                                      className="bg-black/45 border border-white/10 rounded-xl p-2 sm:p-2.5 space-y-1.5 sm:space-y-2"
                                     >
                                       <div className="flex items-start justify-between gap-2">
                                         <div className="min-w-0">
@@ -462,7 +462,7 @@ export default function ProfileView({ user, onUserUpdated, onNotify, previewMile
 
             {/* Selected Milestone Inspector */}
             {selectedNode && (
-              <div className="bg-black/40 border border-white/10 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="bg-black/40 border border-white/10 rounded-xl sm:rounded-2xl p-3 sm:p-4 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
                 <div>
                   <span className="text-[0.6rem] uppercase font-extrabold tracking-widest text-[#00d4ff] block">
                     Selected Milestone · Level {selectedNode.levelNumber}
@@ -484,8 +484,8 @@ export default function ProfileView({ user, onUserUpdated, onNotify, previewMile
       </DisplayWrapper>
 
       {/* Social Profile Overview (Expansion Ready) */}
-      <div className="glass-card-purple rounded-[20px] p-5 sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+      <div className="glass-card-purple rounded-2xl sm:rounded-[20px] p-3 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 mb-3 sm:mb-4">
           <div>
             <h3 className="text-sm font-extrabold uppercase tracking-wider text-[#00d4ff]">
               Member Standing & Social Card
@@ -499,20 +499,20 @@ export default function ProfileView({ user, onUserUpdated, onNotify, previewMile
           </span>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div className="bg-black/40 border border-white/10 rounded-xl p-3.5">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-3">
+          <div className="bg-black/40 border border-white/10 rounded-xl p-2.5 sm:p-3.5">
             <span className="text-[0.6rem] uppercase font-bold text-gray-400 block">Current Rank</span>
             <span className="text-sm font-extrabold text-white mt-1 block">
               Level {progress.level} · {progress.tierTitle}
             </span>
           </div>
-          <div className="bg-black/40 border border-white/10 rounded-xl p-3.5">
+          <div className="bg-black/40 border border-white/10 rounded-xl p-2.5 sm:p-3.5">
             <span className="text-[0.6rem] uppercase font-bold text-gray-400 block">Referrals Invited</span>
             <span className="text-sm font-extrabold font-mono tabular-nums text-[#00ff88] mt-1 block">
               {user.referrals}
             </span>
           </div>
-          <div className="bg-black/40 border border-white/10 rounded-xl p-3.5">
+          <div className="bg-black/40 border border-white/10 rounded-xl p-2.5 sm:p-3.5">
             <span className="text-[0.6rem] uppercase font-bold text-gray-400 block">Platform Handle</span>
             <span className="text-sm font-extrabold font-mono text-[#eb008b] mt-1 block">@{user.username}</span>
           </div>

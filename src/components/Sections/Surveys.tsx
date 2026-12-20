@@ -5,7 +5,7 @@ import DisplayWrapper from '../DisplayWrapper';
 
 interface SurveysProps {
   onOpenSurvey: (url: string, id: string) => void;
-  surveys: Survey[];
+  surveys?: Survey[];
   internalSurveys?: InternalSurveySummary[];
   onOpenInternalSurvey?: (surveyId: string) => void;
   boost?: BoostInfo;
@@ -30,7 +30,7 @@ const FUTURE_3P_PROVIDERS: Array<{
 
 export default function Surveys({
   onOpenSurvey,
-  surveys,
+  surveys = [],
   internalSurveys = [],
   onOpenInternalSurvey,
   boost,
@@ -98,7 +98,7 @@ export default function Surveys({
     (showCpxProvider || visibleFutureProviders.length > 0);
 
   const threePLiveSection = showThreePSection ? (
-    <div className="glass-card-purple rounded-[20px] p-5 space-y-5">
+    <div className="glass-card-purple rounded-2xl sm:rounded-[20px] p-3 sm:p-5 space-y-3.5 sm:space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="font-extrabold uppercase tracking-widest text-[#00d4ff] text-xl">Live Surveys</h2>
         <span className="text-[0.62rem] font-extrabold uppercase tracking-wider text-gray-400">
@@ -118,12 +118,12 @@ export default function Surveys({
       )}
 
       {visibleFutureProviders.length > 0 && (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2 border-t border-white/10">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 sm:gap-3 pt-2 border-t border-white/10">
           {visibleFutureProviders.map((prov) => {
             const pSetting: FeatureSettings | undefined = displaySettings?.[prov.key];
             return (
               <DisplayWrapper key={prov.key} settings={pSetting}>
-                <div className="glass-card p-4 rounded-2xl border border-white/10 flex flex-col justify-between gap-2 min-h-[112px]">
+                <div className="glass-card p-3 sm:p-4 rounded-xl sm:rounded-2xl border border-white/10 flex flex-col justify-between gap-2 min-h-[112px]">
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="text-xs font-extrabold uppercase tracking-wider text-white">{prov.name}</h3>
                     <span className="text-[0.58rem] font-extrabold uppercase px-2 py-0.5 rounded bg-[#00d4ff]/15 text-[#00d4ff] border border-[#00d4ff]/30">
@@ -144,9 +144,9 @@ export default function Surveys({
   ) : null;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6">
       {onboardingRequired && (
-        <div className="glass-card-purple rounded-2xl p-5 border border-[#00ff88]/35 flex flex-wrap items-center justify-between gap-4">
+        <div className="glass-card-purple rounded-xl sm:rounded-2xl p-3.5 sm:p-5 border border-[#00ff88]/35 flex flex-wrap items-center justify-between gap-3 sm:gap-4">
           <div className="flex items-start gap-3">
             <div className="p-2.5 rounded-xl bg-[#00ff88]/15 text-[#00ff88] shrink-0">
               <ShieldCheck size={18} />
@@ -173,7 +173,7 @@ export default function Surveys({
       )}
 
       {showOptimizationPrompt && (
-        <div className="glass-card-purple rounded-2xl p-4 border border-[#00d4ff]/30 flex flex-wrap items-center justify-between gap-3">
+        <div className="glass-card-purple rounded-xl sm:rounded-2xl p-3 sm:p-4 border border-[#00d4ff]/30 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-start gap-3">
             <div className="p-2 rounded-xl bg-[#00d4ff]/15 text-[#00d4ff] shrink-0">
               <Sparkles size={16} />
@@ -198,8 +198,8 @@ export default function Surveys({
       )}
 
       {/* Recommended Surveys (Unified External + Internal List, or strictly Onboarding Survey when gated) */}
-      <div className="glass-card-pink rounded-[20px] p-4 sm:p-5">
-        <div className="flex flex-wrap justify-between items-center gap-3 mb-5">
+      <div className="glass-card-pink rounded-2xl sm:rounded-[20px] p-3 sm:p-5">
+        <div className="flex flex-wrap justify-between items-center gap-2.5 sm:gap-3 mb-3.5 sm:mb-5">
           <h2 className="font-extrabold uppercase tracking-widest text-[#eb008b] text-xl">
             {onboardingRequired ? 'Required Onboarding' : 'Recommended'}
           </h2>
@@ -234,7 +234,7 @@ export default function Surveys({
             </button>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-4">
             {unifiedRecommendedSurveys.map((survey) => {
               const boosted = (survey.boostPct ?? 0) > 0;
               const isHighMatch = (survey.matchScore ?? 0) >= 75;
@@ -243,7 +243,7 @@ export default function Surveys({
                 <motion.div
                   key={survey.id}
                   whileHover={{ scale: 1.02 }}
-                  className="glass-card p-4 rounded-2xl relative group overflow-hidden flex flex-col h-full"
+                  className="glass-card p-3 sm:p-4 rounded-xl sm:rounded-2xl relative group overflow-hidden flex flex-col h-full"
                 >
                   <div className="absolute top-3 right-3 flex flex-col gap-1 items-end">
                     <span

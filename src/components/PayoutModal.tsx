@@ -108,15 +108,15 @@ export default function PayoutModal({
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
-        className="fixed inset-0 z-[3000] flex items-center justify-center bg-black/90 backdrop-blur-sm p-3 sm:p-4"
+        className="fixed inset-0 z-[3000] flex items-center justify-center bg-black/90 backdrop-blur-sm p-2 sm:p-4"
       >
         <motion.div
           initial={{ scale: 0.9, y: 20 }}
           animate={{ scale: 1, y: 0 }}
           exit={{ scale: 0.9, y: 20 }}
-          className="relative w-full max-w-md max-h-[90dvh] glass-card-purple rounded-3xl overflow-hidden flex flex-col"
+          className="relative w-full max-w-md max-h-[90dvh] glass-card-purple rounded-2xl sm:rounded-3xl overflow-hidden flex flex-col"
         >
-          <div className="bg-black/45 border-b border-white/10 p-4 sm:p-5 flex justify-between items-center gap-3">
+          <div className="bg-black/45 border-b border-white/10 p-3.5 sm:p-5 flex justify-between items-center gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <div className="bg-[#eb008b]/20 p-2 rounded-lg text-[#eb008b] border border-[#eb008b]/30 shrink-0">
                 <ShieldCheck size={20} />
@@ -136,8 +136,8 @@ export default function PayoutModal({
             </button>
           </div>
 
-          <div className="p-4 sm:p-6 space-y-5 overflow-y-auto flex-1 min-h-0">
-            <div className="glass-card-purple p-4 sm:p-5 rounded-2xl text-center border-[#eb008b]/20">
+          <div className="p-3 sm:p-6 space-y-4 sm:space-y-5 overflow-y-auto flex-1 min-h-0">
+            <div className="glass-card-purple p-3.5 sm:p-5 rounded-xl sm:rounded-2xl text-center border-[#eb008b]/20">
               <span className="text-[0.6rem] text-[#eb008b] font-extrabold uppercase block mb-1">Available for Withdrawal</span>
               <span className="text-3xl font-mono font-extrabold text-white tabular-nums">
                 P{balance.toLocaleString()}
@@ -174,7 +174,7 @@ export default function PayoutModal({
                         setAmount(String(balance));
                         setError(null);
                       }}
-                      className={`w-full min-h-[56px] flex items-center justify-between p-4 rounded-2xl border transition-all ${
+                      className={`w-full min-h-[56px] flex items-center justify-between p-3 sm:p-4 rounded-xl sm:rounded-2xl border transition-all ${
                         isLocked
                           ? 'bg-white/5 border-white/5 opacity-50 grayscale cursor-not-allowed'
                           : 'glass-card border-white/10 hover:border-[#eb008b]/50'

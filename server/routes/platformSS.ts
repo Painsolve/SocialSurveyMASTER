@@ -7,13 +7,11 @@ import { executeAtomicLedgerMutation } from '../ledger.ts';
 import { recordPlatformFinanceEvent } from '../finance.ts';
 import { verifyCpxSignature } from '../security.ts';
 import { evaluatePerkForUser, recordUserCheckin } from '../perks.ts';
-import { computeProfileCompleteness, evaluateSurveyForUser, parseDemographics } from '../profiling.ts';
 import { checkReferralOverlap, recordSecurityEventAndEvaluateRisk } from '../fraud.ts';
 import {
   rateLimitPlatform,
   requirePlatformClient,
   requirePlatformContext,
-  requireTurnstileIfEnabled,
   requireUserAuth,
   sendError,
   sendOk,
@@ -30,11 +28,13 @@ function requireSS(req: RequestWithContext, res: any, next: any) {
   return next();
 }
 
+const platformRpmLimiter = rateLimitPlatform('platform_rpm');
+
 function platformGateUnlessCallback(req: RequestWithContext, res: any, next: any) {
   if (!req.path.startsWith('/v1/') || req.path === '/v1/callbacks/cpx') {
     return next();
   }
-  return requirePlatformClient(req, res, next);
+  return requirePlatformClient(req, res, () => platformRpmLimiter(req, res, next));
 }
 
 platformSSRouter.use(platformGateUnlessCallback);
@@ -89,228 +89,18 @@ async function creditReferralIfApplicable(platformId: string, userId: string, ea
   }
 }
 
-// Recommended Surveys with resolved boost and profile targeting optimization applied
-platformSSRouter.get('/v1/surveys', requirePlatformContext, requireSS, requireUserAuth, async (req: RequestWithContext, res, next) => {
-  try {
-    const platformId = req.platformId!;
-    const userId = req.userClaims!.sub;
-
-    const user = (await db
-      .prepare(`SELECT level, demographics, profile_completeness_pct, onboarding_completed FROM platform_users WHERE platform_id = ? AND id = ?`)
-      .get(platformId, userId)) as { level: number; demographics: string; profile_completeness_pct: number; onboarding_completed?: number } | undefined;
-    const platRow = (await db
-      .prepare(`SELECT onboarding_enabled, onboarding_survey_id FROM platforms WHERE id = ?`)
-      .get(platformId)) as { onboarding_enabled?: number; onboarding_survey_id?: string | null } | undefined;
-
-    const onboardingSurveyActive =
-      platRow?.onboarding_enabled && platRow?.onboarding_survey_id && (user?.onboarding_completed ?? 1) === 0
-        ? await db.prepare(`SELECT 1 FROM internal_surveys WHERE id = ? AND is_active = 1`).get(platRow.onboarding_survey_id)
-        : undefined;
-    const inOnboarding = Boolean(
-      platRow?.onboarding_enabled &&
-        platRow?.onboarding_survey_id &&
-        (user?.onboarding_completed ?? 1) === 0 &&
-        onboardingSurveyActive
-    );
-
-    const resolved = await resolveConfigForUser(platformId, userId, user?.level ?? 1);
-    if (inOnboarding || resolved.effective.displaySettings['feature.3p_surveys']?.type === 'hidden') {
-      return sendOk(res, req, []);
-    }
-
-    const riskRow = (await db
-      .prepare(`SELECT risk_score FROM user_risk_profiles WHERE platform_id = ? AND user_id = ?`)
-      .get(platformId, userId)) as { risk_score: number } | undefined;
-
-    const boostPct = resolved.effective.boost.pct;
-    const demographics = parseDemographics(user?.demographics);
-    const completenessPct = Number(user?.profile_completeness_pct ?? computeProfileCompleteness(demographics));
-    const riskScore = Number(riskRow?.risk_score ?? 0);
-
-    const rows = (await db
-      .prepare(`
-        SELECT s.*
-        FROM surveys s
-        WHERE s.platform_id = ? AND s.is_active = 1
-          AND NOT EXISTS (
-            SELECT 1 FROM ledger_transactions l
-            WHERE l.platform_id = s.platform_id
-              AND l.user_id = ?
-              AND l.reference_type = 'internal_survey'
-              AND l.reference_id = s.id
-          )
-        ORDER BY s.created_at ASC
-      `)
-      .all(platformId, userId)) as Array<Record<string, unknown>>;
-
-    const evaluated = rows
-      .map((s) =>
-        evaluateSurveyForUser({
-          surveyRow: s,
-          demographics,
-          completenessPct,
-          riskScore,
-          boostPct,
-        })
-      )
-      .filter((item) => item.eligible)
-      .sort((a, b) => b.matchScore - a.matchScore);
-
-    return sendOk(
-      res,
-      req,
-      evaluated.map((item) => item.survey)
-    );
-  } catch (err) {
-    return next(err);
-  }
+// Legacy Simulated Survey Feed & Completion (Disabled)
+platformSSRouter.get('/v1/surveys', requirePlatformContext, requireSS, requireUserAuth, async (req: RequestWithContext, res) => {
+  return sendOk(res, req, []);
 });
 
-// Internal / Simulated Survey Completion (applies resolved boost & records idempotent ledger credit)
 platformSSRouter.post(
   '/v1/surveys/:surveyId/complete',
   requirePlatformContext,
   requireSS,
   requireUserAuth,
-  rateLimitPlatform('survey_complete', 20),
-  async (req: RequestWithContext, res, next) => {
-    try {
-      const platformId = req.platformId!;
-      const userId = req.userClaims!.sub;
-      const { surveyId } = req.params;
-
-      const survey = (await db
-        .prepare(`SELECT * FROM surveys WHERE platform_id = ? AND id = ? AND is_active = 1`)
-        .get(platformId, surveyId)) as Record<string, unknown> | undefined;
-
-      if (!survey) {
-        return sendError(res, req, 404, 'SURVEY_NOT_FOUND', 'Survey not found or inactive.');
-      }
-
-      const user = (await db
-        .prepare(`SELECT level, demographics, profile_completeness_pct, onboarding_completed FROM platform_users WHERE platform_id = ? AND id = ?`)
-        .get(platformId, userId)) as { level: number; demographics: string; profile_completeness_pct: number; onboarding_completed?: number };
-      const platRow = (await db
-        .prepare(`SELECT onboarding_enabled, onboarding_survey_id FROM platforms WHERE id = ?`)
-        .get(platformId)) as { onboarding_enabled?: number; onboarding_survey_id?: string | null } | undefined;
-      const onboardingSurveyActive =
-        platRow?.onboarding_enabled && platRow?.onboarding_survey_id && (user?.onboarding_completed ?? 1) === 0
-          ? await db.prepare(`SELECT 1 FROM internal_surveys WHERE id = ? AND is_active = 1`).get(platRow.onboarding_survey_id)
-          : undefined;
-      const inOnboarding = Boolean(
-        platRow?.onboarding_enabled &&
-          platRow?.onboarding_survey_id &&
-          (user?.onboarding_completed ?? 1) === 0 &&
-          onboardingSurveyActive
-      );
-      if (inOnboarding) {
-        return sendError(res, req, 403, 'ONBOARDING_REQUIRED', 'Complete your onboarding survey before accessing other surveys.');
-      }
-
-      const riskRow = (await db
-        .prepare(`SELECT risk_score FROM user_risk_profiles WHERE platform_id = ? AND user_id = ?`)
-        .get(platformId, userId)) as { risk_score: number } | undefined;
-
-      const demographics = parseDemographics(user.demographics);
-      const completenessPct = Number(user.profile_completeness_pct ?? computeProfileCompleteness(demographics));
-      const resolved = await resolveConfigForUser(platformId, userId, user.level);
-      const gate3p = resolved.effective.displaySettings['feature.3p_surveys'];
-      if (gate3p?.type === 'hidden' || gate3p?.type === 'disabled') {
-        return sendError(res, req, 422, 'FEATURE_DISABLED', gate3p.unlockRequirement || '3P surveys are currently unavailable.');
-      }
-      const targetingCheck = evaluateSurveyForUser({
-        surveyRow: survey,
-        demographics,
-        completenessPct,
-        riskScore: Number(riskRow?.risk_score ?? 0),
-        boostPct: resolved.effective.boost.pct,
-      });
-
-      if (!targetingCheck.eligible) {
-        return sendError(
-          res,
-          req,
-          403,
-          'SURVEY_TARGETING_MISMATCH',
-          targetingCheck.inactivityReason || 'You do not match the demographic targeting rules for this survey.'
-        );
-      }
-
-      const baseReward = Number(survey.base_reward);
-      const boostedReward = Math.round(baseReward * (1 + resolved.effective.boost.pct / 100));
-      const exp = Number(survey.base_exp);
-
-      const tx = await executeAtomicLedgerMutation({
-        platformId,
-        userId,
-        txType: 'survey_credit',
-        amount: boostedReward,
-        xpDelta: exp,
-        referenceType: 'internal_survey',
-        referenceId: surveyId,
-        idempotencyKey: `survey_${userId}_${surveyId}`,
-        metadata: { baseReward, boostPct: resolved.effective.boost.pct, source: resolved.effective.boost.source },
-      });
-
-      if (!tx.duplicate) {
-        if (boostedReward > 0 || baseReward > 0) {
-          const baseP = Math.max(0, Math.round(baseReward));
-          const boostBonusP = Math.max(0, boostedReward - baseP);
-          const platformShareP = baseP;
-          const grossReceivableP = baseP + platformShareP;
-          const poolDeltas: Record<string, number> = { users: boostedReward };
-          if (baseP > 0) poolDeltas.third_party = -baseP;
-          if (boostBonusP > 0) poolDeltas.booster = -boostBonusP;
-
-          await recordPlatformFinanceEvent({
-            platformId,
-            entryType: 'third_party_revenue',
-            category: 'catalog_survey',
-            masterDeltaP: 0,
-            userDeltaP: boostedReward,
-            platformEarnedP: platformShareP,
-            poolDeltas,
-            userId,
-            referenceType: 'internal_survey',
-            referenceId: surveyId,
-            note:
-              boostBonusP > 0
-                ? `Catalog 3P survey: ${String(survey.title)} (3P -P${baseP}, Booster -P${boostBonusP} → Users +P${boostedReward}; 3P Receivable +P${grossReceivableP})`
-                : `Catalog 3P survey: ${String(survey.title)} (3P -P${baseP} → Users +P${boostedReward}; 3P Receivable +P${grossReceivableP})`,
-            idempotencyKey: `fin_survey_${userId}_${surveyId}`,
-            metadata: {
-              baseReward,
-              boostedReward,
-              boostBonusP,
-              boostPct: resolved.effective.boost.pct,
-              platformShareP,
-              grossReceivableP,
-              splitSource: '3p_buffer_pending_settlement',
-            },
-          });
-        }
-        await recordSecurityEventAndEvaluateRisk({
-          req,
-          platformId,
-          userId,
-          eventType: 'survey_complete',
-          profileCountryCode: demographics.countryCode,
-          metadata: { surveyId, boostedReward },
-        });
-        await creditReferralIfApplicable(platformId, userId, boostedReward, `survey_${userId}_${surveyId}`);
-      }
-
-      return sendOk(res, req, {
-        creditedReward: tx.duplicate ? 0 : boostedReward,
-        creditedExp: tx.duplicate ? 0 : exp,
-        duplicate: tx.duplicate,
-        balance: tx.balanceAfter,
-        xp: tx.xpAfter,
-        level: tx.levelAfter,
-      });
-    } catch (err) {
-      return next(err);
-    }
+  async (req: RequestWithContext, res) => {
+    return sendError(res, req, 410, 'SIMULATED_SURVEYS_DISABLED', 'Simulated survey completion is disabled.');
   }
 );
 
@@ -359,7 +149,6 @@ platformSSRouter.post(
   requireSS,
   requireUserAuth,
   rateLimitPlatform('perk_claim', 25),
-  requireTurnstileIfEnabled,
   async (req: RequestWithContext, res, next) => {
     try {
       const platformId = req.platformId!;
@@ -384,11 +173,11 @@ platformSSRouter.post(
       }
 
       if (perk.starts_at && new Date(String(perk.starts_at)).getTime() > Date.now()) {
-        return sendError(res, req, 400, 'PERK_NOT_STARTED', 'This incentive is not active yet.');
+        return sendError(res, req, 400, 'PERK_NOT_STARTED', 'This perk is not active yet.');
       }
 
       if (perk.expires_at && new Date(String(perk.expires_at)).getTime() <= Date.now()) {
-        return sendError(res, req, 400, 'PERK_EXPIRED', 'This incentive has expired.');
+        return sendError(res, req, 400, 'PERK_EXPIRED', 'This perk has expired.');
       }
 
       const existingClaim = (await db
@@ -396,7 +185,7 @@ platformSSRouter.post(
         .get(platformId, userId, perkId)) as { claimed_at: string | null } | undefined;
 
       if (existingClaim?.claimed_at) {
-        return sendError(res, req, 409, 'ALREADY_CLAIMED', 'You have already claimed this incentive.');
+        return sendError(res, req, 409, 'ALREADY_CLAIMED', 'You have already claimed this perk.');
       }
 
       await recordUserCheckin(platformId, userId);
@@ -412,7 +201,7 @@ platformSSRouter.post(
           req,
           400,
           'CRITERIA_NOT_MET',
-          evaluation.lockReason || 'Complete all requirements before claiming this incentive.'
+          evaluation.lockReason || 'Complete all requirements before claiming this perk.'
         );
       }
 
@@ -621,7 +410,7 @@ platformSSRouter.get('/v1/chat', requirePlatformContext, requireSS, requireUserA
   }
 });
 
-platformSSRouter.post('/v1/chat', requirePlatformContext, requireSS, requireUserAuth, async (req: RequestWithContext, res, next) => {
+platformSSRouter.post('/v1/chat', requirePlatformContext, requireSS, requireUserAuth, rateLimitPlatform('chat_send', 20), async (req: RequestWithContext, res, next) => {
   try {
     const userRow = (await db
       .prepare(`SELECT level FROM platform_users WHERE platform_id = ? AND id = ?`)

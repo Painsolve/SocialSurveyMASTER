@@ -54,14 +54,14 @@ export default function GlobalPopup({ isOpen, onClose, type, data, onAction }: G
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
         onClick={onClose}
-        className="fixed inset-0 z-[4000] flex items-center justify-center bg-black/90 backdrop-blur-md p-4"
+        className="fixed inset-0 z-[4000] flex items-center justify-center bg-black/90 backdrop-blur-md p-2.5 sm:p-4"
       >
         <motion.div
           initial={{ scale: 0.8, y: 50, opacity: 0 }}
           animate={{ scale: 1, y: 0, opacity: 1 }}
           exit={{ scale: 0.8, y: 50, opacity: 0 }}
           onClick={(e) => e.stopPropagation()}
-          className="relative w-full max-w-lg glass-card rounded-[32px] overflow-hidden flex flex-col shadow-[0_0_50px_rgba(0,0,0,0.5)] border-white/10"
+          className="relative w-full max-w-lg glass-card rounded-2xl sm:rounded-[32px] overflow-hidden flex flex-col shadow-[0_0_50px_rgba(0,0,0,0.5)] border-white/10"
           style={{ 
             boxShadow: `0 0 40px ${color}15`,
             border: `1px solid ${color}30`
@@ -82,38 +82,38 @@ export default function GlobalPopup({ isOpen, onClose, type, data, onAction }: G
           </button>
 
           {/* Content */}
-          <div className="p-8 pt-12 text-center flex flex-col items-center">
+          <div className="p-5 pt-10 sm:p-8 sm:pt-12 text-center flex flex-col items-center">
             {/* Icon Circle */}
             <motion.div 
               initial={{ rotate: -10, scale: 0.9 }}
               animate={{ rotate: 0, scale: 1 }}
-              className="p-5 rounded-3xl mb-6 border"
+              className="p-4 sm:p-5 rounded-2xl sm:rounded-3xl mb-4 sm:mb-6 border"
               style={{ 
                 backgroundColor: `${color}15`,
                 borderColor: `${color}30`,
                 color: color
               }}
             >
-              <Icon size={48} strokeWidth={1.5} />
+              <Icon size={40} strokeWidth={1.5} className="sm:w-12 sm:h-12" />
             </motion.div>
 
-            <h2 className="text-2xl font-black uppercase tracking-tighter text-white mb-2 leading-none">
+            <h2 className="text-xl sm:text-2xl font-black uppercase tracking-tighter text-white mb-2 leading-none">
               {isSurvey ? surveyData.title : perkData.title}
             </h2>
             
-            <p className="text-gray-400 text-sm mb-8 max-w-xs mx-auto leading-relaxed">
+            <p className="text-gray-400 text-sm mb-5 sm:mb-8 max-w-xs mx-auto leading-relaxed">
               {isSurvey ? 'A new high-paying survey opportunity is available for you.' : perkData.description}
             </p>
 
             {/* Stats Grid */}
-            <div className="grid grid-cols-2 gap-4 w-full mb-8">
-              <div className="glass-card p-4 rounded-2xl border-white/5">
+            <div className="grid grid-cols-2 gap-2.5 sm:gap-4 w-full mb-5 sm:mb-8">
+              <div className="glass-card p-3 sm:p-4 rounded-xl sm:rounded-2xl border-white/5">
                 <span className="text-[0.6rem] text-gray-500 uppercase font-black tracking-widest block mb-1">Reward</span>
-                <span className="text-xl font-black text-[#00ff88]">P{data.reward.toLocaleString()}</span>
+                <span className="text-lg sm:text-xl font-black text-[#00ff88]">P{data.reward.toLocaleString()}</span>
               </div>
-              <div className="glass-card p-4 rounded-2xl border-white/5">
+              <div className="glass-card p-3 sm:p-4 rounded-xl sm:rounded-2xl border-white/5">
                 <span className="text-[0.6rem] text-gray-500 uppercase font-black tracking-widest block mb-1">Experience</span>
-                <span className="text-xl font-black text-[#00d4ff]">{data.exp}XP</span>
+                <span className="text-lg sm:text-xl font-black text-[#00d4ff]">{data.exp}XP</span>
               </div>
             </div>
 

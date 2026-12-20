@@ -210,7 +210,7 @@ export default function Account({ user, isActive = true, onUserUpdated, onNotify
 
   if (!user) {
     return (
-      <div className="glass-card-purple rounded-[20px] p-8 text-center text-sm text-gray-400">
+      <div className="glass-card-purple rounded-2xl sm:rounded-[20px] p-5 sm:p-8 text-center text-sm text-gray-400">
         Sign in to manage your SocialSurveys account, demographics, and referral earnings.
       </div>
     );
@@ -302,8 +302,8 @@ export default function Account({ user, isActive = true, onUserUpdated, onNotify
   };
 
   return (
-    <div className={`glass-card-purple rounded-[20px] p-5 ${hasUnsavedChanges ? 'mb-24 md:mb-16' : 'mb-5'}`}>
-      <div className="flex flex-wrap justify-between items-center gap-3 mb-5">
+    <div className={`glass-card-purple rounded-2xl sm:rounded-[20px] p-3 sm:p-5 ${hasUnsavedChanges ? 'mb-24 md:mb-16' : 'mb-5'}`}>
+      <div className="flex flex-wrap justify-between items-center gap-3 mb-4 sm:mb-5">
         <div>
           <h2 className="font-extrabold uppercase tracking-widest text-[#eb008b] text-xl">Account Settings</h2>
           <p className="text-xs text-gray-400 mt-0.5">
@@ -334,7 +334,7 @@ export default function Account({ user, isActive = true, onUserUpdated, onNotify
       </div>
 
       {/* Account Completeness Meter */}
-      <div className="bg-black/40 border border-white/10 rounded-2xl p-4 mb-6">
+      <div className="bg-black/40 border border-white/10 rounded-xl sm:rounded-2xl p-3 sm:p-4 mb-4 sm:mb-6">
         <div className="flex flex-wrap justify-between items-center gap-2 mb-2">
           <div className="flex items-center gap-2">
             <Sparkles size={15} className="text-[#00d4ff]" />
@@ -363,12 +363,12 @@ export default function Account({ user, isActive = true, onUserUpdated, onNotify
         </p>
       </div>
 
-      <div className="space-y-8">
+      <div className="space-y-5 sm:space-y-8">
         {/* Identity & Region */}
         <section>
-          <h3 className="text-[#00d4ff] text-[0.8rem] font-extrabold uppercase mb-4">Personal & Region</h3>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            <div className="glass-card p-4 rounded-2xl">
+          <h3 className="text-[#00d4ff] text-[0.8rem] font-extrabold uppercase mb-3 sm:mb-4">Personal & Region</h3>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-4">
+            <div className="glass-card p-3 sm:p-4 rounded-xl sm:rounded-2xl">
               <div className="flex items-center gap-2 mb-1.5">
                 <User size={14} className="text-gray-500" />
                 <span className="text-[0.6rem] text-gray-400 uppercase font-bold">Display Name</span>
@@ -386,7 +386,7 @@ export default function Account({ user, isActive = true, onUserUpdated, onNotify
               )}
             </div>
 
-            <div className="glass-card p-4 rounded-2xl">
+            <div className="glass-card p-3 sm:p-4 rounded-xl sm:rounded-2xl">
               <div className="flex items-center gap-2 mb-1.5">
                 <Mail size={14} className="text-gray-500" />
                 <span className="text-[0.6rem] text-gray-400 uppercase font-bold">Email</span>
@@ -394,7 +394,7 @@ export default function Account({ user, isActive = true, onUserUpdated, onNotify
               <span className="text-[0.9rem] font-semibold text-white break-all">{user.email}</span>
             </div>
 
-            <div className="glass-card p-4 rounded-2xl">
+            <div className="glass-card p-3 sm:p-4 rounded-xl sm:rounded-2xl">
               <div className="flex items-center gap-2 mb-1.5">
                 <MapPin size={14} className="text-gray-500" />
                 <span className="text-[0.6rem] text-gray-400 uppercase font-bold">City / Region Label</span>
@@ -411,7 +411,7 @@ export default function Account({ user, isActive = true, onUserUpdated, onNotify
               )}
             </div>
 
-            <div className="glass-card p-4 rounded-2xl">
+            <div className="glass-card p-3 sm:p-4 rounded-xl sm:rounded-2xl">
               <div className="flex items-center gap-2 mb-1.5">
                 <Globe size={14} className="text-gray-500" />
                 <span className="text-[0.6rem] text-gray-400 uppercase font-bold">Country</span>
@@ -435,7 +435,7 @@ export default function Account({ user, isActive = true, onUserUpdated, onNotify
               )}
             </div>
 
-            <div className="glass-card p-4 rounded-2xl">
+            <div className="glass-card p-3 sm:p-4 rounded-xl sm:rounded-2xl">
               <div className="flex items-center gap-2 mb-1.5">
                 <MapPin size={14} className="text-gray-500" />
                 <span className="text-[0.6rem] text-gray-400 uppercase font-bold">Postal / ZIP Prefix</span>
@@ -455,7 +455,7 @@ export default function Account({ user, isActive = true, onUserUpdated, onNotify
               )}
             </div>
 
-            <div className="glass-card p-4 rounded-2xl">
+            <div className="glass-card p-3 sm:p-4 rounded-xl sm:rounded-2xl">
               <div className="flex items-center gap-2 mb-1.5">
                 <Globe size={14} className="text-gray-500" />
                 <span className="text-[0.6rem] text-gray-400 uppercase font-bold">Primary Language</span>
@@ -485,9 +485,9 @@ export default function Account({ user, isActive = true, onUserUpdated, onNotify
 
         {/* Structured Demographics */}
         <section>
-          <h3 className="text-[#00d4ff] text-[0.8rem] font-extrabold uppercase mb-4">Research Demographics</h3>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            <div className="glass-card p-4 rounded-2xl">
+          <h3 className="text-[#00d4ff] text-[0.8rem] font-extrabold uppercase mb-3 sm:mb-4">Research Demographics</h3>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-4">
+            <div className="glass-card p-3 sm:p-4 rounded-xl sm:rounded-2xl">
               <div className="flex items-center gap-2 mb-1.5">
                 <Calendar size={14} className="text-gray-500" />
                 <span className="text-[0.6rem] text-gray-400 uppercase font-bold">Birth Year</span>
@@ -509,7 +509,7 @@ export default function Account({ user, isActive = true, onUserUpdated, onNotify
               )}
             </div>
 
-            <div className="glass-card p-4 rounded-2xl">
+            <div className="glass-card p-3 sm:p-4 rounded-xl sm:rounded-2xl">
               <div className="flex items-center gap-2 mb-1.5">
                 <User size={14} className="text-gray-500" />
                 <span className="text-[0.6rem] text-gray-400 uppercase font-bold">Gender</span>
@@ -533,7 +533,7 @@ export default function Account({ user, isActive = true, onUserUpdated, onNotify
               )}
             </div>
 
-            <div className="glass-card p-4 rounded-2xl">
+            <div className="glass-card p-3 sm:p-4 rounded-xl sm:rounded-2xl">
               <div className="flex items-center gap-2 mb-1.5">
                 <GraduationCap size={14} className="text-gray-500" />
                 <span className="text-[0.6rem] text-gray-400 uppercase font-bold">Education Level</span>
@@ -557,7 +557,7 @@ export default function Account({ user, isActive = true, onUserUpdated, onNotify
               )}
             </div>
 
-            <div className="glass-card p-4 rounded-2xl">
+            <div className="glass-card p-3 sm:p-4 rounded-xl sm:rounded-2xl">
               <div className="flex items-center gap-2 mb-1.5">
                 <Briefcase size={14} className="text-gray-500" />
                 <span className="text-[0.6rem] text-gray-400 uppercase font-bold">Employment Status</span>
@@ -581,7 +581,7 @@ export default function Account({ user, isActive = true, onUserUpdated, onNotify
               )}
             </div>
 
-            <div className="glass-card p-4 rounded-2xl">
+            <div className="glass-card p-3 sm:p-4 rounded-xl sm:rounded-2xl">
               <div className="flex items-center gap-2 mb-1.5">
                 <Briefcase size={14} className="text-gray-500" />
                 <span className="text-[0.6rem] text-gray-400 uppercase font-bold">Industry</span>
@@ -599,7 +599,7 @@ export default function Account({ user, isActive = true, onUserUpdated, onNotify
               )}
             </div>
 
-            <div className="glass-card p-4 rounded-2xl">
+            <div className="glass-card p-3 sm:p-4 rounded-xl sm:rounded-2xl">
               <div className="flex items-center gap-2 mb-1.5">
                 <DollarSign size={14} className="text-gray-500" />
                 <span className="text-[0.6rem] text-gray-400 uppercase font-bold">Household Income Band</span>
@@ -623,7 +623,7 @@ export default function Account({ user, isActive = true, onUserUpdated, onNotify
               )}
             </div>
 
-            <div className="glass-card p-4 rounded-2xl">
+            <div className="glass-card p-3 sm:p-4 rounded-xl sm:rounded-2xl">
               <div className="flex items-center gap-2 mb-1.5">
                 <Users size={14} className="text-gray-500" />
                 <span className="text-[0.6rem] text-gray-400 uppercase font-bold">Household Size</span>
@@ -645,7 +645,7 @@ export default function Account({ user, isActive = true, onUserUpdated, onNotify
               )}
             </div>
 
-            <div className="glass-card p-4 rounded-2xl">
+            <div className="glass-card p-3 sm:p-4 rounded-xl sm:rounded-2xl">
               <div className="flex items-center gap-2 mb-1.5">
                 <Users size={14} className="text-gray-500" />
                 <span className="text-[0.6rem] text-gray-400 uppercase font-bold">Children in Household</span>
@@ -667,7 +667,7 @@ export default function Account({ user, isActive = true, onUserUpdated, onNotify
               )}
             </div>
 
-            <div className="glass-card p-4 rounded-2xl md:col-span-2 lg:col-span-3">
+            <div className="glass-card p-3 sm:p-4 rounded-xl sm:rounded-2xl md:col-span-2 lg:col-span-3">
               <div className="flex items-center gap-2 mb-2">
                 <Gamepad2 size={14} className="text-gray-500" />
                 <span className="text-[0.6rem] text-gray-400 uppercase font-bold">Research Interests</span>
@@ -726,10 +726,10 @@ export default function Account({ user, isActive = true, onUserUpdated, onNotify
         {/* Referral Section */}
         <DisplayWrapper settings={user.displaySettings?.['feature.referral']}>
           <section>
-            <h3 className="text-[#00d4ff] text-[0.8rem] font-extrabold uppercase mb-4">
+            <h3 className="text-[#00d4ff] text-[0.8rem] font-extrabold uppercase mb-3 sm:mb-4">
               Referral Scheme ({user.rates?.referralPct ?? 15}%)
             </h3>
-            <div className="glass-card p-6 rounded-2xl flex flex-col md:flex-row justify-between items-center gap-6">
+            <div className="glass-card p-3.5 sm:p-6 rounded-xl sm:rounded-2xl flex flex-col md:flex-row justify-between items-center gap-4 sm:gap-6">
               <div className="flex flex-col items-center md:items-start gap-3">
                 <span className="text-[0.9rem] font-extrabold text-[#eb008b] tracking-widest uppercase">
                   {user.referralCode}
@@ -763,7 +763,7 @@ export default function Account({ user, isActive = true, onUserUpdated, onNotify
           <>
             <hr className="border-white/5" />
             <section>
-              <h3 className="text-[#00d4ff] text-[0.8rem] font-extrabold uppercase mb-4">Recent Ledger Activity</h3>
+              <h3 className="text-[#00d4ff] text-[0.8rem] font-extrabold uppercase mb-3 sm:mb-4">Recent Ledger Activity</h3>
               <div className="space-y-2 max-h-56 overflow-y-auto">
                 {ledger.slice(0, 10).map((tx) => {
                   const metaTitle =
@@ -772,7 +772,7 @@ export default function Account({ user, isActive = true, onUserUpdated, onNotify
                       : null;
                   const isXpOnly = tx.amount === 0 && (tx.xp_delta ?? 0) > 0;
                   return (
-                    <div key={tx.id} className="glass-card p-3 rounded-xl flex justify-between items-center gap-3 text-xs">
+                    <div key={tx.id} className="glass-card p-2.5 sm:p-3 rounded-xl flex justify-between items-center gap-2.5 sm:gap-3 text-xs">
                       <div className="min-w-0">
                         <span className="font-bold uppercase text-white block truncate">
                           {tx.tx_type.replace(/_/g, ' ')}

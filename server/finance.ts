@@ -1083,7 +1083,7 @@ export async function settleArenaMatchFinance(params: {
       category: 'arena',
       masterDeltaP: 0,
       userDeltaP: 0,
-      platformEarnedP: rakeP,
+      platformEarnedP: 0,
       poolDeltas: {
         arena: -rakeP,
         reserve: rakeP,

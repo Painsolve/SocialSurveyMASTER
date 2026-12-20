@@ -56,15 +56,15 @@ export default function ArenaEntryModal({
       {createPortal(
         <AnimatePresence>
       {isOpen && terms && (
-        <div className="fixed inset-0 z-[4600] h-[100dvh] w-screen flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-md">
+        <div className="fixed inset-0 z-[4600] h-[100dvh] w-screen flex items-center justify-center p-2 sm:p-4 bg-black/80 backdrop-blur-md">
           <motion.div
             initial={{ opacity: 0, scale: 0.96, y: 12 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.96, y: 12 }}
-            className="w-full max-w-lg max-h-[90dvh] flex flex-col rounded-[24px] bg-[#0f071a] border border-[#00d4ff]/35 shadow-2xl overflow-hidden"
+            className="w-full max-w-lg max-h-[92dvh] sm:max-h-[90dvh] flex flex-col rounded-2xl sm:rounded-[24px] bg-[#0f071a] border border-[#00d4ff]/35 shadow-2xl overflow-hidden"
           >
             {/* Header */}
-            <div className="shrink-0 px-5 py-4 border-b border-white/10 flex items-start justify-between gap-4">
+            <div className="shrink-0 px-3.5 sm:px-5 py-3 sm:py-4 border-b border-white/10 flex items-start justify-between gap-3 sm:gap-4">
               <div className="space-y-1">
                 <div className="flex items-center gap-2 flex-wrap">
                   {isSolo ? (
@@ -81,11 +81,6 @@ export default function ArenaEntryModal({
                         ? '1v1 Head-to-Head Duel · Significant Terms'
                         : 'Skill Competition · Significant Terms'}
                   </span>
-                  {terms.engineVersion && (
-                    <span className="px-1.5 py-0.5 rounded bg-white/5 border border-white/10 font-mono text-[0.58rem] text-gray-300">
-                      v{terms.engineVersion}
-                    </span>
-                  )}
                 </div>
                 <h3 className="text-lg font-extrabold text-white">{terms.gameTitle}</h3>
                 <p className="text-xs text-gray-400">
@@ -109,15 +104,14 @@ export default function ArenaEntryModal({
             </div>
 
             {/* Body */}
-            <div className="flex-1 min-h-0 p-4 sm:p-5 space-y-3 overflow-y-auto text-xs">
-              {/* Itemized Entry Fee Breakdown */}
-              <div className="bg-black/45 border border-white/10 rounded-2xl p-3.5 space-y-1.5">
+            <div className="flex-1 min-h-0 p-3 sm:p-5 space-y-2.5 sm:space-y-3 overflow-y-auto text-xs">
+              {/* Entry Breakdown */}
+              <div className="bg-black/45 border border-white/10 rounded-xl sm:rounded-2xl p-3 sm:p-3.5 space-y-1.5">
                 <div className="flex items-center justify-between text-[0.65rem] uppercase font-bold text-gray-400">
-                  <span>Itemized Entry Breakdown</span>
-                  <span className="font-mono">Points ({sym})</span>
+                  <span>Entry Breakdown</span>
                 </div>
                 <div className="text-sm font-mono font-extrabold text-white tabular-nums">
-                  {terms.itemizedBreakdownText}
+                  {sym}{terms.prizeShareP} Entry + {sym}{terms.feeShareP} Fee = {sym}{terms.entryFeeP}
                 </div>
                 <p className="text-[0.68rem] text-gray-400">
                   Your wallet balance: <strong className="text-white font-mono tabular-nums">{sym}{userBalanceP.toLocaleString()}</strong>
@@ -230,7 +224,7 @@ export default function ArenaEntryModal({
               )}
 
               {/* Fair Play, Refund & Tie-Breaker / Target Terms */}
-              <div className="bg-black/35 border border-white/10 rounded-xl p-3.5 space-y-1.5 text-[0.7rem] text-gray-300">
+              <div className="bg-black/35 border border-white/10 rounded-xl p-3 sm:p-3.5 space-y-1.5 text-[0.7rem] text-gray-300">
                 <p>
                   <strong className="text-white">Refund Guarantee:</strong> {terms.refundPolicyText}
                 </p>
@@ -239,7 +233,24 @@ export default function ArenaEntryModal({
                     <p>
                       <strong className="text-white">Target Goal Rule:</strong> Achieve at least{' '}
                       <span className="text-[#00d4ff] font-mono font-bold">{targetScore.toLocaleString()} pts</span>{' '}
-                      during your solo run to unlock the {sym}{soloRewardP.toLocaleString()} payout.
+                      during your solo run to unlock the{' '}
+                      {soloRewardP > 0 && (
+                        <span className="text-[#00ff88] font-mono font-bold">
+                          {sym}{soloRewardP.toLocaleString()}
+                        </span>
+                      )}
+                      {soloRewardP > 0 && soloRewardXp > 0 ? ' + ' : ''}
+                      {soloRewardXp > 0 && (
+                        <span className="text-[#eb008b] font-mono font-bold">
+                          +{soloRewardXp.toLocaleString()} XP
+                        </span>
+                      )}
+                      {soloRewardP <= 0 && soloRewardXp <= 0 && (
+                        <span className="text-[#00ff88] font-mono font-bold">
+                          {sym}{soloRewardP.toLocaleString()}
+                        </span>
+                      )}{' '}
+                      payout.
                     </p>
                   )
                 ) : (
@@ -266,7 +277,7 @@ export default function ArenaEntryModal({
               )}
 
               {/* Versioned Legal Consent */}
-              <div className="bg-white/5 border border-white/10 rounded-xl p-3.5 space-y-2">
+              <div className="bg-white/5 border border-white/10 rounded-xl p-3 sm:p-3.5 space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[0.65rem] uppercase font-bold text-gray-300 flex items-center gap-1.5">
                     <ShieldCheck size={14} className="text-[#00ff88]" /> Competition Terms &amp; Rules
@@ -304,7 +315,7 @@ export default function ArenaEntryModal({
             </div>
 
             {/* Footer */}
-            <div className="shrink-0 px-4 sm:px-5 py-3.5 border-t border-white/10 grid grid-cols-[auto_1fr] sm:flex sm:items-center sm:justify-end gap-2.5 sm:gap-3 bg-black/30">
+            <div className="shrink-0 px-3 sm:px-5 py-3 sm:py-3.5 border-t border-white/10 grid grid-cols-[auto_1fr] sm:flex sm:items-center sm:justify-end gap-2 sm:gap-3 bg-black/30">
               <button
                 type="button"
                 onClick={onClose}

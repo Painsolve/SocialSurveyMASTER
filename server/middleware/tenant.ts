@@ -248,18 +248,38 @@ export async function requirePlatformClient(req: RequestWithContext, res: Respon
 // Sliding-window in-memory rate limiter keyed by platformId + IP hash + bucket
 const rateLimitStore = new Map<string, number[]>();
 
-export function rateLimitPlatform(bucket: string, maxRequestsPerMinute?: number) {
+function checkSlidingWindowLimit(key: string, limit: number): boolean {
+  const now = Date.now();
+  const cutoff = now - 60_000;
+
+  const existing = rateLimitStore.get(key) ?? [];
+  const recent = existing.filter((ts) => ts > cutoff);
+
+  if (recent.length >= limit) {
+    return false;
+  }
+
+  recent.push(now);
+  rateLimitStore.set(key, recent);
+
+  if (rateLimitStore.size > 5000) {
+    for (const [k, list] of rateLimitStore.entries()) {
+      if (list.every((ts) => ts <= cutoff)) {
+        rateLimitStore.delete(k);
+      }
+    }
+  }
+
+  return true;
+}
+
+export function rateLimitByIp(bucket: string, maxRequestsPerMinute: number) {
   return (req: RequestWithContext, res: Response, next: NextFunction) => {
     const telemetry = extractClientTelemetry(req);
-    const limit = maxRequestsPerMinute ?? Math.max(10, Number(req.platform?.rate_limit_rpm ?? 120));
-    const key = `${req.platformId ?? 'core'}:${bucket}:${telemetry.ipHash || 'anon'}`;
-    const now = Date.now();
-    const cutoff = now - 60_000;
+    const limit = Math.max(1, Math.trunc(maxRequestsPerMinute));
+    const key = `global:${bucket}:${telemetry.ipHash || 'anon'}`;
 
-    const existing = rateLimitStore.get(key) ?? [];
-    const recent = existing.filter((ts) => ts > cutoff);
-
-    if (recent.length >= limit) {
+    if (!checkSlidingWindowLimit(key, limit)) {
       return sendError(
         res,
         req,
@@ -270,15 +290,29 @@ export function rateLimitPlatform(bucket: string, maxRequestsPerMinute?: number)
       );
     }
 
-    recent.push(now);
-    rateLimitStore.set(key, recent);
+    return next();
+  };
+}
 
-    if (rateLimitStore.size > 5000) {
-      for (const [k, list] of rateLimitStore.entries()) {
-        if (list.every((ts) => ts <= cutoff)) {
-          rateLimitStore.delete(k);
-        }
-      }
+export function rateLimitPlatform(bucket: string, maxRequestsPerMinute?: number) {
+  return (req: RequestWithContext, res: Response, next: NextFunction) => {
+    const telemetry = extractClientTelemetry(req);
+    const platformRpm = Math.max(10, Number(req.platform?.rate_limit_rpm ?? 120));
+    const limit =
+      maxRequestsPerMinute !== undefined
+        ? Math.max(1, Math.min(maxRequestsPerMinute, platformRpm))
+        : platformRpm;
+    const key = `${req.platformId ?? 'core'}:${bucket}:${telemetry.ipHash || 'anon'}`;
+
+    if (!checkSlidingWindowLimit(key, limit)) {
+      return sendError(
+        res,
+        req,
+        429,
+        'RATE_LIMITED',
+        'Too many requests. Please wait a moment before trying again.',
+        { retryAfterSeconds: 60 }
+      );
     }
 
     return next();

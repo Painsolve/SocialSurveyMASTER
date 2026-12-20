@@ -84,8 +84,8 @@ export default function Social({
   }, [tab, user?.id, user?.balance, user?.xp, previewArenaLeaderboard]);
 
   return (
-    <div className="glass-card-purple rounded-[20px] p-4 sm:p-5 mb-5">
-      <div className="flex gap-4 mb-6 border-b border-white/10">
+    <div className="glass-card-purple rounded-2xl sm:rounded-[20px] p-3 sm:p-5 mb-5">
+      <div className="flex gap-4 mb-4 sm:mb-6 border-b border-white/10">
         <button
           type="button"
           onClick={() => setTab('earned')}
@@ -108,19 +108,19 @@ export default function Social({
 
       {tab === 'earned' && (
         <DisplayWrapper settings={user?.displaySettings?.['feature.leaderboard']}>
-          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-6">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
-              <div className="glass-card p-3 rounded-2xl text-center">
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-4 sm:space-y-6">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-3">
+              <div className="glass-card p-2.5 sm:p-3 rounded-xl sm:rounded-2xl text-center">
                 <span className="text-[0.6rem] text-gray-500 uppercase block mb-1">Global Rank</span>
                 <span className="text-[0.9rem] font-semibold font-mono tabular-nums text-white">{rankStats.global}</span>
               </div>
-              <div className="glass-card p-3 rounded-2xl text-center">
+              <div className="glass-card p-2.5 sm:p-3 rounded-xl sm:rounded-2xl text-center">
                 <span className="text-[0.6rem] text-gray-500 uppercase block mb-1">Lifetime Earned</span>
                 <span className="text-[0.9rem] font-semibold font-mono tabular-nums text-[#00ff88]">
                   {rankStats.lifetimeEarnings ?? rankStats.weekly}
                 </span>
               </div>
-              <div className="glass-card p-3 rounded-2xl text-center">
+              <div className="glass-card p-2.5 sm:p-3 rounded-xl sm:rounded-2xl text-center">
                 <span className="text-[0.6rem] text-gray-500 uppercase block mb-1">Surveys Done</span>
                 <span className="text-[0.9rem] font-semibold font-mono tabular-nums text-[#00d4ff]">
                   {rankStats.surveysCompleted !== undefined ? rankStats.surveysCompleted.toLocaleString() : rankStats.ratio}
@@ -193,7 +193,7 @@ export default function Social({
       )}
 
       {tab === 'battles' && (
-        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-6">
+        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-4 sm:space-y-6">
           {!user && !previewArenaLeaderboard ? (
             <div className="text-center py-8">
               <h3 className="text-[#00d4ff] text-[0.8rem] font-extrabold uppercase mb-2">Arena Hall of Fame</h3>
@@ -201,27 +201,27 @@ export default function Social({
             </div>
           ) : (
             <>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
-                <div className="glass-card p-3 rounded-2xl text-center">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3">
+                <div className="glass-card p-2.5 sm:p-3 rounded-xl sm:rounded-2xl text-center">
                   <span className="text-[0.6rem] text-gray-500 uppercase block mb-1">Arena Rank</span>
                   <span className="text-[0.9rem] font-semibold font-mono tabular-nums text-white">
                     {arenaHall?.userRank.global ?? '—'}
                   </span>
                 </div>
-                <div className="glass-card p-3 rounded-2xl text-center">
+                <div className="glass-card p-2.5 sm:p-3 rounded-xl sm:rounded-2xl text-center">
                   <span className="text-[0.6rem] text-gray-500 uppercase block mb-1">Prizes Won</span>
                   <span className="text-[0.9rem] font-semibold font-mono tabular-nums text-[#00ff88]">
                     {arenaHall?.currencySymbol ?? 'P'}
                     {(arenaHall?.userRank.totalPrizesWonP ?? 0).toLocaleString()}
                   </span>
                 </div>
-                <div className="glass-card p-3 rounded-2xl text-center">
+                <div className="glass-card p-2.5 sm:p-3 rounded-xl sm:rounded-2xl text-center">
                   <span className="text-[0.6rem] text-gray-500 uppercase block mb-1">XP Won</span>
                   <span className="text-[0.9rem] font-semibold font-mono tabular-nums text-[#eb008b]">
                     +{(arenaHall?.userRank.totalXpWon ?? 0).toLocaleString()}
                   </span>
                 </div>
-                <div className="glass-card p-3 rounded-2xl text-center">
+                <div className="glass-card p-2.5 sm:p-3 rounded-xl sm:rounded-2xl text-center">
                   <span className="text-[0.6rem] text-gray-500 uppercase block mb-1">Best Score</span>
                   <span className="text-[0.9rem] font-semibold font-mono tabular-nums text-[#00d4ff]">
                     {arenaHall?.userRank.bestScore !== null && arenaHall?.userRank.bestScore !== undefined

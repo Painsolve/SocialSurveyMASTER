@@ -5,7 +5,6 @@ import {
   ArrowLeft,
   Award,
   BarChart3,
-  Camera,
   Check,
   ChevronDown,
   ClipboardList,
@@ -48,11 +47,10 @@ import PerkStudio from './PerkStudio';
 import InternalSurveyStudio from './InternalSurveyStudio';
 import ThirdPartySurveyStudio from './ThirdPartySurveyStudio';
 import PlatformFinanceStudio from './PlatformFinanceStudio';
+import NumericInput, { NumericScopeProvider, useNumericValidationScope } from './NumericInput';
 import AdminAnalyticsStudio from './AdminAnalyticsStudio';
 import PlatformSecurityPanel from './PlatformSecurityPanel';
 import ArenaStudio from './ArenaStudio';
-// TEMP FEATURE: UI Showcase & Screenshot Exporter (delete Showcase folder + these lines to remove)
-import UiShowcaseOverlay from '../Showcase/UiShowcaseOverlay';
 
 function formatRiskLabel(status?: string): string {
   switch (status) {
@@ -178,14 +176,14 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
   }>({ features: {}, rates: {} });
   const [loadedScope, setLoadedScope] = useState<string | null>(null);
   const [savingConfig, setSavingConfig] = useState(false);
+  const ratesScope = useNumericValidationScope();
+  const [ratesResetTick, setRatesResetTick] = useState(0);
 
   // New platform form
   const [showNewPlatform, setShowNewPlatform] = useState(false);
   const [newPlatId, setNewPlatId] = useState('');
   const [newPlatName, setNewPlatName] = useState('');
   const [newPlatHost, setNewPlatHost] = useState('');
-  // TEMP FEATURE: UI Showcase state
-  const [showUiShowcase, setShowUiShowcase] = useState(false);
 
   // Perks state
   const [perks, setPerks] = useState<AdminPerk[]>([]);
@@ -333,6 +331,7 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
         setSavedPlatformOverrides(cloneValue(nextOverrides));
         setLoadedScope(scope);
       }
+      setRatesResetTick((t) => t + 1);
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Failed to load config.', 'error');
     }
@@ -397,6 +396,7 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
   };
 
   const handleSaveConfig = async () => {
+    if (tab === 'configs' && !ratesScope.validateOrNotify(onNotify)) return;
     setSavingConfig(true);
     try {
       if (configScope === 'global') {
@@ -434,6 +434,7 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
         setSavedPlatformOverrides(cloneValue(nextOverrides));
         onNotify(`Saved ${configScope.toUpperCase()} overrides!`, 'success');
       }
+      setRatesResetTick((t) => t + 1);
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Save failed.', 'error');
     } finally {
@@ -448,6 +449,7 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
     } else {
       setPlatformOverrides(cloneValue(savedPlatformOverrides));
     }
+    setRatesResetTick((t) => t + 1);
   };
 
   const handlePlatformFeatureSelect = (key: string, nextValue: string) => {
@@ -481,6 +483,7 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
       delete nextRates[rateKey];
       return { ...prev, rates: nextRates };
     });
+    setRatesResetTick((t) => t + 1);
   };
 
   const handleCreatePlatform = async (e: FormEvent) => {
@@ -839,7 +842,8 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
     loadedScope !== 'global' &&
     loadedScope === configScope &&
     stableStringify(platformOverrides) !== stableStringify(savedPlatformOverrides);
-  const hasUnsavedConfigChanges = tab === 'configs' && (isGlobalScope ? isGlobalDirty : isPlatformDirty);
+  const hasUnsavedConfigChanges =
+    tab === 'configs' && ((isGlobalScope ? isGlobalDirty : isPlatformDirty) || ratesScope.hasDirtyInvalid);
   const hasUnsavedUserChanges =
     tab === 'users' &&
     Boolean(selectedUserDetail) &&
@@ -849,7 +853,7 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
 
   return (
     <div className="min-h-screen bg-[#020202] text-white pb-28 print:pb-0">
-      <div className={`w-[94%] max-w-[1200px] mx-auto pt-5 space-y-6 ${showUiShowcase ? 'print:hidden' : ''}`}>
+      <div className="w-[94%] max-w-[1200px] mx-auto pt-5 space-y-6">
         {/* Top Bar */}
         <div className="glass-card-purple rounded-2xl p-4 flex flex-wrap justify-between items-center gap-4">
           <div className="flex items-center gap-3 min-w-0">
@@ -916,15 +920,6 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
                   <Plus size={14} /> Platform
                 </button>
               )}
-
-              {/* TEMP FEATURE: UI Showcase trigger (safe to remove) */}
-              <button
-                type="button"
-                onClick={() => setShowUiShowcase(true)}
-                className="glass-card px-3 py-2 rounded-xl text-xs font-bold uppercase text-amber-300 hover:text-white flex items-center gap-1.5 whitespace-nowrap shrink-0"
-              >
-                <Camera size={14} /> UI Views
-              </button>
 
               <button
                 type="button"
@@ -1184,6 +1179,7 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
                       type="button"
                       onClick={() => {
                         setPlatformOverrides({ features: {}, rates: {} });
+                        setRatesResetTick((t) => t + 1);
                       }}
                       className="glass-card px-3 py-2 rounded-xl text-xs font-bold uppercase text-gray-300 flex items-center gap-1"
                     >
@@ -1195,6 +1191,7 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               {/* Boosts & Rates Card */}
+              <NumericScopeProvider scope={ratesScope}>
               <div className="glass-card-purple p-5 rounded-2xl space-y-4">
                 <h3 className="text-sm font-extrabold uppercase text-[#00d4ff]">
                   {isGlobalScope ? 'Global Boosts & Economy Rates' : `${selectedPlatform.toUpperCase()} Rate Overrides (Global Sync by Default)`}
@@ -1230,15 +1227,19 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
                       )}
                     </div>
                     {(isGlobalScope || hasBaseBoostOverride) && (
-                      <input
-                        type="number"
+                      <NumericInput
+                        min={0}
+                        max={500}
+                        integer={false}
+                        label="Base Boost %"
+                        resetToken={`${configScope}-${ratesResetTick}`}
                         value={isGlobalScope ? globalRates.defaultBoostPct ?? 0 : platformOverrides.rates.defaultBoostPct ?? 0}
-                        onChange={(e) =>
+                        onChangeValue={(val) =>
                           isGlobalScope
-                            ? setGlobalRates({ ...globalRates, defaultBoostPct: Number(e.target.value) })
+                            ? setGlobalRates((prev: any) => ({ ...prev, defaultBoostPct: val }))
                             : setPlatformOverrides((p) => ({
                                 ...p,
-                                rates: { ...p.rates, defaultBoostPct: Number(e.target.value) },
+                                rates: { ...p.rates, defaultBoostPct: val },
                               }))
                         }
                         className="w-full bg-black/40 border border-white/10 rounded-lg px-3 py-1.5 text-sm outline-none"
@@ -1274,15 +1275,19 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
                       )}
                     </div>
                     {(isGlobalScope || hasReferralOverride) && (
-                      <input
-                        type="number"
+                      <NumericInput
+                        min={0}
+                        max={100}
+                        integer={false}
+                        label="Referral %"
+                        resetToken={`${configScope}-${ratesResetTick}`}
                         value={isGlobalScope ? globalRates.referralPct ?? 15 : platformOverrides.rates.referralPct ?? 15}
-                        onChange={(e) =>
+                        onChangeValue={(val) =>
                           isGlobalScope
-                            ? setGlobalRates({ ...globalRates, referralPct: Number(e.target.value) })
+                            ? setGlobalRates((prev: any) => ({ ...prev, referralPct: val }))
                             : setPlatformOverrides((p) => ({
                                 ...p,
-                                rates: { ...p.rates, referralPct: Number(e.target.value) },
+                                rates: { ...p.rates, referralPct: val },
                               }))
                         }
                         className="w-full bg-black/40 border border-white/10 rounded-lg px-3 py-1.5 text-sm outline-none"
@@ -1374,10 +1379,14 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
                           </div>
                           <div>
                             <label className="text-[0.6rem] uppercase text-gray-400 block mb-1">Scheduled Boost %</label>
-                            <input
-                              type="number"
+                            <NumericInput
+                              min={0}
+                              max={500}
+                              integer={false}
+                              label="Scheduled Boost %"
+                              resetToken={`${configScope}-${ratesResetTick}`}
                               value={sched?.pct ?? 10}
-                              onChange={(e) => updateSched({ pct: Number(e.target.value) })}
+                              onChangeValue={(val) => updateSched({ pct: val })}
                               className="w-full bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-xs outline-none"
                             />
                           </div>
@@ -1393,11 +1402,13 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
                           </div>
                           <div>
                             <label className="text-[0.6rem] uppercase text-gray-400 block mb-1">Min Eligible Level</label>
-                            <input
-                              type="number"
+                            <NumericInput
                               min={1}
+                              max={100}
+                              label="Min Eligible Level"
+                              resetToken={`${configScope}-${ratesResetTick}`}
                               value={sched?.minLevel ?? 1}
-                              onChange={(e) => updateSched({ minLevel: Number(e.target.value) })}
+                              onChangeValue={(val) => updateSched({ minLevel: val })}
                               className="w-full bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-xs outline-none"
                             />
                           </div>
@@ -1441,20 +1452,22 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
                         return (
                           <div key={m}>
                             <span className="text-[0.55rem] uppercase text-gray-500 block">{m}</span>
-                            <input
-                              type="number"
+                            <NumericInput
+                              min={0}
+                              label={`${m.toUpperCase()} Minimum Payout`}
+                              resetToken={`${configScope}-${ratesResetTick}`}
                               value={minsObj?.[m] ?? 500}
-                              onChange={(e) =>
+                              onChangeValue={(val) =>
                                 isGlobalScope
-                                  ? setGlobalRates({
-                                      ...globalRates,
-                                      payoutMinimums: { ...(globalRates.payoutMinimums ?? {}), [m]: Number(e.target.value) },
-                                    })
+                                  ? setGlobalRates((prev: any) => ({
+                                      ...prev,
+                                      payoutMinimums: { ...(prev.payoutMinimums ?? {}), [m]: val },
+                                    }))
                                   : setPlatformOverrides((p) => ({
                                       ...p,
                                       rates: {
                                         ...p.rates,
-                                        payoutMinimums: { ...(p.rates.payoutMinimums ?? {}), [m]: Number(e.target.value) },
+                                        payoutMinimums: { ...(p.rates.payoutMinimums ?? {}), [m]: val },
                                       },
                                     }))
                               }
@@ -1487,6 +1500,7 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
                   </button>
                 </div>
               </div>
+              </NumericScopeProvider>
 
               {/* Feature Display Controls Card */}
               <div className="glass-card-purple p-5 rounded-2xl space-y-3">
@@ -2430,11 +2444,6 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
         onSave={handleSaveUserOverrides}
         onCancel={handleCancelUserOverrides}
       />
-
-      {/* TEMP FEATURE: UI Showcase & Screenshot Exporter (safe to remove) */}
-      {showUiShowcase && (
-        <UiShowcaseOverlay onClose={() => setShowUiShowcase(false)} onNotify={onNotify} />
-      )}
     </div>
   );
 }

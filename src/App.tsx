@@ -4,10 +4,11 @@
  */
 
 import { useState, useEffect, useRef, lazy, Suspense } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import { ApiError, dataService, UserProfile } from './services/dataService';
 import { RESPONSES } from './constants';
-import { Perk, Survey, type InternalSurveySubmitResult, type InternalSurveySummary } from './types';
+import { Perk, type InternalSurveySubmitResult, type InternalSurveySummary } from './types';
 import Header from './components/Header';
 import BottomNav from './components/BottomNav';
 import Surveys from './components/Sections/Surveys';
@@ -124,7 +125,6 @@ export default function App() {
   });
 
   // Data State
-  const [surveys, setSurveys] = useState<Survey[]>([]);
   const [internalSurveys, setInternalSurveys] = useState<InternalSurveySummary[]>([]);
   const [perks, setPerks] = useState<Perk[]>([]);
 
@@ -146,7 +146,6 @@ export default function App() {
   useEffect(() => {
     dataService.setOnUserSessionInvalidated((code) => {
       setUser(null);
-      setSurveys([]);
       setInternalSurveys([]);
       setPerks([]);
       setSurveyModal({ isOpen: false, url: '', activeSurveyId: null });
@@ -196,13 +195,11 @@ export default function App() {
         const userData = await dataService.getUserProfile();
         if (cancelled) return;
         setUser(userData);
-        const [surveyData, internalSurveyData, perkData] = await Promise.all([
-          dataService.getSurveys().catch(() => [] as Survey[]),
+        const [internalSurveyData, perkData] = await Promise.all([
           dataService.getInternalSurveys().catch(() => [] as InternalSurveySummary[]),
           dataService.getPerks().catch(() => [] as Perk[]),
         ]);
         if (cancelled) return;
-        setSurveys(surveyData);
         setInternalSurveys(internalSurveyData);
         setPerks(perkData);
       } catch {
@@ -224,14 +221,12 @@ export default function App() {
 
   const loadAuthenticatedData = async () => {
     try {
-      const [userData, surveyData, internalSurveyData, perkData] = await Promise.all([
+      const [userData, internalSurveyData, perkData] = await Promise.all([
         dataService.getUserProfile(),
-        dataService.getSurveys(),
         dataService.getInternalSurveys().catch(() => []),
         dataService.getPerks(),
       ]);
       setUser(userData);
-      setSurveys(surveyData);
       setInternalSurveys(internalSurveyData);
       setPerks(perkData);
     } catch (error) {
@@ -262,11 +257,14 @@ export default function App() {
   // Sync authenticated user ID into CPX Research config dynamically
   useEffect(() => {
     const win = window as any;
-    if (user && win.config?.general_config) {
+    if (!win.config?.general_config) return;
+    if (user) {
       win.config.general_config.ext_user_id = user.id;
       if (user.cpxAppId) {
         win.config.general_config.app_id = user.cpxAppId;
       }
+    } else {
+      win.config.general_config.ext_user_id = '';
     }
   }, [user?.id, user?.cpxAppId]);
 
@@ -293,7 +291,6 @@ export default function App() {
   const handleLogout = async () => {
     await dataService.logout();
     setUser(null);
-    setSurveys([]);
     setInternalSurveys([]);
     setPerks([]);
     setActiveInternalSurveyId(null);
@@ -376,7 +373,7 @@ export default function App() {
       ) {
         return;
       }
-      showNotification(err instanceof Error ? err.message : 'Could not claim incentive.', 'error');
+      showNotification(err instanceof Error ? err.message : 'Could not claim perk.', 'error');
     }
   };
 
@@ -396,42 +393,14 @@ export default function App() {
   };
 
   const handleSurveyComplete = async (status: 'success' | 'screenout' | 'quotafull' | 'closed') => {
-    const activeId = surveyModal.activeSurveyId;
     setSurveyModal({ ...surveyModal, isOpen: false, activeSurveyId: null });
 
     if (status === 'success') {
-      if (activeId) {
-        try {
-          const res = await dataService.completeSurvey(activeId);
-          const leveledUp = user ? res.level > user.level : false;
-          setUser((prev) => (prev ? { ...prev, balance: res.balance, xp: res.xp, level: res.level } : prev));
-          if (leveledUp) {
-            dataService.getUserProfile().then(setUser).catch(() => {});
-          }
-          setSurveys((prev) => prev.filter((s) => s.id !== activeId));
-          dataService.getPerks().then(setPerks).catch(() => {});
-          showPersistentNotification(
-            `Survey Completed! P${res.creditedReward} and ${res.creditedExp}XP added to your balance.`,
-            'success'
-          );
-          return;
-        } catch (err) {
-          if (
-            err instanceof ApiError &&
-            (err.code === 'ACCOUNT_INACTIVE' || err.code === 'INVALID_TOKEN' || err.status === 401)
-          ) {
-            return;
-          }
-          showNotification(err instanceof Error ? err.message : 'Could not verify survey completion.', 'error');
-          return;
-        }
-      } else {
-        await loadAuthenticatedData();
-        showPersistentNotification(
-          'Survey session completed! Your account syncs automatically upon provider verification.',
-          'success'
-        );
-      }
+      await loadAuthenticatedData();
+      showPersistentNotification(
+        'Survey session completed! Your account syncs automatically upon provider verification.',
+        'success'
+      );
     } else if (status === 'screenout') {
       showNotification(RESPONSES.SURVEY_SCREENOUT, 'info');
     } else if (status === 'quotafull') {
@@ -473,7 +442,6 @@ export default function App() {
               if (user?.id === blockedUserId) {
                 dataService.setUserToken(null);
                 setUser(null);
-                setSurveys([]);
                 setInternalSurveys([]);
                 setPerks([]);
                 setSurveyModal({ isOpen: false, url: '', activeSurveyId: null });
@@ -486,24 +454,28 @@ export default function App() {
             onNotify={showNotification}
           />
         </Suspense>
-        <AnimatePresence>
-          {notification && (
-            <motion.div
-              initial={{ opacity: 0, y: 50, x: '-50%' }}
-              animate={{ opacity: 1, y: 0, x: '-50%' }}
-              exit={{ opacity: 0, y: 20, x: '-50%' }}
-              className={`fixed bottom-8 left-1/2 z-[3500] px-6 py-3 rounded-2xl border font-bold text-sm uppercase tracking-widest shadow-2xl backdrop-blur-xl ${
-                notification.type === 'success'
-                  ? 'bg-[#00ff88]/20 border-[#00ff88]/40 text-[#00ff88]'
-                  : notification.type === 'error'
-                    ? 'bg-red-500/20 border-red-500/40 text-red-300'
-                    : 'bg-[#b500ff]/20 border-[#b500ff]/40 text-white'
-              }`}
-            >
-              {notification.message}
-            </motion.div>
+        {typeof document !== 'undefined' &&
+          createPortal(
+            <AnimatePresence>
+              {notification && (
+                <motion.div
+                  initial={{ opacity: 0, y: 50, x: '-50%' }}
+                  animate={{ opacity: 1, y: 0, x: '-50%' }}
+                  exit={{ opacity: 0, y: 20, x: '-50%' }}
+                  className={`fixed bottom-8 left-1/2 z-[9999] max-w-[92vw] text-center pointer-events-none px-6 py-3 rounded-2xl border font-bold text-sm uppercase tracking-widest shadow-2xl backdrop-blur-xl ${
+                    notification.type === 'success'
+                      ? 'bg-[#071f14]/92 border-[#00ff88]/50 text-[#00ff88]'
+                      : notification.type === 'error'
+                        ? 'bg-[#260910]/92 border-red-500/50 text-red-300'
+                        : 'bg-[#1a072b]/92 border-[#b500ff]/50 text-white'
+                  }`}
+                >
+                  {notification.message}
+                </motion.div>
+              )}
+            </AnimatePresence>,
+            document.body
           )}
-        </AnimatePresence>
       </>
     );
   }
@@ -547,7 +519,7 @@ export default function App() {
             onSignIn={() => openAuth('login')}
           />
         ) : isRestoringSession ? (
-          <div className="w-[92%] max-w-[1100px] min-h-[55vh] flex flex-col items-center justify-center gap-3 text-center">
+          <div className="w-full px-2.5 sm:px-0 sm:w-[92%] max-w-[1100px] min-h-[55vh] flex flex-col items-center justify-center gap-3 text-center">
             <div className="w-8 h-8 rounded-full border-2 border-[#eb008b] border-t-transparent animate-spin" />
             <p className="text-[0.65rem] font-extrabold uppercase tracking-widest text-gray-400">
               Restoring Session...
@@ -571,12 +543,12 @@ export default function App() {
           )
         ) : (
           <>
-            <main className="w-[92%] max-w-[1100px] min-h-[500px]">
+            <main className="w-full px-2.5 sm:px-0 sm:w-[92%] max-w-[1100px] min-h-[500px]">
               {/* Cross-page Featured Incentive remains anchored outside the horizontal page track */}
               {!isOnboardingLocked && perks.find((p) => p.isGlobal) && (
-                <div className="mb-6">
+                <div className="mb-4 sm:mb-6">
                   <h3 className="text-[0.6rem] font-extrabold text-[#eb008b] uppercase tracking-widest mb-2 ml-1">
-                    Featured Incentive
+                    Featured Perk
                   </h3>
                   <div className="max-w-md">
                     <IncentiveCard perk={perks.find((p) => p.isGlobal)!} onClaim={handleClaimIncentive} />
@@ -605,15 +577,7 @@ export default function App() {
                   >
                     <DisplayWrapper settings={user?.displaySettings?.['section.surveys']}>
                       <Surveys
-                        onOpenSurvey={(url, id) => {
-                          const survey = surveys.find((s) => s.id === id);
-                          if (survey) {
-                            triggerGlobalPopup('survey', survey);
-                          } else {
-                            openSurvey(url, id);
-                          }
-                        }}
-                        surveys={surveys}
+                        onOpenSurvey={(url, id) => openSurvey(url, id)}
                         internalSurveys={internalSurveys}
                         onOpenInternalSurvey={(surveyId) => {
                           const item = internalSurveys.find((s) => s.id === surveyId);
@@ -695,7 +659,6 @@ export default function App() {
                           onSubTabChange={setMeSubTab}
                           onUserUpdated={(updatedUser) => {
                             setUser(updatedUser);
-                            dataService.getSurveys().then(setSurveys).catch(() => {});
                             dataService.getPerks().then(setPerks).catch(() => {});
                           }}
                           onNotify={showNotification}
@@ -840,24 +803,28 @@ export default function App() {
           onClose={() => setPersistentNotification({ ...persistentNotification, isOpen: false })}
         />
 
-        <AnimatePresence>
-          {notification && (
-            <motion.div
-              initial={{ opacity: 0, y: 50, x: '-50%' }}
-              animate={{ opacity: 1, y: 0, x: '-50%' }}
-              exit={{ opacity: 0, y: 20, x: '-50%' }}
-              className={`fixed bottom-24 left-1/2 z-[3000] px-6 py-3 rounded-2xl border font-bold text-sm uppercase tracking-widest shadow-2xl backdrop-blur-xl ${
-                notification.type === 'success'
-                  ? 'bg-[#00ff88]/20 border-[#00ff88]/40 text-[#00ff88]'
-                  : notification.type === 'error'
-                    ? 'bg-red-500/20 border-red-500/40 text-red-300'
-                    : 'bg-[#b500ff]/20 border-[#b500ff]/40 text-white'
-              }`}
-            >
-              {notification.message}
-            </motion.div>
+        {typeof document !== 'undefined' &&
+          createPortal(
+            <AnimatePresence>
+              {notification && (
+                <motion.div
+                  initial={{ opacity: 0, y: 50, x: '-50%' }}
+                  animate={{ opacity: 1, y: 0, x: '-50%' }}
+                  exit={{ opacity: 0, y: 20, x: '-50%' }}
+                  className={`fixed bottom-24 md:bottom-8 left-1/2 z-[9999] max-w-[92vw] text-center pointer-events-none px-6 py-3 rounded-2xl border font-bold text-sm uppercase tracking-widest shadow-2xl backdrop-blur-xl ${
+                    notification.type === 'success'
+                      ? 'bg-[#071f14]/92 border-[#00ff88]/50 text-[#00ff88]'
+                      : notification.type === 'error'
+                        ? 'bg-[#260910]/92 border-red-500/50 text-red-300'
+                        : 'bg-[#1a072b]/92 border-[#b500ff]/50 text-white'
+                  }`}
+                >
+                  {notification.message}
+                </motion.div>
+              )}
+            </AnimatePresence>,
+            document.body
           )}
-        </AnimatePresence>
 
         <footer className="mt-12 mb-6 text-[0.7rem] text-gray-500 flex items-center gap-2">
           <span>V2.0 Core API</span>

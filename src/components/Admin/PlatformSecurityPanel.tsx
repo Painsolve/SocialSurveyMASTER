@@ -22,6 +22,7 @@ import type {
   PlatformApiKeyInfo,
 } from '../../types';
 import FloatingSaveBar from '../FloatingSaveBar';
+import NumericInput, { NumericScopeProvider, useNumericValidationScope } from './NumericInput';
 
 interface PlatformSecurityPanelProps {
   selectedPlatform: string;
@@ -53,6 +54,8 @@ export default function PlatformSecurityPanel({
   const [confirmRevokeSessions, setConfirmRevokeSessions] = useState(false);
   const [revokingSessions, setRevokingSessions] = useState(false);
   const [savingPolicy, setSavingPolicy] = useState(false);
+  const securityScope = useNumericValidationScope();
+  const [securityResetTick, setSecurityResetTick] = useState(0);
 
   const [newKeyLabel, setNewKeyLabel] = useState('');
   const [rotateKeyId, setRotateKeyId] = useState<string>('');
@@ -73,6 +76,7 @@ export default function PlatformSecurityPanel({
       setRateLimitRpm(Number(platform.rateLimitRpm || 120));
       setAllowRegistration(platform.allowRegistration !== false);
       setAllowLogin(platform.allowLogin !== false);
+      setSecurityResetTick((t) => t + 1);
     }
   }, [platform]);
 
@@ -108,7 +112,8 @@ export default function PlatformSecurityPanel({
   const hasUnsavedPolicyChanges =
     canManageSecurity &&
     Boolean(platform) &&
-    (accessMode !== savedAccessMode ||
+    (securityScope.hasDirtyInvalid ||
+      accessMode !== savedAccessMode ||
       requireTurnstile !== savedRequireTurnstile ||
       Number(rateLimitRpm) !== savedRateLimitRpm ||
       allowRegistration !== savedAllowRegistration ||
@@ -116,12 +121,13 @@ export default function PlatformSecurityPanel({
 
   const handleSavePolicy = async () => {
     if (!canManageSecurity) return;
+    if (!securityScope.validateOrNotify(onNotify)) return;
     setSavingPolicy(true);
     try {
       await dataService.updatePlatformSecurity(selectedPlatform, {
         accessMode,
         requireTurnstile,
-        rateLimitRpm: Math.max(10, Math.min(2000, Number(rateLimitRpm) || 120)),
+        rateLimitRpm,
         allowRegistration,
         allowLogin,
       });
@@ -140,6 +146,7 @@ export default function PlatformSecurityPanel({
     setRateLimitRpm(savedRateLimitRpm);
     setAllowRegistration(savedAllowRegistration);
     setAllowLogin(savedAllowLogin);
+    setSecurityResetTick((t) => t + 1);
   };
 
   const handleRevokeAllSessions = async () => {
@@ -509,20 +516,23 @@ export default function PlatformSecurityPanel({
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <NumericScopeProvider scope={securityScope}>
               <div>
                 <label className="text-[0.6rem] uppercase font-bold text-gray-400 block mb-1.5">
                   Rate Limit (Requests / Min)
                 </label>
-                <input
-                  type="number"
+                <NumericInput
                   min={10}
                   max={2000}
+                  label="Rate Limit (Requests / Min)"
+                  resetToken={`${selectedPlatform}-${securityResetTick}`}
                   disabled={!canManageSecurity}
                   value={rateLimitRpm}
-                  onChange={(e) => setRateLimitRpm(Number(e.target.value))}
+                  onChangeValue={setRateLimitRpm}
                   className="w-full bg-black/50 border border-white/15 rounded-xl px-3 py-2 text-xs font-mono tabular-nums text-white outline-none disabled:opacity-60"
                 />
               </div>
+              </NumericScopeProvider>
 
               <div className="flex flex-col justify-end">
                 <label className="flex items-center gap-2.5 bg-black/40 border border-white/10 rounded-xl px-3 py-2.5 cursor-pointer">

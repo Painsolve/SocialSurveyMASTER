@@ -6,6 +6,7 @@ import { getAppEnv, isLiveEnv } from './server/env.ts';
 import { initializeStartupDatabaseState } from './server/mirror.ts';
 import { startArenaAutoSweepWorker } from './server/arena.ts';
 import { attachRequestContext, sendError } from './server/middleware/tenant.ts';
+import { assertProductionSecurityConfig } from './server/security.ts';
 import { coreAdminRouter } from './server/routes/coreAdmin.ts';
 import { platformCoreRouter } from './server/routes/platformCore.ts';
 import { platformSSRouter } from './server/routes/platformSS.ts';
@@ -13,6 +14,7 @@ import { platformSSRouter } from './server/routes/platformSS.ts';
 dotenv.config();
 
 async function startServer() {
+  assertProductionSecurityConfig();
   const app = express();
   const port = Number(process.env.PORT ?? 3000);
 

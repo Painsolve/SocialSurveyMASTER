@@ -101,7 +101,7 @@ export default function IncentiveCard({ perk, onClaim }: IncentiveCardProps) {
   return (
     <motion.div
       whileHover={{ scale: 1.01 }}
-      className="glass-card p-4 rounded-2xl relative group overflow-hidden flex flex-col h-full"
+      className="glass-card p-3 sm:p-4 rounded-xl sm:rounded-2xl relative group overflow-hidden flex flex-col h-full"
     >
       {/* Reward Badges */}
       <div className="absolute top-3 right-3 flex flex-col gap-1 items-end">

@@ -1043,12 +1043,14 @@ export async function buildSignificantTerms(params: {
   const isDuel = mode.format === 'duel_1v1_live' || mode.format === 'duel_1v1_async';
 
   const refundPolicyText = isSolo
-    ? `100% automatic full refund (${currencySymbol}${tier.entryFeeP} including platform service fee) if a verified technical fault occurs. Solo prize pays out upon clearing${targetScore > 0 ? ` the ${targetScore.toLocaleString()} pts target score` : ' the solo run'}.`
+    ? `100% automatic full refund (${currencySymbol}${tier.entryFeeP} including platform service fee) if a verified technical fault occurs. Solo runs settle immediately on submission (no under-minimum cancellation); reward unlocks upon clearing${targetScore > 0 ? ` the ${targetScore.toLocaleString()} pts target score` : ' the run'}.`
     : isDuel
-      ? `100% automatic full refund (${currencySymbol}${tier.entryFeeP} including platform service fee) returned immediately if a 1v1 challenger does not join before the deadline or if a verified technical fault occurs.`
+      ? mode.underMinimumPolicy === 'sponsor_and_settle'
+        ? `If no 1v1 challenger joins before the deadline, the room settles with fixed prizes sponsored from the Arena pool (no under-minimum cancellation). Verified technical faults still receive a 100% full refund (${currencySymbol}${tier.entryFeeP}).`
+        : `100% automatic full refund (${currencySymbol}${tier.entryFeeP} including platform service fee) returned immediately if a 1v1 challenger does not join before the deadline or if a verified technical fault occurs.`
       : mode.underMinimumPolicy === 'auto_refund_cancel'
         ? `100% automatic full refund (${currencySymbol}${tier.entryFeeP} including platform service fee) returned immediately to your balance if minimum ${mode.minEntrants} entrants is not reached or if a verified technical fault occurs.`
-        : `Guaranteed fixed prizes are platform-underwritten if minimum entrants are not reached; verified technical faults still receive 100% refund.`;
+        : `No under-minimum cancellation: guaranteed fixed prizes settle from the Arena pool if fewer than ${mode.minEntrants} entrants join before the deadline; verified technical faults still receive a 100% full refund (${currencySymbol}${tier.entryFeeP}).`;
 
   return {
     gameTitle: game.title,
@@ -1061,7 +1063,7 @@ export async function buildSignificantTerms(params: {
     prizeShareP: tier.prizeShareP,
     feeShareP: tier.feeShareP,
     platformFeePct: feePct,
-    itemizedBreakdownText: `${currencySymbol}${tier.prizeShareP} Entry Fee + ${currencySymbol}${tier.feeShareP} Platform Fee (${feePct}%) = ${currencySymbol}${tier.entryFeeP}`,
+    itemizedBreakdownText: `${currencySymbol}${tier.prizeShareP} Entry + ${currencySymbol}${tier.feeShareP} Fee = ${currencySymbol}${tier.entryFeeP}`,
     basePayouts: tier.basePayouts,
     milestoneTables: tier.milestoneTables,
     bounties: tier.bounties,
@@ -1405,7 +1407,39 @@ export async function upsertArenaMode(
       id
     );
     const row = (await db.prepare(`SELECT * FROM arena_modes WHERE id = ?`).get(id)) as Record<string, unknown>;
-    return mapModeRow(row);
+    const updatedMode = mapModeRow(row);
+
+    // Sync empty open rooms so admin policy/rule updates apply immediately before any player enters
+    const emptyOpenRooms = (await db
+      .prepare(`SELECT id, snapshot_config_json FROM arena_tournaments WHERE platform_id = ? AND mode_id = ? AND status = 'open' AND entrants_count = 0`)
+      .all(platformId, id)) as Array<{ id: string; snapshot_config_json: string }>;
+
+    for (const er of emptyOpenRooms) {
+      const snap = safeParseJson<Record<string, unknown>>(er.snapshot_config_json, {});
+      snap.mode = {
+        id: updatedMode.id,
+        modeKey: updatedMode.modeKey,
+        title: updatedMode.title,
+        format: updatedMode.format,
+        minEntrants: updatedMode.minEntrants,
+        maxEntrants: updatedMode.maxEntrants,
+        earlyCapBehavior: updatedMode.earlyCapBehavior,
+        underMinimumPolicy: updatedMode.underMinimumPolicy,
+        settlementBufferSec: updatedMode.settlementBufferSec,
+        maxEntriesPerUserBracket: updatedMode.maxEntriesPerUserBracket,
+        dailyUserEntryCap: updatedMode.dailyUserEntryCap,
+        ruleOverrides: updatedMode.ruleOverrides,
+        tieBreakerSummary: updatedMode.tieBreakerSummary,
+        disconnectPolicySummary: updatedMode.disconnectPolicySummary,
+      };
+      await db.prepare(`
+        UPDATE arena_tournaments
+        SET snapshot_config_json = ?, min_entrants = ?, max_entrants = ?
+        WHERE id = ? AND platform_id = ? AND status = 'open' AND entrants_count = 0
+      `).run(JSON.stringify(snap), updatedMode.minEntrants, updatedMode.maxEntrants, er.id, platformId);
+    }
+
+    return updatedMode;
   }
 
   const newId = crypto.randomUUID();
@@ -1960,7 +1994,26 @@ export async function getTournamentTermsForUser(params: {
   if (!tournamentId && (Boolean(tierRow.is_archived) || Boolean(modeRow.is_archived))) {
     throw new ArenaCoreError(409, 'COMPETITION_PAUSED', 'This competition tier or mode has been retired.');
   }
-  const mode = mapModeRow(modeRow);
+  let mode = mapModeRow(modeRow);
+  if (tournament && tournament.entrantsCount > 0 && tournament.snapshotConfig?.mode) {
+    const sm = tournament.snapshotConfig.mode as Record<string, unknown>;
+    mode = {
+      ...mode,
+      title: typeof sm.title === 'string' && sm.title ? sm.title : mode.title,
+      format: (typeof sm.format === 'string' && sm.format ? sm.format : mode.format) as ArenaModeFormat,
+      minEntrants: Number.isFinite(Number(sm.minEntrants)) ? Number(sm.minEntrants) : mode.minEntrants,
+      maxEntrants: Number.isFinite(Number(sm.maxEntrants)) ? Number(sm.maxEntrants) : mode.maxEntrants,
+      earlyCapBehavior: (sm.earlyCapBehavior as ArenaEarlyCapBehavior) || mode.earlyCapBehavior,
+      underMinimumPolicy: (sm.underMinimumPolicy as ArenaUnderMinimumPolicy) || mode.underMinimumPolicy,
+      ruleOverrides:
+        sm.ruleOverrides && typeof sm.ruleOverrides === 'object'
+          ? (sm.ruleOverrides as Record<string, unknown>)
+          : mode.ruleOverrides,
+      tieBreakerSummary: typeof sm.tieBreakerSummary === 'string' ? sm.tieBreakerSummary : mode.tieBreakerSummary,
+      disconnectPolicySummary:
+        typeof sm.disconnectPolicySummary === 'string' ? sm.disconnectPolicySummary : mode.disconnectPolicySummary,
+    };
+  }
 
   const gameRow = (await db
     .prepare(`SELECT * FROM arena_games WHERE platform_id = ? AND id = ?`)
@@ -2177,14 +2230,28 @@ export async function enterArenaTournamentCore(params: {
     throw new ArenaCoreError(409, 'BRACKET_ENTRY_CAP', `Maximum ${maxPerBracket} entry allowed per user in this room.`);
   }
 
+  const modeId = String(tRow.mode_id);
   const dailyCap = Number(tRow.daily_user_entry_cap ?? 20);
   if (dailyCap > 0) {
     const todayPrefix = new Date().toISOString().slice(0, 10);
     const dailyCountRow = (await db
-      .prepare(`SELECT COUNT(*) AS count FROM arena_entries WHERE platform_id = ? AND user_id = ? AND status != 'refunded' AND substr(created_at, 1, 10) = ?`)
-      .get(platformId, userId, todayPrefix)) as { count: number | string };
+      .prepare(`
+        SELECT COUNT(*) AS count
+        FROM arena_entries e
+        JOIN arena_tournaments t ON t.id = e.tournament_id
+        WHERE e.platform_id = ?
+          AND e.user_id = ?
+          AND t.mode_id = ?
+          AND e.status != 'refunded'
+          AND substr(e.created_at, 1, 10) = ?
+      `)
+      .get(platformId, userId, modeId, todayPrefix)) as { count: number | string };
     if (Number(dailyCountRow?.count ?? 0) >= dailyCap) {
-      throw new ArenaCoreError(409, 'DAILY_ENTRY_CAP', `Daily competition entry limit (${dailyCap}) reached for today.`);
+      throw new ArenaCoreError(
+        409,
+        'DAILY_ENTRY_CAP',
+        `Daily entry limit (${dailyCap}) reached for ${String(tRow.mode_title || 'this mode')} today.`
+      );
     }
   }
 

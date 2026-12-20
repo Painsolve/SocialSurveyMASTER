@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import MobileTileDropdown from '../Common/MobileTileDropdown';
 import { dataService } from '../../services/dataService';
+import NumericInput, { NumericScopeProvider, useNumericValidationScope } from './NumericInput';
 import type {
   AdminPlatformInfo,
   AdminPostbackEventRecord,
@@ -122,6 +123,11 @@ export default function ThirdPartySurveyStudio({
   const [provScreenoutXp, setProvScreenoutXp] = useState<number>(5);
   const [provXpOverridden, setProvXpOverridden] = useState(false);
 
+  const masterScope = useNumericValidationScope();
+  const providerScope = useNumericValidationScope();
+  const [masterResetTick, setMasterResetTick] = useState(0);
+  const [providerResetTick, setProviderResetTick] = useState(0);
+
   // Postback log state
   const [logItems, setLogItems] = useState<AdminPostbackEventRecord[]>([]);
   const [logTotal, setLogTotal] = useState(0);
@@ -152,6 +158,7 @@ export default function ThirdPartySurveyStudio({
         : (data.masterXp.platformOverride?.screenoutXp ?? data.masterXp.effective.screenoutXp)
     );
     setMasterXpOverridden(!globalMode && data.masterXp.platformOverride !== null);
+    setMasterResetTick((t) => t + 1);
   }, []);
 
   const hydrateProviderDraft = useCallback((data: AdminThirdPartySurveysOverview, providerId: ThirdPartyProviderId) => {
@@ -166,6 +173,7 @@ export default function ThirdPartySurveyStudio({
     setProvXpOverridden(hasOverrideInScope);
     setProvSuccessXp(scopedOverride?.successXp ?? prov.xp.effective.successXp);
     setProvScreenoutXp(scopedOverride?.screenoutXp ?? prov.xp.effective.screenoutXp);
+    setProviderResetTick((t) => t + 1);
   }, []);
 
   const loadOverview = useCallback(async () => {
@@ -235,6 +243,7 @@ export default function ThirdPartySurveyStudio({
 
   const handleSaveMaster = async () => {
     if (!canEditScope || !overview) return;
+    if ((isGlobal || masterXpOverridden) && !masterScope.validateOrNotify(onNotify)) return;
     setSaving(true);
     try {
       const updated = await dataService.updateAdminThirdPartyConfig({
@@ -292,6 +301,7 @@ export default function ThirdPartySurveyStudio({
 
   const handleSaveProvider = async () => {
     if (!canEditScope || !overview) return;
+    if (provXpOverridden && !providerScope.validateOrNotify(onNotify)) return;
     setSaving(true);
     try {
       const updated = await dataService.updateAdminThirdPartyConfig({
@@ -555,6 +565,7 @@ export default function ThirdPartySurveyStudio({
                           setMasterXpOverridden(true);
                           setMasterSuccessXp(overview.masterXp.globalValue.successXp);
                           setMasterScreenoutXp(overview.masterXp.globalValue.screenoutXp);
+                          setMasterResetTick((t) => t + 1);
                         }}
                         className="text-xs font-semibold text-[#00d4ff] hover:underline whitespace-nowrap shrink-0"
                       >
@@ -565,32 +576,36 @@ export default function ThirdPartySurveyStudio({
                 </div>
 
                 {isGlobal || masterXpOverridden ? (
+                  <NumericScopeProvider scope={masterScope}>
                   <div className="grid grid-cols-2 gap-3">
                     <div>
                       <label className="block text-xs text-gray-400 mb-1">Completion XP (Success)</label>
-                      <input
-                        type="number"
+                      <NumericInput
                         min={0}
                         max={100000}
+                        label="Master Completion XP"
+                        resetToken={`${scope}-${masterResetTick}`}
                         disabled={!canEditScope}
                         value={masterSuccessXp}
-                        onChange={(e) => setMasterSuccessXp(Math.max(0, Math.round(Number(e.target.value) || 0)))}
+                        onChangeValue={setMasterSuccessXp}
                         className="w-full bg-black/40 border border-white/10 rounded-lg px-3 py-2 text-xs text-white tabular-nums font-mono outline-none focus:border-[#00d4ff]/60 disabled:opacity-50"
                       />
                     </div>
                     <div>
                       <label className="block text-xs text-gray-400 mb-1">Screen-Out XP (Failure)</label>
-                      <input
-                        type="number"
+                      <NumericInput
                         min={0}
                         max={100000}
+                        label="Master Screen-Out XP"
+                        resetToken={`${scope}-${masterResetTick}`}
                         disabled={!canEditScope}
                         value={masterScreenoutXp}
-                        onChange={(e) => setMasterScreenoutXp(Math.max(0, Math.round(Number(e.target.value) || 0)))}
+                        onChangeValue={setMasterScreenoutXp}
                         className="w-full bg-black/40 border border-white/10 rounded-lg px-3 py-2 text-xs text-white tabular-nums font-mono outline-none focus:border-[#00d4ff]/60 disabled:opacity-50"
                       />
                     </div>
                   </div>
+                  </NumericScopeProvider>
                 ) : (
                   <p className="text-xs text-gray-400 tabular-nums">
                     Synced to global master:{' '}
@@ -852,6 +867,7 @@ export default function ThirdPartySurveyStudio({
                               setProvXpOverridden(true);
                               setProvSuccessXp(selectedProvider.xp.effective.successXp);
                               setProvScreenoutXp(selectedProvider.xp.effective.screenoutXp);
+                              setProviderResetTick((t) => t + 1);
                             }}
                             className="text-xs font-semibold text-[#00d4ff] hover:underline whitespace-nowrap shrink-0"
                           >
@@ -862,32 +878,36 @@ export default function ThirdPartySurveyStudio({
                     </div>
 
                     {provXpOverridden ? (
+                      <NumericScopeProvider scope={providerScope}>
                       <div className="grid grid-cols-2 gap-3">
                         <div>
                           <label className="block text-xs text-gray-400 mb-1">Completion XP (Success)</label>
-                          <input
-                            type="number"
+                          <NumericInput
                             min={0}
                             max={100000}
+                            label={`${selectedProvider.name} Completion XP`}
+                            resetToken={`${scope}-${selectedProviderId}-${providerResetTick}`}
                             disabled={!canEditScope}
                             value={provSuccessXp}
-                            onChange={(e) => setProvSuccessXp(Math.max(0, Math.round(Number(e.target.value) || 0)))}
+                            onChangeValue={setProvSuccessXp}
                             className="w-full bg-black/40 border border-white/10 rounded-lg px-3 py-2 text-xs text-white tabular-nums font-mono outline-none focus:border-[#00d4ff]/60 disabled:opacity-50"
                           />
                         </div>
                         <div>
                           <label className="block text-xs text-gray-400 mb-1">Screen-Out XP (Failure)</label>
-                          <input
-                            type="number"
+                          <NumericInput
                             min={0}
                             max={100000}
+                            label={`${selectedProvider.name} Screen-Out XP`}
+                            resetToken={`${scope}-${selectedProviderId}-${providerResetTick}`}
                             disabled={!canEditScope}
                             value={provScreenoutXp}
-                            onChange={(e) => setProvScreenoutXp(Math.max(0, Math.round(Number(e.target.value) || 0)))}
+                            onChangeValue={setProvScreenoutXp}
                             className="w-full bg-black/40 border border-white/10 rounded-lg px-3 py-2 text-xs text-white tabular-nums font-mono outline-none focus:border-[#00d4ff]/60 disabled:opacity-50"
                           />
                         </div>
                       </div>
+                      </NumericScopeProvider>
                     ) : (
                       <p className="text-xs text-gray-400 tabular-nums">
                         Currently inheriting{' '}

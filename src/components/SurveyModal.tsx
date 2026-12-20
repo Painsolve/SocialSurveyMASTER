@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
-import { X, ExternalLink, RefreshCw, ShieldCheck } from 'lucide-react';
+import { X, ExternalLink, RefreshCw, ShieldCheck, Copy, Check } from 'lucide-react';
 
 interface SurveyModalProps {
   url: string;
@@ -23,13 +23,25 @@ export default function SurveyModal({ url, isOpen, onClose, onComplete }: Survey
   const [loading, setLoading] = useState(true);
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const [error, setError] = useState(false);
+  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
       setLoading(true);
       setError(false);
+      setCopied(false);
     }
   }, [isOpen, url]);
+
+  const handleCopyUrl = async () => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Clipboard API unavailable
+    }
+  };
 
   // Monitor the iframe URL for redirects back to our app
   useEffect(() => {
@@ -89,15 +101,16 @@ export default function SurveyModal({ url, isOpen, onClose, onComplete }: Survey
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => window.open(url, '_blank')}
+            <a
+              href={url}
+              target="_blank"
+              rel="noopener noreferrer"
               className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-gray-400 hover:text-white hover:bg-white/5 transition-colors"
               title="Open in new tab"
               aria-label="Open survey in new tab"
             >
               <ExternalLink size={18} />
-            </button>
+            </a>
             <button
               type="button"
               onClick={handleCloseClick}
@@ -133,13 +146,24 @@ export default function SurveyModal({ url, isOpen, onClose, onComplete }: Survey
               <X size={40} className="text-red-500 mb-4" />
               <h3 className="text-white font-bold mb-2">Iframe Blocked</h3>
               <p className="text-gray-400 text-sm mb-6">This survey provider does not allow in-app viewing for security reasons.</p>
-              <button
-                type="button"
-                onClick={() => window.open(url, '_blank')}
-                className="bg-[#eb008b]/80 hover:bg-[#eb008b] text-white px-8 py-3 rounded-2xl font-bold uppercase tracking-widest text-xs border border-white/10"
-              >
-                Open in New Tab
-              </button>
+              <div className="flex flex-wrap items-center justify-center gap-3">
+                <a
+                  href={url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="bg-[#eb008b]/80 hover:bg-[#eb008b] text-white px-7 py-3 rounded-2xl font-bold uppercase tracking-widest text-xs border border-white/10 inline-flex items-center gap-2"
+                >
+                  Open in New Tab <ExternalLink size={14} />
+                </a>
+                <button
+                  type="button"
+                  onClick={handleCopyUrl}
+                  className="bg-white/10 hover:bg-white/15 text-white px-5 py-3 rounded-2xl font-bold uppercase tracking-widest text-xs border border-white/10 inline-flex items-center gap-2"
+                >
+                  {copied ? <Check size={14} className="text-[#00ff88]" /> : <Copy size={14} />}
+                  {copied ? 'Link Copied' : 'Copy Link'}
+                </button>
+              </div>
             </div>
           )}
         </div>

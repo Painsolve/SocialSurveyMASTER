@@ -454,27 +454,6 @@ class DataService {
     );
   }
 
-  async getSurveys(): Promise<Survey[]> {
-    return this.request<Survey[]>(this.apiBase, '/v1/surveys', {}, this.userToken, 'ss');
-  }
-
-  async completeSurvey(surveyId: string): Promise<{
-    creditedReward: number;
-    creditedExp: number;
-    duplicate: boolean;
-    balance: number;
-    xp: number;
-    level: number;
-  }> {
-    return this.request(
-      this.apiBase,
-      `/v1/surveys/${surveyId}/complete`,
-      { method: 'POST', body: '{}' },
-      this.userToken,
-      'ss'
-    );
-  }
-
   async getInternalSurveys(): Promise<InternalSurveySummary[]> {
     return this.request<InternalSurveySummary[]>(this.apiBase, '/v1/internal-surveys', {}, this.userToken, 'ss');
   }

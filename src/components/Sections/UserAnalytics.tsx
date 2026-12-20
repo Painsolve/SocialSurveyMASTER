@@ -87,7 +87,7 @@ export default function UserAnalytics({ user, previewAnalytics }: UserAnalyticsP
 
   if (!user && !previewAnalytics) {
     return (
-      <div className="glass-card-purple rounded-[20px] p-8 text-center text-sm text-gray-400">
+      <div className="glass-card-purple rounded-2xl sm:rounded-[20px] p-5 sm:p-8 text-center text-sm text-gray-400">
         Sign in to view your survey performance and earnings analytics.
       </div>
     );
@@ -95,10 +95,10 @@ export default function UserAnalytics({ user, previewAnalytics }: UserAnalyticsP
 
   if (loading && !data) {
     return (
-      <div className="space-y-4">
-        <div className="glass-card-purple rounded-[20px] p-5 space-y-4 animate-pulse">
+      <div className="space-y-3.5 sm:space-y-4">
+        <div className="glass-card-purple rounded-2xl sm:rounded-[20px] p-3 sm:p-5 space-y-3.5 sm:space-y-4 animate-pulse">
           <div className="h-5 w-44 bg-white/10 rounded" />
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-2 sm:gap-3">
             {[1, 2, 3, 4].map((i) => (
               <div key={i} className="h-20 bg-white/5 rounded-xl" />
             ))}
@@ -111,7 +111,7 @@ export default function UserAnalytics({ user, previewAnalytics }: UserAnalyticsP
 
   if (error && !data) {
     return (
-      <div className="glass-card-purple rounded-[20px] p-6 text-center space-y-3">
+      <div className="glass-card-purple rounded-2xl sm:rounded-[20px] p-4 sm:p-6 text-center space-y-3">
         <p className="text-sm text-red-300">{error}</p>
         <button
           type="button"
@@ -127,51 +127,57 @@ export default function UserAnalytics({ user, previewAnalytics }: UserAnalyticsP
   if (!data) return null;
 
   const { summary, surveys, earningsBySource, engagement, arena } = data;
-  const totalAttempts = Math.max(0, surveys.totalAttempts);
-  const completedWidth = totalAttempts > 0 ? (surveys.completed / totalAttempts) * 100 : 0;
-  const screenoutWidth = totalAttempts > 0 ? (surveys.screenedOut / totalAttempts) * 100 : 0;
-  const qualityFailWidth = totalAttempts > 0 ? (surveys.failedQuality / totalAttempts) * 100 : 0;
+  const intStats = surveys.bySource.internal;
+  const cpxStats = surveys.bySource.thirdPartyCpx;
+  const combinedAttempts = intStats.attempts + cpxStats.attempts;
+  const combinedCompleted = intStats.completed + cpxStats.completed;
+  const combinedScreenedOut = intStats.screenedOut + cpxStats.screenedOut;
+  const combinedFailedQuality = intStats.failedQuality + cpxStats.failedQuality;
+  const combinedUserEarnedP = intStats.userEarnedP + cpxStats.userEarnedP;
+  const combinedCompletionRatePct =
+    combinedAttempts > 0 ? Math.round((combinedCompleted / combinedAttempts) * 1000) / 10 : 0;
+  const combinedScreenOutRatePct =
+    combinedAttempts > 0 ? Math.round((combinedScreenedOut / combinedAttempts) * 1000) / 10 : 0;
+  const combinedAvgEarnedPerSurveyP =
+    combinedCompleted > 0 ? Math.round(combinedUserEarnedP / combinedCompleted) : 0;
+
+  const combinedSurveys = {
+    attempts: combinedAttempts,
+    completed: combinedCompleted,
+    screenedOut: combinedScreenedOut,
+    failedQuality: combinedFailedQuality,
+    completionRatePct: combinedCompletionRatePct,
+    screenOutRatePct: combinedScreenOutRatePct,
+    userEarnedP: combinedUserEarnedP,
+  };
+
+  const totalAttempts = Math.max(0, combinedSurveys.attempts);
+  const completedWidth = totalAttempts > 0 ? (combinedSurveys.completed / totalAttempts) * 100 : 0;
+  const screenoutWidth = totalAttempts > 0 ? (combinedSurveys.screenedOut / totalAttempts) * 100 : 0;
+  const qualityFailWidth = totalAttempts > 0 ? (combinedSurveys.failedQuality / totalAttempts) * 100 : 0;
+
+  const combinedSurveyEarningsP = earningsBySource.internalSurveysP + earningsBySource.thirdPartyCpxP;
+  const adjustedPeriodEarnedP = Math.max(0, summary.periodEarnedP - earningsBySource.simulatedSurveysP);
 
   const channelRows = [
     {
-      key: 'sim',
-      label: 'Simulated Catalog',
-      detail: 'Recommended survey feed',
-      stats: surveys.bySource.simulatedCatalog,
-      ready: true,
-    },
-    {
-      key: 'int',
-      label: 'Internal Surveys',
-      detail: 'Platform & targeted screeners',
-      stats: surveys.bySource.internal,
-      ready: true,
-    },
-    {
-      key: 'cpx',
-      label: '3rd-Party Partner (CPX)',
-      detail: surveys.bySource.thirdPartyCpx.attempts > 0 ? 'Live callback telemetry' : 'Connected · Live pending',
-      stats: surveys.bySource.thirdPartyCpx,
-      ready: surveys.bySource.thirdPartyCpx.attempts > 0,
+      key: 'surveys',
+      label: 'Surveys',
+      stats: combinedSurveys,
     },
   ];
 
   const earningSources = [
-    { label: 'Simulated Surveys', amount: earningsBySource.simulatedSurveysP, tone: 'text-[#00d4ff]' },
-    { label: 'Internal Surveys', amount: earningsBySource.internalSurveysP, tone: 'text-[#eb008b]' },
-    { label: '3rd-Party CPX', amount: earningsBySource.thirdPartyCpxP, tone: 'text-[#b500ff]' },
+    { label: 'Surveys', amount: combinedSurveyEarningsP, tone: 'text-[#00d4ff]' },
     { label: 'Perks & Streaks', amount: earningsBySource.perksP, tone: 'text-[#00ff88]' },
     { label: 'Milestone Level Rewards', amount: earningsBySource.levelRewardsP, tone: 'text-amber-300' },
     { label: 'Referrals', amount: earningsBySource.referralsP, tone: 'text-emerald-300' },
-    ...(earningsBySource.adjustmentsP > 0
-      ? [{ label: 'Staff Adjustments', amount: earningsBySource.adjustmentsP, tone: 'text-gray-200' }]
-      : []),
   ];
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3.5 sm:space-y-5">
       {/* Header & Timeframe Selector */}
-      <div className="glass-card-purple rounded-[20px] p-5 space-y-5">
+      <div className="glass-card-purple rounded-2xl sm:rounded-[20px] p-3 sm:p-5 space-y-3.5 sm:space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <span className="text-[0.65rem] font-extrabold uppercase tracking-widest text-[#00d4ff] flex items-center gap-1.5">
@@ -253,37 +259,37 @@ export default function UserAnalytics({ user, previewAnalytics }: UserAnalyticsP
 
         {/* Top KPI Strip */}
         {activeSection === 'surveys' ? (
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 pt-3 border-t border-white/10">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 pt-3 border-t border-white/10">
             <div className="space-y-1">
               <span className="text-[0.65rem] uppercase tracking-wider text-gray-400 block">Lifetime Earned</span>
               <span className="text-xl font-extrabold font-mono tabular-nums text-[#00ff88] block">
                 {formatP(summary.lifetimeEarnedP, sym)}
               </span>
               <span className="text-[0.65rem] text-gray-400 font-mono tabular-nums block">
-                Period: {formatP(summary.periodEarnedP, sym)} &middot; +{summary.periodXp.toLocaleString()} XP
+                Period: {formatP(adjustedPeriodEarnedP, sym)} &middot; +{summary.periodXp.toLocaleString()} XP
               </span>
             </div>
 
             <div className="space-y-1">
               <span className="text-[0.65rem] uppercase tracking-wider text-gray-400 block">Surveys Successful</span>
               <span className="text-xl font-extrabold font-mono tabular-nums text-white block">
-                {surveys.completed.toLocaleString()}
+                {combinedSurveys.completed.toLocaleString()}
                 <span className="text-xs text-gray-400 font-normal ml-1.5">
-                  / {surveys.totalAttempts.toLocaleString()} attempts
+                  / {combinedSurveys.attempts.toLocaleString()} attempts
                 </span>
               </span>
               <span className="text-[0.65rem] text-[#00d4ff] font-mono tabular-nums block">
-                {surveys.completionRatePct}% completion rate
+                {combinedSurveys.completionRatePct}% completion rate
               </span>
             </div>
 
             <div className="space-y-1">
               <span className="text-[0.65rem] uppercase tracking-wider text-gray-400 block">Screened Out</span>
               <span className="text-xl font-extrabold font-mono tabular-nums text-amber-300 block">
-                {surveys.screenedOut.toLocaleString()}
+                {combinedSurveys.screenedOut.toLocaleString()}
               </span>
               <span className="text-[0.65rem] text-gray-400 font-mono tabular-nums block">
-                {surveys.screenOutRatePct}% screen-out &middot; {surveys.failedQuality} quality fail
+                {combinedSurveys.screenOutRatePct}% screen-out &middot; {combinedSurveys.failedQuality} quality fail
               </span>
             </div>
 
@@ -298,7 +304,7 @@ export default function UserAnalytics({ user, previewAnalytics }: UserAnalyticsP
             </div>
           </div>
         ) : (
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 pt-3 border-t border-white/10">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 pt-3 border-t border-white/10">
             <div className="space-y-1">
               <span className="text-[0.65rem] uppercase tracking-wider text-gray-400 block">Matches Played</span>
               <span className="text-xl font-extrabold font-mono tabular-nums text-white block">
@@ -353,18 +359,18 @@ export default function UserAnalytics({ user, previewAnalytics }: UserAnalyticsP
         <>
 
       {/* Survey Funnel & Channel Breakdown */}
-      <div className="glass-card rounded-[20px] p-5 space-y-5">
+      <div className="glass-card rounded-2xl sm:rounded-[20px] p-3 sm:p-5 space-y-3.5 sm:space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-extrabold uppercase tracking-wider text-white">
-              Survey Outcomes &amp; Channels
+              Survey Outcomes
             </h3>
             <p className="text-xs text-gray-400 mt-0.5">
-              Total attempts, completions, screen-outs, and quality checks across every survey source.
+              Total attempts, completions, screen-outs, and quality checks.
             </p>
           </div>
           <span className="text-xs font-mono tabular-nums text-gray-300">
-            Avg / Successful: <strong className="text-[#00ff88]">{formatP(summary.avgEarnedPerSurveyP, sym)}</strong>
+            Avg / Successful: <strong className="text-[#00ff88]">{formatP(combinedAvgEarnedPerSurveyP, sym)}</strong>
           </span>
         </div>
 
@@ -376,17 +382,17 @@ export default function UserAnalytics({ user, previewAnalytics }: UserAnalyticsP
                 <div
                   style={{ width: `${completedWidth}%` }}
                   className="bg-[#00ff88] h-full transition-all"
-                  title={`Successful: ${surveys.completed}`}
+                  title={`Successful: ${combinedSurveys.completed}`}
                 />
                 <div
                   style={{ width: `${screenoutWidth}%` }}
                   className="bg-amber-400 h-full transition-all"
-                  title={`Screened Out: ${surveys.screenedOut}`}
+                  title={`Screened Out: ${combinedSurveys.screenedOut}`}
                 />
                 <div
                   style={{ width: `${qualityFailWidth}%` }}
                   className="bg-red-400 h-full transition-all"
-                  title={`Failed Quality: ${surveys.failedQuality}`}
+                  title={`Failed Quality: ${combinedSurveys.failedQuality}`}
                 />
               </>
             ) : (
@@ -396,15 +402,15 @@ export default function UserAnalytics({ user, previewAnalytics }: UserAnalyticsP
           <div className="flex flex-wrap items-center gap-4 text-[0.7rem] text-gray-300 font-mono tabular-nums">
             <span className="inline-flex items-center gap-1.5">
               <span className="w-2 h-2 rounded-full bg-[#00ff88]" />
-              Successful: {surveys.completed} ({surveys.completionRatePct}%)
+              Successful: {combinedSurveys.completed} ({combinedSurveys.completionRatePct}%)
             </span>
             <span className="inline-flex items-center gap-1.5">
               <span className="w-2 h-2 rounded-full bg-amber-400" />
-              Screened Out: {surveys.screenedOut} ({surveys.screenOutRatePct}%)
+              Screened Out: {combinedSurveys.screenedOut} ({combinedSurveys.screenOutRatePct}%)
             </span>
             <span className="inline-flex items-center gap-1.5">
               <span className="w-2 h-2 rounded-full bg-red-400" />
-              Quality Fail: {surveys.failedQuality}
+              Quality Fail: {combinedSurveys.failedQuality}
             </span>
           </div>
         </div>
@@ -414,7 +420,7 @@ export default function UserAnalytics({ user, previewAnalytics }: UserAnalyticsP
           <table className="w-full text-left text-xs">
             <thead>
               <tr className="text-[0.65rem] uppercase tracking-wider text-gray-400 border-b border-white/10">
-                <th className="py-2 pr-3">Channel</th>
+                <th className="py-2 pr-3">Source</th>
                 <th className="py-2 px-2 text-right">Attempts</th>
                 <th className="py-2 px-2 text-right">Success</th>
                 <th className="py-2 px-2 text-right">Screen Out</th>
@@ -427,7 +433,6 @@ export default function UserAnalytics({ user, previewAnalytics }: UserAnalyticsP
                 <tr key={row.key} className="hover:bg-white/[0.03] transition-colors">
                   <td className="py-2.5 pr-3 font-sans">
                     <div className="font-semibold text-white">{row.label}</div>
-                    <div className="text-[0.65rem] text-gray-400">{row.detail}</div>
                   </td>
                   <td className="py-2.5 px-2 text-right text-gray-200">{row.stats.attempts}</td>
                   <td className="py-2.5 px-2 text-right text-[#00ff88] font-semibold">{row.stats.completed}</td>
@@ -444,7 +449,7 @@ export default function UserAnalytics({ user, previewAnalytics }: UserAnalyticsP
       </div>
 
       {/* Daily Activity Trend Chart */}
-      <div className="glass-card rounded-[20px] p-5 space-y-4">
+      <div className="glass-card rounded-2xl sm:rounded-[20px] p-3 sm:p-5 space-y-3 sm:space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-extrabold uppercase tracking-wider text-white flex items-center gap-1.5">
@@ -509,8 +514,8 @@ export default function UserAnalytics({ user, previewAnalytics }: UserAnalyticsP
       </div>
 
       {/* Earnings Split + Engagement + Arena Readiness */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        <div className="glass-card rounded-[20px] p-5 space-y-3">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 sm:gap-5">
+        <div className="glass-card rounded-2xl sm:rounded-[20px] p-3 sm:p-5 space-y-3">
           <h3 className="text-sm font-extrabold uppercase tracking-wider text-white">
             Period Earnings Breakdown
           </h3>
@@ -526,8 +531,8 @@ export default function UserAnalytics({ user, previewAnalytics }: UserAnalyticsP
           </div>
         </div>
 
-        <div className="space-y-5">
-          <div className="glass-card rounded-[20px] p-5 space-y-3">
+        <div className="space-y-3.5 sm:space-y-5">
+          <div className="glass-card rounded-2xl sm:rounded-[20px] p-3 sm:p-5 space-y-3">
             <h3 className="text-sm font-extrabold uppercase tracking-wider text-white flex items-center gap-1.5">
               <Flame size={14} className="text-[#eb008b]" /> Engagement &amp; Profile
             </h3>
@@ -565,7 +570,7 @@ export default function UserAnalytics({ user, previewAnalytics }: UserAnalyticsP
             </div>
           </div>
 
-          <div className="glass-card rounded-[20px] p-5 space-y-3">
+          <div className="glass-card rounded-2xl sm:rounded-[20px] p-3 sm:p-5 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-sm font-extrabold uppercase tracking-wider text-white flex items-center gap-1.5">
                 <Swords size={14} className="text-[#b500ff]" /> Challenge Arena Snapshot
@@ -611,9 +616,9 @@ export default function UserAnalytics({ user, previewAnalytics }: UserAnalyticsP
       )}
 
       {activeSection === 'arena' && (
-        <div className="space-y-5">
+        <div className="space-y-3.5 sm:space-y-5">
           {arena.matchesPlayed === 0 ? (
-            <div className="glass-card rounded-[20px] p-8 text-center space-y-2">
+            <div className="glass-card rounded-2xl sm:rounded-[20px] p-5 sm:p-8 text-center space-y-2">
               <Swords size={22} className="text-[#b500ff] mx-auto" />
               <h3 className="text-sm font-extrabold uppercase text-white">No Arena Matches Yet</h3>
               <p className="text-xs text-gray-400">
@@ -623,7 +628,7 @@ export default function UserAnalytics({ user, previewAnalytics }: UserAnalyticsP
           ) : (
             <>
               {/* Daily Arena Activity */}
-              <div className="glass-card rounded-[20px] p-5 space-y-4">
+              <div className="glass-card rounded-2xl sm:rounded-[20px] p-3 sm:p-5 space-y-3 sm:space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h3 className="text-sm font-extrabold uppercase tracking-wider text-white flex items-center gap-1.5">
@@ -686,7 +691,7 @@ export default function UserAnalytics({ user, previewAnalytics }: UserAnalyticsP
 
               {/* Mode Format Breakdown */}
               {(arena.byFormat ?? []).length > 0 && (
-                <div className="glass-card rounded-[20px] p-5 space-y-3">
+                <div className="glass-card rounded-2xl sm:rounded-[20px] p-3 sm:p-5 space-y-3">
                   <h3 className="text-sm font-extrabold uppercase tracking-wider text-white">
                     Performance by Mode Format
                   </h3>
@@ -727,7 +732,7 @@ export default function UserAnalytics({ user, previewAnalytics }: UserAnalyticsP
 
               {/* Tile-Clearing Blitz Personal Stats */}
               {arena.tileBlitz && arena.tileBlitz.runsAnalyzed > 0 && (
-                <div className="glass-card rounded-[20px] p-5 space-y-4">
+                <div className="glass-card rounded-2xl sm:rounded-[20px] p-3 sm:p-5 space-y-3 sm:space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <h3 className="text-sm font-extrabold uppercase tracking-wider text-[#00d4ff]">
@@ -743,8 +748,8 @@ export default function UserAnalytics({ user, previewAnalytics }: UserAnalyticsP
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono tabular-nums">
-                    <div className="rounded-xl bg-black/30 border border-white/10 p-3">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3 text-xs font-mono tabular-nums">
+                    <div className="rounded-xl bg-black/30 border border-white/10 p-2.5 sm:p-3">
                       <span className="text-[0.6rem] uppercase font-sans text-gray-400 block">Best / Avg Score</span>
                       <strong className="text-white text-sm">
                         {arena.tileBlitz.bestScore.toLocaleString()}
@@ -753,7 +758,7 @@ export default function UserAnalytics({ user, previewAnalytics }: UserAnalyticsP
                         Avg {arena.tileBlitz.avgScore.toLocaleString()} &middot; Med {arena.tileBlitz.medianScore.toLocaleString()}
                       </span>
                     </div>
-                    <div className="rounded-xl bg-black/30 border border-white/10 p-3">
+                    <div className="rounded-xl bg-black/30 border border-white/10 p-2.5 sm:p-3">
                       <span className="text-[0.6rem] uppercase font-sans text-gray-400 block">Speed Multiplier</span>
                       <strong className="text-[#eb008b] text-sm">
                         {arena.tileBlitz.bestMultiplier.toFixed(2)}x peak
@@ -762,14 +767,14 @@ export default function UserAnalytics({ user, previewAnalytics }: UserAnalyticsP
                         Avg {arena.tileBlitz.avgMultiplier.toFixed(2)}x &middot; Chain {arena.tileBlitz.maxChain}
                       </span>
                     </div>
-                    <div className="rounded-xl bg-black/30 border border-white/10 p-3">
+                    <div className="rounded-xl bg-black/30 border border-white/10 p-2.5 sm:p-3">
                       <span className="text-[0.6rem] uppercase font-sans text-gray-400 block">Move Accuracy</span>
                       <strong className="text-[#00ff88] text-sm">{arena.tileBlitz.moveAccuracyPct}%</strong>
                       <span className="text-[0.6rem] text-gray-400 block">
                         {arena.tileBlitz.totalClearedTiles.toLocaleString()} tiles cleared
                       </span>
                     </div>
-                    <div className="rounded-xl bg-black/30 border border-white/10 p-3">
+                    <div className="rounded-xl bg-black/30 border border-white/10 p-2.5 sm:p-3">
                       <span className="text-[0.6rem] uppercase font-sans text-gray-400 block">Avg Run Time</span>
                       <strong className="text-white text-sm">{arena.tileBlitz.avgElapsedSec}s</strong>
                       <span className="text-[0.6rem] text-gray-400 block">
