@@ -377,7 +377,7 @@ export default function App() {
       ) {
         return;
       }
-      showNotification(err instanceof Error ? err.message : 'Could not claim incentive.', 'error');
+      showNotification(err instanceof Error ? err.message : 'Could not claim perk.', 'error');
     }
   };
 
@@ -581,7 +581,7 @@ export default function App() {
               {!isOnboardingLocked && perks.find((p) => p.isGlobal) && (
                 <div className="mb-4 sm:mb-6">
                   <h3 className="text-[0.6rem] font-extrabold text-[#eb008b] uppercase tracking-widest mb-2 ml-1">
-                    Featured Incentive
+                    Featured Perk
                   </h3>
                   <div className="max-w-md">
                     <IncentiveCard perk={perks.find((p) => p.isGlobal)!} onClaim={handleClaimIncentive} />

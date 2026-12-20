@@ -23,7 +23,7 @@ export default function Incentives({ perks, onClaim }: IncentivesProps) {
         ))}
         {localPerks.length === 0 && (
           <div className="col-span-full py-10 text-center text-gray-500 uppercase text-sm font-bold">
-            No active incentives available right now. Check back soon!
+            No active perks available right now. Check back soon!
           </div>
         )}
       </div>

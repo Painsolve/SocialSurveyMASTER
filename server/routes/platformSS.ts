@@ -384,11 +384,11 @@ platformSSRouter.post(
       }
 
       if (perk.starts_at && new Date(String(perk.starts_at)).getTime() > Date.now()) {
-        return sendError(res, req, 400, 'PERK_NOT_STARTED', 'This incentive is not active yet.');
+        return sendError(res, req, 400, 'PERK_NOT_STARTED', 'This perk is not active yet.');
       }
 
       if (perk.expires_at && new Date(String(perk.expires_at)).getTime() <= Date.now()) {
-        return sendError(res, req, 400, 'PERK_EXPIRED', 'This incentive has expired.');
+        return sendError(res, req, 400, 'PERK_EXPIRED', 'This perk has expired.');
       }
 
       const existingClaim = (await db
@@ -396,7 +396,7 @@ platformSSRouter.post(
         .get(platformId, userId, perkId)) as { claimed_at: string | null } | undefined;
 
       if (existingClaim?.claimed_at) {
-        return sendError(res, req, 409, 'ALREADY_CLAIMED', 'You have already claimed this incentive.');
+        return sendError(res, req, 409, 'ALREADY_CLAIMED', 'You have already claimed this perk.');
       }
 
       await recordUserCheckin(platformId, userId);
@@ -412,7 +412,7 @@ platformSSRouter.post(
           req,
           400,
           'CRITERIA_NOT_MET',
-          evaluation.lockReason || 'Complete all requirements before claiming this incentive.'
+          evaluation.lockReason || 'Complete all requirements before claiming this perk.'
         );
       }
 

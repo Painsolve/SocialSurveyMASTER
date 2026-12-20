@@ -255,7 +255,7 @@ export default function ProfileView({ user, onUserUpdated, onNotify, previewMile
               Milestone Pass Progression
             </h3>
             <p className="text-xs text-gray-400 mt-0.5">
-              Earn XP across surveys and incentives to climb tiers, unlock platform features, and claim milestone rewards.
+              Earn XP across surveys and perks to climb tiers, unlock platform features, and claim milestone rewards.
             </p>
           </div>
           {claimableCount > 0 && (

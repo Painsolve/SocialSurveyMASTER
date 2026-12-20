@@ -84,7 +84,7 @@ function MemberShellPreview({
           {showFeaturedPerk && featured && (
             <div>
               <h3 className="text-[0.6rem] font-extrabold text-[#eb008b] uppercase tracking-widest mb-2 ml-1">
-                Featured Incentive
+                Featured Perk
               </h3>
               <div className="max-w-md">
                 <IncentiveCard perk={featured} onClaim={noop} />
@@ -298,7 +298,7 @@ export default function UiShowcaseOverlay({ onClose, onNotify }: UiShowcaseOverl
     },
     {
       id: 'member-incentives',
-      title: 'Perks & Incentives',
+      title: 'Perks',
       category: 'member',
       categoryLabel: 'Member Views',
       render: () => (
