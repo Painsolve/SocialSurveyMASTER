@@ -28,7 +28,7 @@ export default function BottomNav({ activeSection, setActiveSection, displaySett
   };
 
   return (
-    <nav className="fixed bottom-5 left-1/2 -translate-x-1/2 w-[92%] max-w-[500px] h-[65px] glass-card rounded-[20px] flex justify-around items-center px-2 z-[1000] md:static md:translate-x-0 md:w-full md:max-w-[1100px] md:bg-transparent md:border-none md:border-b md:border-[#b500ff]/30 md:rounded-none md:h-auto md:py-5 md:gap-2 md:shadow-none">
+    <nav className="fixed bottom-5 left-1/2 -translate-x-1/2 w-[92%] max-w-[500px] min-h-[68px] glass-card rounded-[20px] flex justify-around items-center gap-1 px-2 py-1.5 z-[1000] md:bottom-auto md:top-5 md:w-fit md:max-w-[92%] md:min-h-0 md:h-auto md:px-2.5 md:py-2 md:gap-1.5 md:bg-[#08080c]/75">
       {navItems.map((item) => {
         const Icon = item.icon;
         const isActive = activeSection === item.id;
@@ -46,7 +46,7 @@ export default function BottomNav({ activeSection, setActiveSection, displaySett
             whileHover={isDisabled ? {} : { color: '#ffffff' }}
             onClick={() => !isDisabled && handleNavTap(item.id)}
             disabled={isDisabled}
-            className={`relative flex flex-col items-center justify-center gap-1 flex-1 min-h-[44px] min-w-[44px] rounded-xl transition-colors duration-200 md:flex-row md:px-4 md:py-2 md:glass-card md:gap-2 md:flex-none whitespace-nowrap shrink-0 ${
+            className={`relative flex flex-col items-center justify-center gap-1 flex-1 min-h-[54px] min-w-[44px] py-2.5 px-1 rounded-xl transition-colors duration-200 md:flex-row md:min-h-[44px] md:px-4 md:py-2 md:glass-card md:gap-2 md:flex-none whitespace-nowrap shrink-0 ${
               isActive
                 ? 'text-[#eb008b] md:bg-[#b500ff]/20 md:text-white md:border-[#eb008b]/50'
                 : 'text-gray-400'
@@ -60,7 +60,7 @@ export default function BottomNav({ activeSection, setActiveSection, displaySett
                     ? { duration: 0 }
                     : { type: 'spring', stiffness: 360, damping: 30 }
                 }
-                className="pointer-events-none absolute inset-1 rounded-xl bg-[#eb008b]/10 border border-[#eb008b]/25 md:inset-0 md:bg-transparent md:border-[#eb008b]/50"
+                className="pointer-events-none absolute inset-0 rounded-xl bg-[#eb008b]/10 border border-[#eb008b]/25 md:bg-transparent md:border-[#eb008b]/50"
               />
             )}
 
