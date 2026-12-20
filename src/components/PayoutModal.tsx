@@ -116,7 +116,7 @@ export default function PayoutModal({
           exit={{ scale: 0.9, y: 20 }}
           className="relative w-full max-w-md max-h-[90dvh] glass-card-purple rounded-3xl overflow-hidden flex flex-col"
         >
-          <div className="bg-black/40 backdrop-blur-md border-b border-white/10 p-4 sm:p-5 flex justify-between items-center gap-3">
+          <div className="bg-black/45 border-b border-white/10 p-4 sm:p-5 flex justify-between items-center gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <div className="bg-[#eb008b]/20 p-2 rounded-lg text-[#eb008b] border border-[#eb008b]/30 shrink-0">
                 <ShieldCheck size={20} />
@@ -290,7 +290,7 @@ export default function PayoutModal({
             )}
           </div>
 
-          <div className="bg-black/40 backdrop-blur-md px-4 py-3 text-center border-t border-white/10">
+          <div className="bg-black/45 px-4 py-3 text-center border-t border-white/10">
             <button
               type="button"
               onClick={onClose}

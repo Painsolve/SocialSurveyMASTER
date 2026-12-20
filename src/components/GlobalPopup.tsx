@@ -68,9 +68,9 @@ export default function GlobalPopup({ isOpen, onClose, type, data, onAction }: G
           }}
         >
           {/* Decorative Glow */}
-          <div 
-            className="absolute -top-24 -right-24 w-48 h-48 rounded-full blur-[80px] opacity-20 pointer-events-none"
-            style={{ backgroundColor: color }}
+          <div
+            className="absolute -top-24 -right-24 w-64 h-64 rounded-full pointer-events-none"
+            style={{ background: `radial-gradient(circle, ${color}33 0%, transparent 70%)` }}
           />
 
           {/* Close Button */}
@@ -87,7 +87,7 @@ export default function GlobalPopup({ isOpen, onClose, type, data, onAction }: G
             <motion.div 
               initial={{ rotate: -10, scale: 0.9 }}
               animate={{ rotate: 0, scale: 1 }}
-              className="p-5 rounded-3xl mb-6 border backdrop-blur-xl"
+              className="p-5 rounded-3xl mb-6 border"
               style={{ 
                 backgroundColor: `${color}15`,
                 borderColor: `${color}30`,
@@ -160,7 +160,7 @@ export default function GlobalPopup({ isOpen, onClose, type, data, onAction }: G
           </div>
 
           {/* Bottom Bar */}
-          <div className="bg-black/40 backdrop-blur-md p-4 text-center border-t border-white/5">
+          <div className="bg-black/45 p-4 text-center border-t border-white/5">
             <p className="text-[0.5rem] text-gray-600 uppercase font-bold tracking-widest">
               Secure Verification Active • SocialSurveys Network
             </p>

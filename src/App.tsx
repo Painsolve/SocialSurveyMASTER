@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useState, useEffect, useRef, lazy, Suspense, type SyntheticEvent } from 'react';
+import { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import { ApiError, dataService, UserProfile } from './services/dataService';
 import { RESPONSES } from './constants';
@@ -75,9 +75,8 @@ export default function App() {
   const prefersReducedMotion = useReducedMotion();
   const [activeSection, setActiveSection] = useState<Section>('surveys');
   const [meSubTab, setMeSubTab] = useState<MeSubTabId>('profile');
-  const [isTransitioning, setIsTransitioning] = useState(false);
-  const transitionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const latestTargetXRef = useRef<string>('0%');
+  const [navDirection, setNavDirection] = useState<1 | -1>(1);
+  const [hasMountedSurveys, setHasMountedSurveys] = useState(true);
   const [user, setUser] = useState<UserProfile | null>(null);
   const [authModal, setAuthModal] = useState<{ isOpen: boolean; mode: 'login' | 'register' }>({
     isOpen: false,
@@ -150,7 +149,6 @@ export default function App() {
       setSurveys([]);
       setInternalSurveys([]);
       setPerks([]);
-      setIsTransitioning(false);
       setSurveyModal({ isOpen: false, url: '', activeSurveyId: null });
       setActiveInternalSurveyId(null);
       setIsPayoutModalOpen(false);
@@ -299,8 +297,8 @@ export default function App() {
     setInternalSurveys([]);
     setPerks([]);
     setActiveInternalSurveyId(null);
-    setIsTransitioning(false);
     setActiveSection('surveys');
+    setHasMountedSurveys(true);
     showNotification('Signed out of SocialSurveys.', 'info');
   };
 
@@ -312,24 +310,17 @@ export default function App() {
     ? (['surveys'] as Section[])
     : SECTION_ORDER.filter((sec) => user?.displaySettings?.[`section.${sec}`]?.type !== 'hidden');
   const effectiveSections = visibleSections.length > 0 ? visibleSections : (['surveys'] as Section[]);
-  const activeIndex = Math.max(0, effectiveSections.indexOf(activeSection));
-  const targetX = `-${(activeIndex / effectiveSections.length) * 100}%`;
-  latestTargetXRef.current = targetX;
-
   useEffect(() => {
     if (user && !effectiveSections.includes(activeSection)) {
       setActiveSection(effectiveSections[0]);
-      setIsTransitioning(false);
     }
   }, [user, activeSection, effectiveSections.join('|')]);
 
   useEffect(() => {
-    return () => {
-      if (transitionTimerRef.current) {
-        clearTimeout(transitionTimerRef.current);
-      }
-    };
-  }, []);
+    if (activeSection === 'surveys' && !hasMountedSurveys) {
+      setHasMountedSurveys(true);
+    }
+  }, [activeSection, hasMountedSurveys]);
 
   const navigateToSection = (nextSection: Section) => {
     if (isOnboardingLocked && nextSection !== 'surveys') return;
@@ -337,28 +328,14 @@ export default function App() {
     if (settings?.type === 'hidden' || settings?.type === 'disabled') return;
     if (nextSection === activeSection) return;
 
-    if (!prefersReducedMotion) {
-      setIsTransitioning(true);
-      if (transitionTimerRef.current) {
-        clearTimeout(transitionTimerRef.current);
-      }
-      // Failsafe unlock in case animation callbacks are interrupted by tab backgrounding
-      transitionTimerRef.current = setTimeout(() => {
-        setIsTransitioning(false);
-        transitionTimerRef.current = null;
-      }, 1100);
-    }
-
+    const currentIndex = Math.max(0, effectiveSections.indexOf(activeSection));
+    const nextIndex = effectiveSections.indexOf(nextSection);
+    setNavDirection(nextIndex >= currentIndex ? 1 : -1);
     setActiveSection(nextSection);
 
     if (typeof window !== 'undefined' && window.scrollY > 80) {
       window.scrollTo({ top: 0, behavior: prefersReducedMotion ? 'auto' : 'smooth' });
     }
-  };
-
-  const blockTransitionInteraction = (e: SyntheticEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
   };
 
   const handleClaimIncentive = async (_amount: number, _exp: number = 0, perkId?: string, data?: any) => {
@@ -499,7 +476,6 @@ export default function App() {
                 setSurveys([]);
                 setInternalSurveys([]);
                 setPerks([]);
-                setIsTransitioning(false);
                 setSurveyModal({ isOpen: false, url: '', activeSurveyId: null });
                 setActiveInternalSurveyId(null);
                 setIsPayoutModalOpen(false);
@@ -608,161 +584,126 @@ export default function App() {
                 </div>
               )}
 
-              {/* Clipped horizontal page carousel matching nav bar order; no touch-swipe, locked during scroll */}
-              <div className="relative overflow-x-clip touch-pan-y">
-                {isTransitioning && (
-                  <div
-                    aria-hidden="true"
-                    onClick={blockTransitionInteraction}
-                    onMouseDown={blockTransitionInteraction}
-                    onPointerDown={blockTransitionInteraction}
-                    onPointerUp={blockTransitionInteraction}
-                    onTouchStart={blockTransitionInteraction}
-                    onTouchEnd={blockTransitionInteraction}
-                    className="absolute inset-0 z-40 pointer-events-auto touch-none select-none cursor-default"
-                  />
+              {/* Render only active tab (Surveys stays hidden via CSS when visited to preserve CPX Research DOM) */}
+              <div className="relative overflow-x-clip">
+                {effectiveSections.includes('surveys') && (activeSection === 'surveys' || hasMountedSurveys) && (
+                  <motion.div
+                    key="surveys-panel"
+                    aria-hidden={activeSection !== 'surveys'}
+                    initial={false}
+                    animate={
+                      activeSection === 'surveys'
+                        ? { opacity: 1, x: 0 }
+                        : { opacity: 0, x: 0 }
+                    }
+                    transition={
+                      prefersReducedMotion
+                        ? { duration: 0 }
+                        : { duration: 0.2, ease: [0.16, 1, 0.3, 1] }
+                    }
+                    className={activeSection === 'surveys' ? 'block' : 'hidden'}
+                  >
+                    <DisplayWrapper settings={user?.displaySettings?.['section.surveys']}>
+                      <Surveys
+                        onOpenSurvey={(url, id) => {
+                          const survey = surveys.find((s) => s.id === id);
+                          if (survey) {
+                            triggerGlobalPopup('survey', survey);
+                          } else {
+                            openSurvey(url, id);
+                          }
+                        }}
+                        surveys={surveys}
+                        internalSurveys={internalSurveys}
+                        onOpenInternalSurvey={(surveyId) => {
+                          const item = internalSurveys.find((s) => s.id === surveyId);
+                          if (item) {
+                            triggerGlobalPopup('survey', {
+                              id: item.id,
+                              title: item.title,
+                              reward: item.rewardP,
+                              exp: item.rewardXp,
+                              time: `${item.estimatedMinutes} min`,
+                              rating: 4.9,
+                              isInternal: true,
+                            });
+                          } else {
+                            setActiveInternalSurveyId(surveyId);
+                          }
+                        }}
+                        boost={user?.boost}
+                        displaySettings={user?.displaySettings}
+                        isAuthenticated={true}
+                        onRequireAuth={() => openAuth('login')}
+                        profileCompletenessPct={user?.profileCompletenessPct ?? 0}
+                        onGoToAccount={() => {
+                          setMeSubTab('account');
+                          navigateToSection('account');
+                        }}
+                        onboardingRequired={isOnboardingLocked}
+                        onboardingSurveyId={user?.onboardingSurveyId ?? null}
+                      />
+                    </DisplayWrapper>
+                  </motion.div>
                 )}
 
-                <motion.div
-                  className={`flex items-start will-change-transform ${
-                    isTransitioning ? 'pointer-events-none select-none' : ''
-                  }`}
-                  style={{ width: `${effectiveSections.length * 100}%` }}
-                  initial={false}
-                  animate={{ x: targetX }}
-                  transition={
-                    prefersReducedMotion
-                      ? { duration: 0 }
-                      : { type: 'spring', stiffness: 250, damping: 28, mass: 0.9 }
-                  }
-                  onAnimationComplete={(definition: { x?: string }) => {
-                    if (definition?.x && definition.x !== latestTargetXRef.current) {
-                      return;
+                {activeSection !== 'surveys' && (
+                  <motion.div
+                    key={activeSection}
+                    initial={prefersReducedMotion ? false : { opacity: 0, x: navDirection * 24 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    transition={
+                      prefersReducedMotion
+                        ? { duration: 0 }
+                        : { duration: 0.22, ease: [0.16, 1, 0.3, 1] }
                     }
-                    if (transitionTimerRef.current) {
-                      clearTimeout(transitionTimerRef.current);
-                      transitionTimerRef.current = null;
-                    }
-                    setIsTransitioning(false);
-                  }}
-                >
-                  {effectiveSections.map((secId, idx) => {
-                    const isCurrent = idx === activeIndex;
-                    return (
-                      <motion.div
-                        key={secId}
-                        aria-hidden={!isCurrent}
-                        inert={!isCurrent || isTransitioning ? true : undefined}
-                        style={{ width: `${100 / effectiveSections.length}%` }}
-                        animate={
-                          prefersReducedMotion
-                            ? { opacity: 1 }
-                            : {
-                                opacity: isCurrent ? 1 : isTransitioning ? 0.9 : 0.45,
-                                scale: isCurrent ? 1 : 0.985,
-                              }
-                        }
-                        transition={
-                          prefersReducedMotion
-                            ? { duration: 0 }
-                            : { duration: 0.24, ease: [0.16, 1, 0.3, 1] }
-                        }
-                        className={`shrink-0 min-w-0 ${
-                          !isCurrent ? 'max-h-[80vh] overflow-hidden pointer-events-none select-none' : ''
-                        }`}
-                      >
-                        {secId === 'surveys' && (
-                          <DisplayWrapper settings={user?.displaySettings?.['section.surveys']}>
-                            <Surveys
-                              onOpenSurvey={(url, id) => {
-                                const survey = surveys.find((s) => s.id === id);
-                                if (survey) {
-                                  triggerGlobalPopup('survey', survey);
-                                } else {
-                                  openSurvey(url, id);
-                                }
-                              }}
-                              surveys={surveys}
-                              internalSurveys={internalSurveys}
-                              onOpenInternalSurvey={(surveyId) => {
-                                const item = internalSurveys.find((s) => s.id === surveyId);
-                                if (item) {
-                                  triggerGlobalPopup('survey', {
-                                    id: item.id,
-                                    title: item.title,
-                                    reward: item.rewardP,
-                                    exp: item.rewardXp,
-                                    time: `${item.estimatedMinutes} min`,
-                                    rating: 4.9,
-                                    isInternal: true,
-                                  });
-                                } else {
-                                  setActiveInternalSurveyId(surveyId);
-                                }
-                              }}
-                              boost={user?.boost}
-                              displaySettings={user?.displaySettings}
-                              isAuthenticated={true}
-                              onRequireAuth={() => openAuth('login')}
-                              profileCompletenessPct={user?.profileCompletenessPct ?? 0}
-                              onGoToAccount={() => {
-                                setMeSubTab('account');
-                                navigateToSection('account');
-                              }}
-                              onboardingRequired={isOnboardingLocked}
-                              onboardingSurveyId={user?.onboardingSurveyId ?? null}
-                            />
-                          </DisplayWrapper>
-                        )}
+                  >
+                    {activeSection === 'arena' && effectiveSections.includes('arena') && (
+                      <DisplayWrapper settings={user?.displaySettings?.['section.arena']}>
+                        <Arena
+                          onNotify={showNotification}
+                          displaySettings={user?.displaySettings}
+                          userBalance={user?.balance ?? 0}
+                          onBalanceUpdated={(newBal) =>
+                            setUser((prev) => (prev ? { ...prev, balance: newBal } : prev))
+                          }
+                          onUserSync={refreshUserProfile}
+                          perks={perks}
+                          onClaimPerk={handleClaimIncentive}
+                        />
+                      </DisplayWrapper>
+                    )}
 
-                        {secId === 'arena' && (
-                          <DisplayWrapper settings={user?.displaySettings?.['section.arena']}>
-                            <Arena
-                              onNotify={showNotification}
-                              displaySettings={user?.displaySettings}
-                              userBalance={user?.balance ?? 0}
-                              onBalanceUpdated={(newBal) =>
-                                setUser((prev) => (prev ? { ...prev, balance: newBal } : prev))
-                              }
-                              onUserSync={refreshUserProfile}
-                              perks={perks}
-                              onClaimPerk={handleClaimIncentive}
-                            />
-                          </DisplayWrapper>
-                        )}
+                    {activeSection === 'social' && effectiveSections.includes('social') && (
+                      <DisplayWrapper settings={user?.displaySettings?.['section.social']}>
+                        <Social user={user} />
+                      </DisplayWrapper>
+                    )}
 
-                        {secId === 'social' && (
-                          <DisplayWrapper settings={user?.displaySettings?.['section.social']}>
-                            <Social user={user} />
-                          </DisplayWrapper>
-                        )}
+                    {activeSection === 'incentives' && effectiveSections.includes('incentives') && (
+                      <DisplayWrapper settings={user?.displaySettings?.['section.incentives']}>
+                        <Incentives perks={perks} onClaim={handleClaimIncentive} />
+                      </DisplayWrapper>
+                    )}
 
-                        {secId === 'incentives' && (
-                          <DisplayWrapper settings={user?.displaySettings?.['section.incentives']}>
-                            <Incentives perks={perks} onClaim={handleClaimIncentive} />
-                          </DisplayWrapper>
-                        )}
-
-                        {secId === 'account' && (
-                          <DisplayWrapper settings={user?.displaySettings?.['section.account']}>
-                            <MeSection
-                              user={user}
-                              isActive={activeSection === 'account'}
-                              subTab={meSubTab}
-                              onSubTabChange={setMeSubTab}
-                              onUserUpdated={(updatedUser) => {
-                                setUser(updatedUser);
-                                dataService.getSurveys().then(setSurveys).catch(() => {});
-                                dataService.getPerks().then(setPerks).catch(() => {});
-                              }}
-                              onNotify={showNotification}
-                            />
-                          </DisplayWrapper>
-                        )}
-                      </motion.div>
-                    );
-                  })}
-                </motion.div>
+                    {activeSection === 'account' && effectiveSections.includes('account') && (
+                      <DisplayWrapper settings={user?.displaySettings?.['section.account']}>
+                        <MeSection
+                          user={user}
+                          isActive={activeSection === 'account'}
+                          subTab={meSubTab}
+                          onSubTabChange={setMeSubTab}
+                          onUserUpdated={(updatedUser) => {
+                            setUser(updatedUser);
+                            dataService.getSurveys().then(setSurveys).catch(() => {});
+                            dataService.getPerks().then(setPerks).catch(() => {});
+                          }}
+                          onNotify={showNotification}
+                        />
+                      </DisplayWrapper>
+                    )}
+                  </motion.div>
+                )}
               </div>
             </main>
 

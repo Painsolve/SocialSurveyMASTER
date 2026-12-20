@@ -738,7 +738,7 @@ export default function Account({ user, isActive = true, onUserUpdated, onNotify
                   whileHover={{ scale: 1.02, backgroundColor: '#b500ff' }}
                   whileTap={{ scale: 0.95, backgroundColor: '#eb008b' }}
                   onClick={copyReferral}
-                  className="bg-[#eb008b]/80 text-white px-6 py-2 rounded-xl font-extrabold text-[0.7rem] transition-all flex items-center gap-2 backdrop-blur-md border border-white/10"
+                  className="bg-[#eb008b]/85 text-white px-6 py-2 rounded-xl font-extrabold text-[0.7rem] transition-colors flex items-center gap-2 border border-white/10"
                 >
                   <Copy size={14} />
                   COPY CODE

@@ -160,7 +160,7 @@ export default function Social({
                         leaderboard.map((entry) => (
                           <tr
                             key={`${entry.rank}-${entry.username}`}
-                            className={`transition-colors ${entry.isUser ? 'bg-[#eb008b]/10 backdrop-blur-sm' : 'hover:bg-white/5'}`}
+                            className={`transition-colors ${entry.isUser ? 'bg-[#eb008b]/12' : 'hover:bg-white/5'}`}
                           >
                             <td className="py-3 px-2 font-semibold font-mono tabular-nums">
                               {entry.rank === 1 ? '🥇 1' : entry.rank === 2 ? '🥈 2' : entry.rank === 3 ? '🥉 3' : `#${entry.rank}`}
@@ -276,7 +276,7 @@ export default function Social({
                             <tr
                               key={`${entry.rank}-${entry.userId}`}
                               className={`transition-colors ${
-                                entry.isUser ? 'bg-[#eb008b]/10 backdrop-blur-sm' : 'hover:bg-white/5'
+                                entry.isUser ? 'bg-[#eb008b]/12' : 'hover:bg-white/5'
                               }`}
                             >
                               <td className="py-3 px-2 font-semibold font-mono tabular-nums whitespace-nowrap">

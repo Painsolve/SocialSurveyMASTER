@@ -34,7 +34,7 @@ export default function BottomNav({ activeSection, setActiveSection, displaySett
   if (visibleItems.length === 0) return null;
 
   return (
-    <nav className="fixed bottom-5 left-1/2 -translate-x-1/2 w-[92%] max-w-[500px] min-h-[68px] glass-card rounded-[20px] flex justify-around items-center gap-1 px-2 py-1.5 z-[1000] md:static md:translate-x-0 md:w-fit md:max-w-full md:min-h-0 md:h-auto md:justify-center md:px-1.5 md:py-1 md:gap-1 md:rounded-[14px] md:bg-white/[0.03] md:border md:border-white/10 md:shadow-none md:backdrop-blur-none lg:px-2 lg:py-1.5 lg:gap-1.5 lg:rounded-[16px]">
+    <nav className="fixed bottom-5 left-1/2 -translate-x-1/2 w-[92%] max-w-[500px] min-h-[68px] glass-card backdrop-blur-md rounded-[20px] flex justify-around items-center gap-1 px-2 py-1.5 z-[1000] md:static md:translate-x-0 md:w-fit md:max-w-full md:min-h-0 md:h-auto md:justify-center md:px-1.5 md:py-1 md:gap-1 md:rounded-[14px] md:bg-white/[0.04] md:border md:border-white/10 md:shadow-none md:backdrop-blur-none lg:px-2 lg:py-1.5 lg:gap-1.5 lg:rounded-[16px]">
       {visibleItems.map((item) => {
         const Icon = item.icon;
         const isActive = activeSection === item.id;

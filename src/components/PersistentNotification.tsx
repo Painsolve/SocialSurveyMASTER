@@ -27,10 +27,10 @@ export default function PersistentNotification({ isOpen, message, type, onClose 
             initial={{ opacity: 0, scale: 0.9, x: '-50%', y: '-40%' }}
             animate={{ opacity: 1, scale: 1, x: '-50%', y: '-50%' }}
             exit={{ opacity: 0, scale: 0.9, x: '-50%', y: '-40%' }}
-            className={`fixed top-1/2 left-1/2 z-[5000] px-10 py-10 rounded-[40px] border font-black text-xl uppercase tracking-widest shadow-[0_0_60px_rgba(0,0,0,0.6)] backdrop-blur-3xl text-center flex flex-col items-center gap-8 max-w-md w-[90%] ${
+            className={`fixed top-1/2 left-1/2 z-[5000] px-10 py-10 rounded-[40px] border font-black text-xl uppercase tracking-widest shadow-[0_0_50px_rgba(0,0,0,0.65)] text-center flex flex-col items-center gap-8 max-w-md w-[90%] ${
               type === 'success' 
-                ? 'bg-[#00ff88]/15 border-[#00ff88]/40 text-[#00ff88]' 
-                : 'bg-[#b500ff]/15 border-[#b500ff]/40 text-white'
+                ? 'bg-[#072014]/95 border-[#00ff88]/40 text-[#00ff88]' 
+                : 'bg-[#1a0a2e]/95 border-[#b500ff]/40 text-white'
             }`}
             style={{
               boxShadow: type === 'success' ? '0 0 40px rgba(0, 255, 136, 0.1)' : '0 0 40px rgba(181, 0, 255, 0.1)'
