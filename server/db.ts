@@ -367,6 +367,9 @@ const CORE_SCHEMA_SQL = `
     access_mode TEXT NOT NULL DEFAULT 'browser_origin_fallback' CHECK (access_mode IN ('strict_gateway', 'browser_origin_fallback')),
     require_turnstile INTEGER NOT NULL DEFAULT 0,
     rate_limit_rpm INTEGER NOT NULL DEFAULT 120,
+    allow_registration INTEGER NOT NULL DEFAULT 1,
+    allow_login INTEGER NOT NULL DEFAULT 1,
+    sessions_revoked_at TEXT,
     onboarding_enabled INTEGER NOT NULL DEFAULT 0,
     onboarding_survey_id TEXT,
     onboarding_funding_source TEXT NOT NULL DEFAULT 'perks_pool',
@@ -1424,6 +1427,9 @@ export async function initDatabase(): Promise<void> {
     await ensureColumn('platforms', 'onboarding_enabled', `onboarding_enabled INTEGER NOT NULL DEFAULT 0`);
     await ensureColumn('platforms', 'onboarding_survey_id', `onboarding_survey_id TEXT`);
     await ensureColumn('platforms', 'onboarding_funding_source', `onboarding_funding_source TEXT NOT NULL DEFAULT 'perks_pool'`);
+    await ensureColumn('platforms', 'allow_registration', `allow_registration INTEGER NOT NULL DEFAULT 1`);
+    await ensureColumn('platforms', 'allow_login', `allow_login INTEGER NOT NULL DEFAULT 1`);
+    await ensureColumn('platforms', 'sessions_revoked_at', `sessions_revoked_at TEXT`);
     await ensureColumn('internal_surveys', 'is_onboarding', `is_onboarding INTEGER NOT NULL DEFAULT 0`);
     await ensureColumn('internal_surveys', 'onboarding_profile_mapping_json', `onboarding_profile_mapping_json TEXT NOT NULL DEFAULT '{}'`);
     await ensureColumn('platform_users', 'onboarding_completed', `onboarding_completed INTEGER NOT NULL DEFAULT 1`);

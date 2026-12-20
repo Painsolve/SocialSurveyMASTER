@@ -22,6 +22,9 @@ export interface PlatformRow {
   access_mode: PlatformAccessMode;
   require_turnstile: number;
   rate_limit_rpm: number;
+  allow_registration: number;
+  allow_login: number;
+  sessions_revoked_at: string | null;
   is_active: number;
 }
 
@@ -326,6 +329,25 @@ export async function requireUserAuth(req: RequestWithContext, res: Response, ne
     // Strict tenant isolation: token issued on `ss` cannot authenticate on `pp`
     if (claims.platformId !== req.platformId) {
       return sendError(res, req, 403, 'PLATFORM_MISMATCH', 'Token does not belong to this platform.');
+    }
+
+    if (req.platform?.sessions_revoked_at) {
+      const revokedMs = Date.parse(req.platform.sessions_revoked_at);
+      const tokenIssuedMs =
+        typeof claims.iatMs === 'number'
+          ? claims.iatMs
+          : typeof claims.iat === 'number'
+            ? claims.iat * 1000
+            : 0;
+      if (Number.isFinite(revokedMs) && tokenIssuedMs <= revokedMs) {
+        return sendError(
+          res,
+          req,
+          401,
+          'SESSION_REVOKED',
+          'All sessions for this platform were terminated by an administrator. Please sign in again.'
+        );
+      }
     }
 
     const user = (await db

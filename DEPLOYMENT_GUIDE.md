@@ -4,10 +4,10 @@ One source of truth (edited in AI Studio, synced to GitHub) automatically powers
 
 | Target | `main` branch (`APP_ENV=test`) | `live` branch (`APP_ENV=live`) | Hosting |
 | :--- | :--- | :--- | :--- |
-| **API** | `api-test.socialsurveys.co.uk` | `api.socialsurveys.co.uk` | Google Cloud Run (`Dockerfile`, `SERVE_STATIC=false`) |
-| **Landing UI** | `test.socialsurveys.co.uk` | `socialsurveys.co.uk` | Static CDN (`VITE_APP_TARGET=landing`) |
-| **User UI** | `app-test.socialsurveys.co.uk` | `app.socialsurveys.co.uk` | Static CDN (`VITE_APP_TARGET=user`) |
-| **Admin UI** | `administrator-test.socialsurveys.co.uk` | `administrator.socialsurveys.co.uk` | Static CDN (`VITE_APP_TARGET=admin`) |
+| **API** | `api-test.socialsurvey.co.uk` | `api.socialsurvey.co.uk` | Google Cloud Run (`Dockerfile`, `SERVE_STATIC=false`) |
+| **Landing UI** | `test.socialsurvey.co.uk` | `socialsurvey.co.uk` | Static CDN (`VITE_APP_TARGET=landing`) |
+| **User UI** | `app-test.socialsurvey.co.uk` | `app.socialsurvey.co.uk` | Static CDN (`VITE_APP_TARGET=user`) |
+| **Admin UI** | `admin-test.socialsurvey.co.uk` | `administrator.socialsurvey.co.uk` | Static CDN (`VITE_APP_TARGET=admin`) |
 
 Local dev / AI Studio preview continues to run with `VITE_APP_TARGET=all` (default) so User UI and `/admin` work together in one window.
 

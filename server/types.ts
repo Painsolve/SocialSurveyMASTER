@@ -96,6 +96,8 @@ export interface StaffClaims {
   role: StaffRole;
   assignedPlatforms: string[];
   type: 'staff';
+  iat?: number;
+  iatMs?: number;
   exp: number;
 }
 
@@ -104,6 +106,8 @@ export interface UserClaims {
   platformId: string;
   username: string;
   type: 'user';
+  iat?: number;
+  iatMs?: number;
   exp: number;
 }
 

@@ -12,6 +12,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Trash2,
+  Users,
 } from 'lucide-react';
 import { dataService } from '../../services/dataService';
 import type {
@@ -47,6 +48,10 @@ export default function PlatformSecurityPanel({
   const [accessMode, setAccessMode] = useState<PlatformAccessMode>('browser_origin_fallback');
   const [requireTurnstile, setRequireTurnstile] = useState(false);
   const [rateLimitRpm, setRateLimitRpm] = useState(120);
+  const [allowRegistration, setAllowRegistration] = useState(true);
+  const [allowLogin, setAllowLogin] = useState(true);
+  const [confirmRevokeSessions, setConfirmRevokeSessions] = useState(false);
+  const [revokingSessions, setRevokingSessions] = useState(false);
   const [savingPolicy, setSavingPolicy] = useState(false);
 
   const [newKeyLabel, setNewKeyLabel] = useState('');
@@ -66,6 +71,8 @@ export default function PlatformSecurityPanel({
       setAccessMode(platform.accessMode || 'browser_origin_fallback');
       setRequireTurnstile(Boolean(platform.requireTurnstile));
       setRateLimitRpm(Number(platform.rateLimitRpm || 120));
+      setAllowRegistration(platform.allowRegistration !== false);
+      setAllowLogin(platform.allowLogin !== false);
     }
   }, [platform]);
 
@@ -85,6 +92,7 @@ export default function PlatformSecurityPanel({
     setNewlyCreatedSecret(null);
     setRotateKeyId('');
     setConfirmRevokeId(null);
+    setConfirmRevokeSessions(false);
     loadKeys();
   }, [selectedPlatform]);
 
@@ -94,13 +102,17 @@ export default function PlatformSecurityPanel({
   const savedAccessMode: PlatformAccessMode = platform?.accessMode || 'browser_origin_fallback';
   const savedRequireTurnstile = Boolean(platform?.requireTurnstile);
   const savedRateLimitRpm = Number(platform?.rateLimitRpm || 120);
+  const savedAllowRegistration = platform?.allowRegistration !== false;
+  const savedAllowLogin = platform?.allowLogin !== false;
 
   const hasUnsavedPolicyChanges =
     canManageSecurity &&
     Boolean(platform) &&
     (accessMode !== savedAccessMode ||
       requireTurnstile !== savedRequireTurnstile ||
-      Number(rateLimitRpm) !== savedRateLimitRpm);
+      Number(rateLimitRpm) !== savedRateLimitRpm ||
+      allowRegistration !== savedAllowRegistration ||
+      allowLogin !== savedAllowLogin);
 
   const handleSavePolicy = async () => {
     if (!canManageSecurity) return;
@@ -110,9 +122,11 @@ export default function PlatformSecurityPanel({
         accessMode,
         requireTurnstile,
         rateLimitRpm: Math.max(10, Math.min(2000, Number(rateLimitRpm) || 120)),
+        allowRegistration,
+        allowLogin,
       });
       await onRefreshPlatforms();
-      onNotify(`Gateway policy updated for ${selectedPlatform.toUpperCase()}.`, 'success');
+      onNotify(`Access & gateway policy updated for ${selectedPlatform.toUpperCase()}.`, 'success');
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Failed to update security policy.', 'error');
     } finally {
@@ -124,6 +138,27 @@ export default function PlatformSecurityPanel({
     setAccessMode(savedAccessMode);
     setRequireTurnstile(savedRequireTurnstile);
     setRateLimitRpm(savedRateLimitRpm);
+    setAllowRegistration(savedAllowRegistration);
+    setAllowLogin(savedAllowLogin);
+  };
+
+  const handleRevokeAllSessions = async () => {
+    if (!canManageSecurity) return;
+    setRevokingSessions(true);
+    try {
+      const res = await dataService.revokePlatformSessions(selectedPlatform);
+      await onRefreshPlatforms();
+      setConfirmRevokeSessions(false);
+      const countNote =
+        typeof res.revokedSessionCount === 'number'
+          ? ` (${res.revokedSessionCount} active session${res.revokedSessionCount === 1 ? '' : 's'} revoked)`
+          : '';
+      onNotify(`${res.message || 'All user sessions have been revoked.'}${countNote}`, 'success');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Failed to revoke platform sessions.', 'error');
+    } finally {
+      setRevokingSessions(false);
+    }
   };
 
   const handleCreateKey = async (e: FormEvent) => {
@@ -306,6 +341,134 @@ export default function PlatformSecurityPanel({
           </div>
         </div>
       )}
+
+      {/* Access Controls & Emergency Killswitch Card */}
+      <div className="bg-[#0d0d14] border border-white/10 rounded-2xl p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between border-b border-white/10 pb-3 gap-2">
+          <div className="flex items-center gap-2">
+            <Users size={16} className="text-[#00ff88]" />
+            <div>
+              <h4 className="text-xs font-extrabold uppercase tracking-wider text-white">
+                Platform Access Gates &amp; Emergency Killswitch
+              </h4>
+              <p className="text-[0.65rem] text-gray-400">
+                Control user onboarding and authentication gates or immediately terminate active sessions for {selectedPlatform.toUpperCase()}.
+              </p>
+            </div>
+          </div>
+          {platform?.sessionsRevokedAt && (
+            <span className="text-[0.6rem] font-mono text-gray-400 bg-black/40 border border-white/10 px-2 py-1 rounded-lg">
+              Last Killswitch: {new Date(platform.sessionsRevokedAt).toLocaleString()}
+            </span>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          {/* Allow Registrations */}
+          <div className="bg-black/40 border border-white/10 rounded-xl p-4 flex flex-col justify-between space-y-3">
+            <div>
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-extrabold uppercase text-white">New Registrations</span>
+                <span
+                  className={`text-[0.6rem] font-mono font-bold px-2 py-0.5 rounded-full ${
+                    allowRegistration
+                      ? 'bg-[#00ff88]/15 text-[#00ff88] border border-[#00ff88]/30'
+                      : 'bg-red-500/15 text-red-400 border border-red-500/30'
+                  }`}
+                >
+                  {allowRegistration ? 'OPEN' : 'CLOSED'}
+                </span>
+              </div>
+              <p className="text-[0.65rem] text-gray-400 mt-1">
+                Allow new visitors to register accounts. When toggled off, registration attempts are rejected with 403.
+              </p>
+            </div>
+            <label className="flex items-center gap-2.5 cursor-pointer pt-1">
+              <input
+                type="checkbox"
+                disabled={!canManageSecurity}
+                checked={allowRegistration}
+                onChange={(e) => setAllowRegistration(e.target.checked)}
+                className="accent-[#00ff88]"
+              />
+              <span className="text-xs font-bold text-gray-300">Allow New User Signups</span>
+            </label>
+          </div>
+
+          {/* Allow Logins */}
+          <div className="bg-black/40 border border-white/10 rounded-xl p-4 flex flex-col justify-between space-y-3">
+            <div>
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-extrabold uppercase text-white">User Logins</span>
+                <span
+                  className={`text-[0.6rem] font-mono font-bold px-2 py-0.5 rounded-full ${
+                    allowLogin
+                      ? 'bg-[#00ff88]/15 text-[#00ff88] border border-[#00ff88]/30'
+                      : 'bg-red-500/15 text-red-400 border border-red-500/30'
+                  }`}
+                >
+                  {allowLogin ? 'ACTIVE' : 'PAUSED'}
+                </span>
+              </div>
+              <p className="text-[0.65rem] text-gray-400 mt-1">
+                Allow existing users to log in and renew session tokens. When disabled, logins and refreshes are blocked.
+              </p>
+            </div>
+            <label className="flex items-center gap-2.5 cursor-pointer pt-1">
+              <input
+                type="checkbox"
+                disabled={!canManageSecurity}
+                checked={allowLogin}
+                onChange={(e) => setAllowLogin(e.target.checked)}
+                className="accent-[#00d4ff]"
+              />
+              <span className="text-xs font-bold text-gray-300">Allow User Sign-Ins</span>
+            </label>
+          </div>
+        </div>
+
+        {/* Emergency Killswitch Action */}
+        <div className="bg-red-500/10 border border-red-500/25 rounded-xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex items-center gap-1.5 text-red-400 font-extrabold text-xs uppercase tracking-wider">
+              <ShieldAlert size={15} /> Emergency Session Killswitch
+            </div>
+            <p className="text-[0.68rem] text-gray-300">
+              Forcibly terminate all active user sessions and refresh tokens on <strong className="text-white">{selectedPlatform.toUpperCase()}</strong>. Logged-in users will be signed out on their next action.
+            </p>
+          </div>
+
+          {confirmRevokeSessions ? (
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={revokingSessions}
+                onClick={handleRevokeAllSessions}
+                className="px-3.5 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-black uppercase tracking-wider transition-colors disabled:opacity-50"
+              >
+                {revokingSessions ? 'Terminating...' : 'Confirm Revoke All'}
+              </button>
+              <button
+                type="button"
+                disabled={revokingSessions}
+                onClick={() => setConfirmRevokeSessions(false)}
+                className="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-gray-300 text-xs font-bold uppercase transition-colors"
+              >
+                Cancel
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              disabled={!canManageSecurity}
+              onClick={() => setConfirmRevokeSessions(true)}
+              className="px-4 py-2.5 rounded-xl bg-red-500/20 hover:bg-red-500/30 border border-red-500/40 text-red-300 text-xs font-extrabold uppercase tracking-wider transition-colors shrink-0 disabled:opacity-50 flex items-center gap-2"
+            >
+              <Trash2 size={13} /> Revoke All Active Sessions
+            </button>
+          )}
+        </div>
+      </div>
 
       {/* Policy & New Key Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -596,8 +759,8 @@ X-Platform-Signature: HMAC_SHA256(secret, "{METHOD}\\n{originalUrl}\\n{timestamp
 
       <FloatingSaveBar
         visible={hasUnsavedPolicyChanges}
-        subtitle={`${selectedPlatform.toUpperCase()} Gateway Access & Rate Policy`}
-        saveLabel="Save Gateway Policy"
+        subtitle={`${selectedPlatform.toUpperCase()} Access Gates, Gateway & Rate Policy`}
+        saveLabel="Save Access & Policy"
         savingLabel="Saving Policy..."
         saving={savingPolicy}
         saveDisabled={accessMode === 'strict_gateway' && !hasActiveKey}
