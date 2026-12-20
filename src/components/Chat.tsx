@@ -89,7 +89,7 @@ export default function Chat({ isAuthenticated, settings, onNotify }: ChatProps)
         title={isDisabled ? settings?.unlockRequirement || 'Chat disabled' : 'Global Comms'}
         className={`fixed bottom-[100px] right-5 w-12 h-12 rounded-full flex items-center justify-center z-[999] transition-colors ${
           isDisabled
-            ? 'bg-white/10 border border-white/15 text-gray-400 backdrop-blur-md cursor-not-allowed'
+            ? 'bg-[#1a1a22]/90 border border-white/15 text-gray-400 cursor-not-allowed'
             : 'bg-[#eb008b] text-white shadow-[0_0_20px_rgba(235,0,139,0.4)]'
         }`}
       >
@@ -102,9 +102,9 @@ export default function Chat({ isAuthenticated, settings, onNotify }: ChatProps)
             initial={{ opacity: 0, y: 20, scale: 0.95 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 20, scale: 0.95 }}
-            className="fixed bottom-[160px] right-5 left-5 md:left-auto md:w-[320px] h-[50vh] md:h-[450px] glass-card-purple rounded-[20px] flex flex-col z-[1001] overflow-hidden"
+            className="fixed bottom-[160px] right-5 left-5 md:left-auto md:w-[320px] h-[50vh] md:h-[450px] glass-card-purple backdrop-blur-md rounded-[20px] flex flex-col z-[1001] overflow-hidden"
           >
-            <div className="bg-[#b500ff]/20 backdrop-blur-md p-3 font-extrabold text-[0.7rem] uppercase tracking-widest flex justify-between items-center border-b border-[#b500ff]/20">
+            <div className="bg-[#b500ff]/20 p-3 font-extrabold text-[0.7rem] uppercase tracking-widest flex justify-between items-center border-b border-[#b500ff]/20">
               <span>Global Comms</span>
               <div className="flex gap-1 items-center">
                 <div className="w-2 h-2 rounded-full bg-[#00ff88] animate-pulse" />

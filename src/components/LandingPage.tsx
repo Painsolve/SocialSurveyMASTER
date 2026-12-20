@@ -42,7 +42,7 @@ export default function LandingPage({ onGetStarted, onSignIn }: LandingPageProps
         animate={{ opacity: 1, y: 0 }}
         className="glass-card-purple rounded-[28px] p-8 md:p-14 text-center relative overflow-hidden border border-[#b500ff]/30"
       >
-        <div className="absolute -top-24 left-1/2 -translate-x-1/2 w-80 h-80 bg-[#eb008b]/20 rounded-full blur-[110px] pointer-events-none" />
+        <div className="absolute -top-28 left-1/2 -translate-x-1/2 w-[28rem] h-[28rem] bg-[radial-gradient(circle,rgba(235,0,139,0.22)_0%,transparent_70%)] rounded-full pointer-events-none" />
 
         <div className="relative z-10 max-w-2xl mx-auto space-y-6">
           <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-black/40 border border-[#00d4ff]/30 text-[#00d4ff] text-[0.65rem] font-extrabold uppercase tracking-widest">

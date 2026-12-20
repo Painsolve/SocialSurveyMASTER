@@ -19,15 +19,15 @@
 
 @layer utilities {
   .glass-card {
-    @apply bg-white/[0.03] backdrop-blur-xl border border-white/10 shadow-[0_8px_32px_0_rgba(0,0,0,0.37)];
+    @apply bg-[#0c0c12]/85 border border-white/10 shadow-[0_6px_20px_rgba(0,0,0,0.35)];
   }
   
   .glass-card-purple {
-    @apply bg-[#b500ff]/5 backdrop-blur-xl border border-[#b500ff]/20 shadow-[0_0_25px_rgba(181,0,255,0.15)];
+    @apply bg-[#150824]/88 border border-[#b500ff]/25 shadow-[0_0_18px_rgba(181,0,255,0.12)];
   }
   
   .glass-card-pink {
-    @apply bg-[#eb008b]/5 backdrop-blur-xl border border-[#eb008b]/20 shadow-[0_0_25px_rgba(235,0,139,0.15)];
+    @apply bg-[#200718]/88 border border-[#eb008b]/25 shadow-[0_0_18px_rgba(235,0,139,0.12)];
   }
 }
 

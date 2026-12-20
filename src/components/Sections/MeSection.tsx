@@ -211,18 +211,6 @@ export default function MeSection({
             )}
           </AnimatePresence>
         </div>
-
-        {user && (
-          <div className="hidden sm:flex items-center gap-3 text-xs text-gray-400 font-mono tabular-nums">
-            <span>
-              LVL <strong className="text-white">{user.level}</strong>
-            </span>
-            <span className="text-gray-600">&middot;</span>
-            <span>
-              <strong className="text-[#00d4ff]">{user.xp.toLocaleString()}</strong> XP
-            </span>
-          </div>
-        )}
       </div>
 
       {/* Active Sub-View Wrapped with Display Control */}

@@ -34,13 +34,28 @@ const Countdown = ({ expiresAt }: { expiresAt: string }) => {
 
   useEffect(() => {
     const target = new Date(expiresAt).getTime();
+    let timerId: ReturnType<typeof setTimeout> | null = null;
+    let cancelled = false;
+
+    const clearTimer = () => {
+      if (timerId) {
+        clearTimeout(timerId);
+        timerId = null;
+      }
+    };
+
+    const scheduleNext = (diff: number) => {
+      clearTimer();
+      if (cancelled || diff <= 0 || document.visibilityState === 'hidden') return;
+      const delay = diff > 24 * 60 * 60 * 1000 ? 60_000 : 1_000;
+      timerId = setTimeout(update, delay);
+    };
 
     const update = () => {
-      const now = new Date().getTime();
-      const diff = target - now;
-
+      const diff = target - Date.now();
       if (diff <= 0) {
         setTimeLeft('EXPIRED');
+        clearTimer();
         return;
       }
 
@@ -50,11 +65,24 @@ const Countdown = ({ expiresAt }: { expiresAt: string }) => {
       const s = Math.floor((diff % (1000 * 60)) / 1000);
 
       setTimeLeft(d > 0 ? `${d}d ${h}h ${m}m` : `${h}h ${m}m ${s}s`);
+      scheduleNext(diff);
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        update();
+      } else {
+        clearTimer();
+      }
     };
 
     update();
-    const interval = setInterval(update, 1000);
-    return () => clearInterval(interval);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      cancelled = true;
+      clearTimer();
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
   }, [expiresAt]);
 
   return (
@@ -77,11 +105,11 @@ export default function IncentiveCard({ perk, onClaim }: IncentiveCardProps) {
     >
       {/* Reward Badges */}
       <div className="absolute top-3 right-3 flex flex-col gap-1 items-end">
-        <span className="bg-[#00ff88]/15 text-[#00ff88] px-2 py-1 rounded-md text-[0.65rem] font-extrabold border border-[#00ff88]/30 backdrop-blur-sm">
+        <span className="bg-[#00ff88]/15 text-[#00ff88] px-2 py-1 rounded-md text-[0.65rem] font-extrabold border border-[#00ff88]/30">
           P{perk.reward.toLocaleString()}
         </span>
         {perk.exp > 0 && (
-          <span className="bg-[#00d4ff]/15 text-[#00d4ff] px-2 py-1 rounded-md text-[0.65rem] font-extrabold border border-[#00d4ff]/30 backdrop-blur-sm">
+          <span className="bg-[#00d4ff]/15 text-[#00d4ff] px-2 py-1 rounded-md text-[0.65rem] font-extrabold border border-[#00d4ff]/30">
             {perk.exp}XP
           </span>
         )}
@@ -89,7 +117,7 @@ export default function IncentiveCard({ perk, onClaim }: IncentiveCardProps) {
 
       {/* Header */}
       <div className="flex items-center gap-3 mb-2 pr-16">
-        <div className="bg-[#b500ff]/20 p-2 rounded-lg text-[#b500ff] backdrop-blur-md border border-[#b500ff]/30 shrink-0">
+        <div className="bg-[#b500ff]/20 p-2 rounded-lg text-[#b500ff] border border-[#b500ff]/30 shrink-0">
           <Icon size={20} />
         </div>
         <div className="flex flex-col min-w-0">
@@ -178,7 +206,7 @@ export default function IncentiveCard({ perk, onClaim }: IncentiveCardProps) {
           whileHover={{ scale: 1.02, backgroundColor: '#00d4ff' }}
           whileTap={{ scale: 0.95, backgroundColor: '#00ff88' }}
           onClick={() => onClaim(perk.reward, perk.exp || 0, perk.id)}
-          className="w-full bg-[#00ff88]/85 text-black py-2 rounded-xl font-extrabold text-[0.7rem] transition-all duration-300 backdrop-blur-md border border-white/10"
+          className="w-full bg-[#00ff88]/90 text-black py-2 rounded-xl font-extrabold text-[0.7rem] transition-colors duration-200 border border-white/10"
         >
           CLAIM P{perk.reward.toLocaleString()} {perk.exp > 0 ? `+ ${perk.exp}XP` : ''}
         </motion.button>

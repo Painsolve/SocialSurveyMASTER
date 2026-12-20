@@ -207,7 +207,7 @@ export default function Surveys({
           {!onboardingRequired && (
             <DisplayWrapper settings={displaySettings?.['feature.survey_boost']}>
               <div
-                className={`flex items-center gap-2 backdrop-blur-md px-3.5 py-2 rounded-xl border whitespace-nowrap shrink-0 ${
+                className={`flex items-center gap-2 px-3.5 py-2 rounded-xl border whitespace-nowrap shrink-0 ${
                   hasActiveBoost
                     ? 'bg-[#00ff88]/10 border-[#00ff88]/40 text-[#00ff88]'
                     : 'bg-black/20 border-[#b500ff]/30 text-gray-400'
@@ -304,7 +304,7 @@ export default function Surveys({
                     whileHover={{ scale: 1.02, backgroundColor: '#eb008b' }}
                     whileTap={{ scale: 0.95, backgroundColor: '#b500ff' }}
                     onClick={() => handleStart(survey)}
-                    className="w-full min-h-[44px] bg-[#b500ff]/80 text-white py-2.5 rounded-xl font-extrabold text-[0.7rem] transition-all duration-300 backdrop-blur-md border border-white/10"
+                    className="w-full min-h-[44px] bg-[#b500ff]/85 text-white py-2.5 rounded-xl font-extrabold text-[0.7rem] transition-colors duration-200 border border-white/10"
                   >
                     {onboardingRequired ? 'START ONBOARDING SURVEY' : 'START SURVEY'}
                   </motion.button>
