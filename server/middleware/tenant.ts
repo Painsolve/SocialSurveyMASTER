@@ -87,13 +87,7 @@ export async function attachRequestContext(req: RequestWithContext, res: Respons
       return next();
     }
 
-    // 2. Core cross-platform host (api.<domain>)
-    if (rawHost.startsWith('api.')) {
-      req.scope = 'core';
-      return next();
-    }
-
-    // 3. Exact registered platform host (e.g. ss.api.socialsurvey.co.uk) or <platform>.api.<domain>
+    // 2. Exact registered platform host (e.g. ss.api.socialsurvey.co.uk) or <platform>.api.<domain>
     const matchedByHost = platforms.find((p) => p.api_host.toLowerCase() === rawHost);
     const hostPrefix = rawHost.includes('.api.') ? rawHost.split('.')[0] : '';
     const matchedByPrefix = hostPrefix ? platforms.find((p) => p.id === hostPrefix) : undefined;
@@ -110,7 +104,7 @@ export async function attachRequestContext(req: RequestWithContext, res: Respons
       return next();
     }
 
-    // 4. Single-host preview/dev fallback (localhost / *.run.app): route by path or X-Platform-Id
+    // 3. Unified API host / single-host preview/dev fallback (api.<domain> / localhost / *.run.app): route by path or X-Platform-Id
     if (req.path.startsWith('/v1/staff') || req.path.startsWith('/v1/admin')) {
       req.scope = 'admin';
       return next();

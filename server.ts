@@ -65,9 +65,10 @@ async function startServer() {
         const isLocal = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(normalizedOrigin);
         const isRunApp = /^https:\/\/[a-z0-9-]+\.run\.app$/i.test(normalizedOrigin);
         const isPagesDev = /^https:\/\/[a-z0-9-]+\.pages\.dev$/i.test(normalizedOrigin);
+        const isTestCustomDomain = /^https:\/\/(test|[a-z0-9-]+-test)\.socialsurvey\.co\.uk$/i.test(normalizedOrigin);
         const originPermitted = isLiveEnv()
           ? allowedOrigins.has(normalizedOrigin)
-          : allowedOrigins.has(normalizedOrigin) || isLocal || isRunApp || isPagesDev;
+          : allowedOrigins.has(normalizedOrigin) || isLocal || isRunApp || isPagesDev || isTestCustomDomain;
 
         if (originPermitted) {
           res.setHeader('Access-Control-Allow-Origin', origin);
