@@ -739,7 +739,7 @@ export default function PlatformFinanceStudio({
           row.masterDeltaP,
           row.userDeltaP,
           poolSummary,
-          row.platformEarnedP,
+          row.entryType === 'arena_rake' ? 0 : row.platformEarnedP,
           row.masterBalanceAfterP,
           row.username ?? '',
           row.staffName ?? '',
@@ -2107,7 +2107,7 @@ export default function PlatformFinanceStudio({
                         {row.userDeltaP === 0 ? '—' : formatPoints(row.userDeltaP, sym, true)}
                       </td>
                       <td className="py-2.5 pr-3 text-right font-mono tabular-nums text-[#eb008b] whitespace-nowrap">
-                        {row.platformEarnedP > 0 ? formatPoints(row.platformEarnedP, sym, true) : '—'}
+                        {row.entryType !== 'arena_rake' && row.platformEarnedP > 0 ? formatPoints(row.platformEarnedP, sym, true) : '—'}
                       </td>
                       <td className="py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
                         <span className="text-white font-bold block">{formatPoints(row.masterBalanceAfterP, sym)}</span>

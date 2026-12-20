@@ -1486,7 +1486,10 @@ export default function Arena({
             if (dailyCap > 0) {
               const todayPrefix = new Date().toISOString().slice(0, 10);
               const todayEntries = (overview.myEntries ?? []).filter(
-                (e) => e.status !== 'refunded' && e.createdAt.slice(0, 10) === todayPrefix
+                (e) =>
+                  e.status !== 'refunded' &&
+                  e.createdAt.slice(0, 10) === todayPrefix &&
+                  (e.modeId ? e.modeId === mode.id : e.modeTitle === mode.title)
               );
               const hasCurrentEntry = todayEntries.some((e) => e.id === submitResult.entry.id);
               const effectiveDailyCount = todayEntries.length + (hasCurrentEntry ? 0 : 1);

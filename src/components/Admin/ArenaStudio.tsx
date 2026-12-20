@@ -1784,7 +1784,7 @@ export default function ArenaStudio({
                   <div className="flex items-center gap-1.5 text-[0.65rem] text-gray-400">
                     <span className="flex items-center gap-1">
                       <span>Daily Cap</span>
-                      <InfoHint label="Daily Cap info" text="Maximum total non-refunded Arena entries a single player can make per UTC calendar day (1–200)." />
+                      <InfoHint label="Daily Cap info" text="Maximum non-refunded entries a single player can make in this competition mode per UTC calendar day (1–200)." />
                     </span>
                     <NumericInput
                       min={1}

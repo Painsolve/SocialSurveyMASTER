@@ -1189,7 +1189,7 @@ async function buildAdminDailySeries(params: {
       `SELECT
         substr(created_at, 1, 10) AS day,
         COALESCE(SUM(CASE WHEN user_delta_p > 0 THEN user_delta_p ELSE 0 END), 0) AS user_earned,
-        COALESCE(SUM(platform_earned_p), 0) AS platform_earned
+        COALESCE(SUM(CASE WHEN entry_type IN ('third_party_revenue', 'third_party_screenout', 'third_party_reversal') THEN platform_earned_p ELSE 0 END), 0) AS platform_earned
        FROM platform_financial_ledger
        ${finWhereSql}
        GROUP BY day`
@@ -1292,7 +1292,7 @@ export async function getPlatformAnalyticsSnapshot(
     .prepare(
       `SELECT COALESCE(SUM(platform_earned_p), 0) AS total
        FROM platform_financial_ledger
-       WHERE platform_id = ? ${sinceIso ? 'AND created_at >= ?' : ''}`
+       WHERE platform_id = ? AND entry_type IN ('third_party_revenue', 'third_party_screenout', 'third_party_reversal') ${sinceIso ? 'AND created_at >= ?' : ''}`
     )
     .get(...(sinceIso ? [platformId, sinceIso] : [platformId]))) as { total: number };
 
@@ -1469,7 +1469,7 @@ export async function getGlobalAnalyticsSnapshot(rawTimeframe?: unknown): Promis
     .prepare(
       `SELECT COALESCE(SUM(platform_earned_p), 0) AS total
        FROM platform_financial_ledger
-       ${sinceIso ? 'WHERE created_at >= ?' : ''}`
+       WHERE entry_type IN ('third_party_revenue', 'third_party_screenout', 'third_party_reversal') ${sinceIso ? 'AND created_at >= ?' : ''}`
     )
     .get(...(sinceIso ? [sinceIso] : []))) as { total: number };
 

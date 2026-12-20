@@ -2230,14 +2230,28 @@ export async function enterArenaTournamentCore(params: {
     throw new ArenaCoreError(409, 'BRACKET_ENTRY_CAP', `Maximum ${maxPerBracket} entry allowed per user in this room.`);
   }
 
+  const modeId = String(tRow.mode_id);
   const dailyCap = Number(tRow.daily_user_entry_cap ?? 20);
   if (dailyCap > 0) {
     const todayPrefix = new Date().toISOString().slice(0, 10);
     const dailyCountRow = (await db
-      .prepare(`SELECT COUNT(*) AS count FROM arena_entries WHERE platform_id = ? AND user_id = ? AND status != 'refunded' AND substr(created_at, 1, 10) = ?`)
-      .get(platformId, userId, todayPrefix)) as { count: number | string };
+      .prepare(`
+        SELECT COUNT(*) AS count
+        FROM arena_entries e
+        JOIN arena_tournaments t ON t.id = e.tournament_id
+        WHERE e.platform_id = ?
+          AND e.user_id = ?
+          AND t.mode_id = ?
+          AND e.status != 'refunded'
+          AND substr(e.created_at, 1, 10) = ?
+      `)
+      .get(platformId, userId, modeId, todayPrefix)) as { count: number | string };
     if (Number(dailyCountRow?.count ?? 0) >= dailyCap) {
-      throw new ArenaCoreError(409, 'DAILY_ENTRY_CAP', `Daily competition entry limit (${dailyCap}) reached for today.`);
+      throw new ArenaCoreError(
+        409,
+        'DAILY_ENTRY_CAP',
+        `Daily entry limit (${dailyCap}) reached for ${String(tRow.mode_title || 'this mode')} today.`
+      );
     }
   }
 
