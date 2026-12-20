@@ -43,6 +43,7 @@ import { DEFAULT_TILE_BLITZ_RULES, normalizeTileBlitzRules } from '../../../shar
 import AdminReplayViewerModal from './AdminReplayViewerModal';
 import InfoHint from './InfoHint';
 import MarkdownRenderer from '../Common/MarkdownRenderer';
+import NumericInput, { NumericScopeProvider, useNumericValidationScope } from './NumericInput';
 
 interface ArenaStudioProps {
   selectedPlatform: string;
@@ -248,6 +249,15 @@ export default function ArenaStudio({
   const [legalReconsent, setLegalReconsent] = useState<boolean>(true);
   const [previewTierId, setPreviewTierId] = useState<string>('');
 
+  const modeScope = useNumericValidationScope();
+  const tierScope = useNumericValidationScope();
+  const sweepScope = useNumericValidationScope();
+  const antiCheatScope = useNumericValidationScope();
+  const [modeResetTick, setModeResetTick] = useState(0);
+  const [tierRowResetTick, setTierRowResetTick] = useState(0);
+  const [sweepResetTick, setSweepResetTick] = useState(0);
+  const [antiCheatResetTick, setAntiCheatResetTick] = useState(0);
+
   const applySnapshot = (data: AdminArenaStudioSnapshot) => {
     setSnapshot(data);
     setMinInputIntervalMs(data.governance.minInputIntervalMs);
@@ -257,6 +267,10 @@ export default function ArenaStudio({
     setExtraGraceBufferSec(data.governance.extraGraceBufferSec ?? 0);
     setExpiredPlayingEntryPolicy(data.governance.expiredPlayingEntryPolicy ?? 'auto_submit_checkpoint');
     setAutoSettleAfterReplayReview(data.governance.autoSettleAfterReplayReview ?? true);
+    setModeResetTick((t) => t + 1);
+    setTierRowResetTick((t) => t + 1);
+    setSweepResetTick((t) => t + 1);
+    setAntiCheatResetTick((t) => t + 1);
 
     const activeGame =
       data.games.find((g) => g.id === selectedGameId) ?? data.games[0] ?? null;
@@ -486,13 +500,16 @@ export default function ArenaStudio({
   }, [parsedTileBlitzRules, modeDraft?.ruleOverrides]);
 
   const patchModeTileBlitzRule = (patch: Record<string, unknown>) => {
-    if (!modeDraft) return;
-    setModeDraft({
-      ...modeDraft,
-      ruleOverrides: {
-        ...effectiveModeTileBlitzRules,
-        ...patch,
-      },
+    setModeDraft((prev) => {
+      if (!prev) return prev;
+      const base = normalizeTileBlitzRules(parsedTileBlitzRules, prev.ruleOverrides ?? {});
+      return {
+        ...prev,
+        ruleOverrides: {
+          ...base,
+          ...patch,
+        },
+      };
     });
   };
 
@@ -528,15 +545,20 @@ export default function ArenaStudio({
 
   const handleSaveMode = async () => {
     if (!modeDraft || !selectedGame || !canManageArena) return;
+    if (!modeScope.validateOrNotify(onNotify)) return;
+    const isSolo = modeDraft.format === 'solo_pve_ladder';
+    const isDuel = modeDraft.format === 'duel_1v1_live' || modeDraft.format === 'duel_1v1_async';
+    if (!isSolo && !isDuel && modeDraft.maxEntrants < modeDraft.minEntrants) {
+      onNotify('Max Entrants cannot be less than Min Entrants.', 'error');
+      return;
+    }
     setBusy(true);
     try {
-      const isSolo = modeDraft.format === 'solo_pve_ladder';
-      const isDuel = modeDraft.format === 'duel_1v1_live' || modeDraft.format === 'duel_1v1_async';
       const payload = {
         ...modeDraft,
         gameId: selectedGame.id,
         minEntrants: isSolo ? 1 : isDuel ? 2 : Math.max(2, modeDraft.minEntrants),
-        maxEntrants: isSolo ? 1 : isDuel ? 2 : Math.max(isSolo ? 1 : 2, modeDraft.maxEntrants),
+        maxEntrants: isSolo ? 1 : isDuel ? 2 : Math.max(modeDraft.minEntrants, Math.max(2, modeDraft.maxEntrants)),
         earlyCapBehavior: isSolo || isDuel ? 'settle_immediately' : modeDraft.earlyCapBehavior,
         underMinimumPolicy: isSolo ? 'sponsor_and_settle' : modeDraft.underMinimumPolicy,
         maxEntriesPerUserBracket: isDuel ? 1 : modeDraft.maxEntriesPerUserBracket,
@@ -573,6 +595,7 @@ export default function ArenaStudio({
 
   const handleSaveTier = async () => {
     if (!tierDraft || !canManageArena) return;
+    if (!tierScope.validateOrNotify(onNotify)) return;
     setBusy(true);
     try {
       const isSolo = selectedMode?.format === 'solo_pve_ladder';
@@ -679,6 +702,7 @@ export default function ArenaStudio({
 
   const handleSaveAntiCheat = async () => {
     if (!canManageArena) return;
+    if (!antiCheatScope.validateOrNotify(onNotify)) return;
     setBusy(true);
     try {
       const res = await dataService.updateAdminArenaGovernance(selectedPlatform, {
@@ -696,6 +720,7 @@ export default function ArenaStudio({
 
   const handleSaveSweepPolicy = async () => {
     if (!canManageArena) return;
+    if (!sweepScope.validateOrNotify(onNotify)) return;
     setBusy(true);
     try {
       const res = await dataService.updateAdminArenaGovernance(selectedPlatform, {
@@ -1467,6 +1492,7 @@ export default function ArenaStudio({
             </div>
 
             {modeDraft && (
+              <NumericScopeProvider scope={modeScope}>
               <div className="pt-3 border-t border-white/10 space-y-2.5 text-xs">
                 <span className="text-[0.6rem] uppercase font-bold text-gray-400 block">
                   {modeDraft.id ? 'Edit Competition Mode' : 'Create Competition Mode'}
@@ -1510,6 +1536,7 @@ export default function ArenaStudio({
                           autoSpawnEnabled: nextIsSolo ? true : modeDraft.autoSpawnEnabled,
                           maxEntriesPerUserBracket: nextIsDuel ? 1 : modeDraft.maxEntriesPerUserBracket,
                         });
+                        setModeResetTick((t) => t + 1);
                       }}
                       className="w-full bg-black/40 border border-white/10 rounded-lg px-2 py-1.5 text-xs text-white outline-none"
                     >
@@ -1531,11 +1558,14 @@ export default function ArenaStudio({
                       <span>Lifetime (sec)</span>
                       <InfoHint label="Lifetime info" text="How long entries stay open after room spawn (min 60s; e.g. 21600 = 6 hours). Registration closes at Opens + Lifetime." />
                     </label>
-                    <input
-                      type="number"
+                    <NumericInput
                       min={60}
+                      label="Mode Lifetime (sec)"
+                      resetToken={`${modeDraft.id ?? 'new'}-${modeDraft.format}-${modeResetTick}`}
                       value={modeDraft.windowDurationSec}
-                      onChange={(e) => setModeDraft({ ...modeDraft, windowDurationSec: Number(e.target.value) })}
+                      onChangeValue={(val) =>
+                        setModeDraft((prev) => (prev ? { ...prev, windowDurationSec: val } : prev))
+                      }
                       className="w-full bg-black/40 border border-white/10 rounded-lg px-2 py-1.5 text-xs font-mono text-white outline-none"
                     />
                   </div>
@@ -1544,12 +1574,15 @@ export default function ArenaStudio({
                       <span>Buffer (sec)</span>
                       <InfoHint label="Settlement Buffer info" text="Extra seconds added after registration closes before the auto-settlement sweeper settles or refunds the room (Submission Deadline = Lifetime + Buffer)." />
                     </label>
-                    <input
-                      type="number"
+                    <NumericInput
                       min={0}
                       max={3600}
+                      label="Settlement Buffer (sec)"
+                      resetToken={`${modeDraft.id ?? 'new'}-${modeDraft.format}-${modeResetTick}`}
                       value={modeDraft.settlementBufferSec}
-                      onChange={(e) => setModeDraft({ ...modeDraft, settlementBufferSec: Number(e.target.value) })}
+                      onChangeValue={(val) =>
+                        setModeDraft((prev) => (prev ? { ...prev, settlementBufferSec: val } : prev))
+                      }
                       className="w-full bg-black/40 border border-white/10 rounded-lg px-2 py-1.5 text-xs font-mono text-white outline-none"
                     />
                   </div>
@@ -1616,19 +1649,23 @@ export default function ArenaStudio({
                         <span>Target Score Objective (Pts)</span>
                         <InfoHint label="Target Score Goal info" text="Score threshold required to beat this solo challenge and unlock the objective reward. Set to 0 for open high-score ladder." />
                       </label>
-                      <input
-                        type="number"
+                      <NumericInput
                         min={0}
-                        step={500}
+                        label="Target Score Objective"
+                        resetToken={`${modeDraft.id ?? 'new'}-${modeDraft.format}-${modeResetTick}`}
                         value={Number(modeDraft.ruleOverrides?.targetScore ?? 0)}
-                        onChange={(e) =>
-                          setModeDraft({
-                            ...modeDraft,
-                            ruleOverrides: {
-                              ...modeDraft.ruleOverrides,
-                              targetScore: Math.max(0, Math.trunc(Number(e.target.value))),
-                            },
-                          })
+                        onChangeValue={(val) =>
+                          setModeDraft((prev) =>
+                            prev
+                              ? {
+                                  ...prev,
+                                  ruleOverrides: {
+                                    ...prev.ruleOverrides,
+                                    targetScore: val,
+                                  },
+                                }
+                              : prev
+                          )
                         }
                         placeholder="e.g. 5000"
                         className="w-full bg-black/40 border border-[#00d4ff]/40 rounded-lg px-2.5 py-1.5 text-xs font-mono text-[#00ff88] outline-none"
@@ -1641,13 +1678,14 @@ export default function ArenaStudio({
                         </span>
                         <InfoHint label="Max Runs info" text="Max attempts one player can enter for this solo room (0 = unlimited). Players pay the tier entry fee for each attempt." />
                       </label>
-                      <input
-                        type="number"
+                      <NumericInput
                         min={0}
                         max={20}
+                        label="Max Runs per User"
+                        resetToken={`${modeDraft.id ?? 'new'}-${modeDraft.format}-${modeResetTick}`}
                         value={modeDraft.maxEntriesPerUserBracket}
-                        onChange={(e) =>
-                          setModeDraft({ ...modeDraft, maxEntriesPerUserBracket: Number(e.target.value) })
+                        onChangeValue={(val) =>
+                          setModeDraft((prev) => (prev ? { ...prev, maxEntriesPerUserBracket: val } : prev))
                         }
                         className="w-full bg-black/40 border border-white/10 rounded-lg px-2 py-1.5 text-xs font-mono text-white outline-none"
                       />
@@ -1683,11 +1721,14 @@ export default function ArenaStudio({
                         <span>Min Entrants</span>
                         <InfoHint label="Min Entrants info" text="Minimum paid entries required for the room to qualify normally. Also used by Entry Tiers to verify guaranteed prize funding." />
                       </label>
-                      <input
-                        type="number"
-                        min={1}
+                      <NumericInput
+                        min={2}
+                        label="Min Entrants"
+                        resetToken={`${modeDraft.id ?? 'new'}-${modeDraft.format}-${modeResetTick}`}
                         value={modeDraft.minEntrants}
-                        onChange={(e) => setModeDraft({ ...modeDraft, minEntrants: Number(e.target.value) })}
+                        onChangeValue={(val) =>
+                          setModeDraft((prev) => (prev ? { ...prev, minEntrants: val } : prev))
+                        }
                         className="w-full bg-black/40 border border-white/10 rounded-lg px-2 py-1.5 text-xs font-mono text-white outline-none"
                       />
                     </div>
@@ -1696,11 +1737,14 @@ export default function ArenaStudio({
                         <span>Max Entrants</span>
                         <InfoHint label="Max Entrants info" text="Maximum total paid entries allowed inside one room before it fills up." />
                       </label>
-                      <input
-                        type="number"
-                        min={modeDraft.minEntrants}
+                      <NumericInput
+                        min={Math.max(2, modeDraft.minEntrants)}
+                        label="Max Entrants"
+                        resetToken={`${modeDraft.id ?? 'new'}-${modeDraft.format}-${modeResetTick}`}
                         value={modeDraft.maxEntrants}
-                        onChange={(e) => setModeDraft({ ...modeDraft, maxEntrants: Number(e.target.value) })}
+                        onChangeValue={(val) =>
+                          setModeDraft((prev) => (prev ? { ...prev, maxEntrants: val } : prev))
+                        }
                         className="w-full bg-black/40 border border-white/10 rounded-lg px-2 py-1.5 text-xs font-mono text-white outline-none"
                       />
                     </div>
@@ -1711,13 +1755,14 @@ export default function ArenaStudio({
                         </span>
                         <InfoHint label="Max Entries per User info" text="Max attempts one player can enter in the same room (0 = unlimited up to room Max Entrants). Players pay the entry fee for every run they enter." />
                       </label>
-                      <input
-                        type="number"
+                      <NumericInput
                         min={0}
                         max={20}
+                        label="Max Entries per User"
+                        resetToken={`${modeDraft.id ?? 'new'}-${modeDraft.format}-${modeResetTick}`}
                         value={modeDraft.maxEntriesPerUserBracket}
-                        onChange={(e) =>
-                          setModeDraft({ ...modeDraft, maxEntriesPerUserBracket: Number(e.target.value) })
+                        onChangeValue={(val) =>
+                          setModeDraft((prev) => (prev ? { ...prev, maxEntriesPerUserBracket: val } : prev))
                         }
                         className="w-full bg-black/40 border border-white/10 rounded-lg px-2 py-1.5 text-xs font-mono text-white outline-none"
                       />
@@ -1741,12 +1786,15 @@ export default function ArenaStudio({
                       <span>Daily Cap</span>
                       <InfoHint label="Daily Cap info" text="Maximum total non-refunded Arena entries a single player can make per UTC calendar day (1–200)." />
                     </span>
-                    <input
-                      type="number"
+                    <NumericInput
                       min={1}
                       max={200}
+                      label="Daily User Entry Cap"
+                      resetToken={`${modeDraft.id ?? 'new'}-${modeDraft.format}-${modeResetTick}`}
                       value={modeDraft.dailyUserEntryCap}
-                      onChange={(e) => setModeDraft({ ...modeDraft, dailyUserEntryCap: Number(e.target.value) })}
+                      onChangeValue={(val) =>
+                        setModeDraft((prev) => (prev ? { ...prev, dailyUserEntryCap: val } : prev))
+                      }
                       className="w-14 bg-black/40 border border-white/10 rounded px-1.5 py-0.5 text-xs font-mono text-white outline-none"
                     />
                   </div>
@@ -1899,12 +1947,13 @@ export default function ArenaStudio({
                           <span>Grid Size (6–32)</span>
                           <InfoHint label="Grid Size info" text="Width and height of the square board (e.g. 8 = 8×8, 16 = 16×16, up to 32×32 tiles)." />
                         </label>
-                        <input
-                          type="number"
+                        <NumericInput
                           min={6}
                           max={32}
+                          label="Grid Size"
+                          resetToken={`${modeDraft.id ?? 'new'}-${modeDraft.format}-${modeResetTick}`}
                           value={effectiveModeTileBlitzRules.gridSize}
-                          onChange={(e) => patchModeTileBlitzRule({ gridSize: Number(e.target.value) })}
+                          onChangeValue={(val) => patchModeTileBlitzRule({ gridSize: val })}
                           className="w-full bg-black/50 border border-white/10 rounded-lg px-2 py-1 text-[0.68rem] font-mono text-white outline-none"
                         />
                       </div>
@@ -1916,12 +1965,13 @@ export default function ArenaStudio({
                           <span>Colors (5–20)</span>
                           <InfoHint label="Colors info" text="Number of distinct tile colors/shapes spawned on the board (5–20). Higher counts increase difficulty." />
                         </label>
-                        <input
-                          type="number"
+                        <NumericInput
                           min={5}
                           max={20}
+                          label="Colors"
+                          resetToken={`${modeDraft.id ?? 'new'}-${modeDraft.format}-${modeResetTick}`}
                           value={effectiveModeTileBlitzRules.colorCount}
-                          onChange={(e) => patchModeTileBlitzRule({ colorCount: Number(e.target.value) })}
+                          onChangeValue={(val) => patchModeTileBlitzRule({ colorCount: val })}
                           className="w-full bg-black/50 border border-white/10 rounded-lg px-2 py-1 text-[0.68rem] font-mono text-white outline-none"
                         />
                       </div>
@@ -1930,12 +1980,13 @@ export default function ArenaStudio({
                           <span>Timer (sec)</span>
                           <InfoHint label="Timer info" text="Run duration in seconds for a single match (15–600s). Server enforces this clock against submission timestamps." />
                         </label>
-                        <input
-                          type="number"
+                        <NumericInput
                           min={15}
                           max={600}
+                          label="Timer (sec)"
+                          resetToken={`${modeDraft.id ?? 'new'}-${modeDraft.format}-${modeResetTick}`}
                           value={effectiveModeTileBlitzRules.durationSec}
-                          onChange={(e) => patchModeTileBlitzRule({ durationSec: Number(e.target.value) })}
+                          onChangeValue={(val) => patchModeTileBlitzRule({ durationSec: val })}
                           className="w-full bg-black/50 border border-white/10 rounded-lg px-2 py-1 text-[0.68rem] font-mono text-white outline-none"
                         />
                       </div>
@@ -1944,12 +1995,13 @@ export default function ArenaStudio({
                           <span>Base Tile Pts</span>
                           <InfoHint label="Base Tile Points info" text="Base points awarded per cleared tile before applying speed multiplier and cascade bonuses." />
                         </label>
-                        <input
-                          type="number"
+                        <NumericInput
                           min={1}
                           max={1000}
+                          label="Base Tile Points"
+                          resetToken={`${modeDraft.id ?? 'new'}-${modeDraft.format}-${modeResetTick}`}
                           value={effectiveModeTileBlitzRules.baseTilePoints}
-                          onChange={(e) => patchModeTileBlitzRule({ baseTilePoints: Number(e.target.value) })}
+                          onChangeValue={(val) => patchModeTileBlitzRule({ baseTilePoints: val })}
                           className="w-full bg-black/50 border border-white/10 rounded-lg px-2 py-1 text-[0.68rem] font-mono text-white outline-none"
                         />
                       </div>
@@ -1961,13 +2013,13 @@ export default function ArenaStudio({
                           <span>Speed Win (ms)</span>
                           <InfoHint label="Speed Window info" text="Time window (in milliseconds) within which consecutive valid clears keep building the Speed Multiplier." />
                         </label>
-                        <input
-                          type="number"
+                        <NumericInput
                           min={500}
                           max={15000}
-                          step={100}
+                          label="Speed Window (ms)"
+                          resetToken={`${modeDraft.id ?? 'new'}-${modeDraft.format}-${modeResetTick}`}
                           value={effectiveModeTileBlitzRules.speedWindowMs}
-                          onChange={(e) => patchModeTileBlitzRule({ speedWindowMs: Number(e.target.value) })}
+                          onChangeValue={(val) => patchModeTileBlitzRule({ speedWindowMs: val })}
                           className="w-full bg-black/50 border border-white/10 rounded-lg px-2 py-1 text-[0.68rem] font-mono text-white outline-none"
                         />
                       </div>
@@ -1976,13 +2028,14 @@ export default function ArenaStudio({
                           <span>Mult Step</span>
                           <InfoHint label="Multiplier Step info" text="Multiplier added per fast move made inside the Speed Window (e.g. +0.25x per quick clear)." />
                         </label>
-                        <input
-                          type="number"
+                        <NumericInput
                           min={0.05}
                           max={2}
-                          step={0.05}
+                          integer={false}
+                          label="Multiplier Step"
+                          resetToken={`${modeDraft.id ?? 'new'}-${modeDraft.format}-${modeResetTick}`}
                           value={effectiveModeTileBlitzRules.multiplierStep}
-                          onChange={(e) => patchModeTileBlitzRule({ multiplierStep: Number(e.target.value) })}
+                          onChangeValue={(val) => patchModeTileBlitzRule({ multiplierStep: val })}
                           className="w-full bg-black/50 border border-white/10 rounded-lg px-2 py-1 text-[0.68rem] font-mono text-white outline-none"
                         />
                       </div>
@@ -1991,13 +2044,14 @@ export default function ArenaStudio({
                           <span>Max Mult (x)</span>
                           <InfoHint label="Max Multiplier info" text="Highest Speed Multiplier cap players can reach (1.0x–10.0x). Peak multiplier also acts as tie-breaker #1." />
                         </label>
-                        <input
-                          type="number"
+                        <NumericInput
                           min={1}
                           max={10}
-                          step={0.25}
+                          integer={false}
+                          label="Max Multiplier"
+                          resetToken={`${modeDraft.id ?? 'new'}-${modeDraft.format}-${modeResetTick}`}
                           value={effectiveModeTileBlitzRules.maxMultiplier}
-                          onChange={(e) => patchModeTileBlitzRule({ maxMultiplier: Number(e.target.value) })}
+                          onChangeValue={(val) => patchModeTileBlitzRule({ maxMultiplier: val })}
                           className="w-full bg-black/50 border border-white/10 rounded-lg px-2 py-1 text-[0.68rem] font-mono text-white outline-none"
                         />
                       </div>
@@ -2012,13 +2066,14 @@ export default function ArenaStudio({
                             text="Multiplier added for each extra tile cleared above 3 in Swipe (or min group in Tap). e.g. 0.25 makes 6 tiles award 1.75x base score."
                           />
                         </label>
-                        <input
-                          type="number"
+                        <NumericInput
                           min={0}
                           max={2}
-                          step={0.05}
+                          integer={false}
+                          label="Size Bonus Step"
+                          resetToken={`${modeDraft.id ?? 'new'}-${modeDraft.format}-${modeResetTick}`}
                           value={effectiveModeTileBlitzRules.sizeBonusStep}
-                          onChange={(e) => patchModeTileBlitzRule({ sizeBonusStep: Number(e.target.value) })}
+                          onChangeValue={(val) => patchModeTileBlitzRule({ sizeBonusStep: val })}
                           className="w-full bg-black/50 border border-white/10 rounded-lg px-2 py-1 text-[0.68rem] font-mono text-white outline-none"
                         />
                       </div>
@@ -2027,13 +2082,14 @@ export default function ArenaStudio({
                           <span>Chain Bonus</span>
                           <InfoHint label="Chain Bonus info" text="Extra score factor added for each successive gravity cascade triggered by a single move." />
                         </label>
-                        <input
-                          type="number"
+                        <NumericInput
                           min={0}
                           max={2}
-                          step={0.05}
+                          integer={false}
+                          label="Chain Bonus"
+                          resetToken={`${modeDraft.id ?? 'new'}-${modeDraft.format}-${modeResetTick}`}
                           value={effectiveModeTileBlitzRules.cascadeChainBonus}
-                          onChange={(e) => patchModeTileBlitzRule({ cascadeChainBonus: Number(e.target.value) })}
+                          onChangeValue={(val) => patchModeTileBlitzRule({ cascadeChainBonus: val })}
                           className="w-full bg-black/50 border border-white/10 rounded-lg px-2 py-1 text-[0.68rem] font-mono text-white outline-none"
                         />
                       </div>
@@ -2043,12 +2099,13 @@ export default function ArenaStudio({
                             <span>Min Tap Group (2–5)</span>
                             <InfoHint label="Min Tap Group info" text="Minimum connected matching tiles required to clear on a single tap (2–5)." />
                           </label>
-                          <input
-                            type="number"
+                          <NumericInput
                             min={2}
                             max={5}
+                            label="Min Tap Group"
+                            resetToken={`${modeDraft.id ?? 'new'}-${modeDraft.format}-${modeResetTick}`}
                             value={effectiveModeTileBlitzRules.minTapGroup}
-                            onChange={(e) => patchModeTileBlitzRule({ minTapGroup: Number(e.target.value) })}
+                            onChangeValue={(val) => patchModeTileBlitzRule({ minTapGroup: val })}
                             className="w-full bg-black/50 border border-white/10 rounded-lg px-2 py-1 text-[0.68rem] font-mono text-white outline-none"
                           />
                         </div>
@@ -2090,6 +2147,7 @@ export default function ArenaStudio({
                   </button>
                 )}
               </div>
+              </NumericScopeProvider>
             )}
           </div>
 
@@ -2172,6 +2230,7 @@ export default function ArenaStudio({
             </div>
 
             {tierDraft && liveUnderwrite && (
+              <NumericScopeProvider scope={tierScope}>
               <div className="pt-3 border-t border-white/10 space-y-3 text-xs">
                 <div className="grid grid-cols-3 gap-2">
                   <div className="col-span-1">
@@ -2196,11 +2255,14 @@ export default function ArenaStudio({
                         text="Total balance held per entry into this tier. Once a player enters an amount in this Section 2 mode, other Section 3 entry amounts in the same mode are locked until that competition concludes."
                       />
                     </label>
-                    <input
-                      type="number"
+                    <NumericInput
                       min={1}
+                      label="Entry Fee"
+                      resetToken={`${tierDraft.id ?? 'new'}-${selectedMode?.format ?? ''}-${tierRowResetTick}`}
                       value={tierDraft.entryFeeP}
-                      onChange={(e) => setTierDraft({ ...tierDraft, entryFeeP: Number(e.target.value) })}
+                      onChangeValue={(val) =>
+                        setTierDraft((prev) => (prev ? { ...prev, entryFeeP: val } : prev))
+                      }
                       className="w-full bg-black/40 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs font-mono text-white outline-none"
                     />
                   </div>
@@ -2212,12 +2274,15 @@ export default function ArenaStudio({
                         text="Service fee in basis points (100 bps = 1%, 500 bps = 5%, max 5000 = 50%). Deducted from Entry Fee to separate prize pool share and platform fee."
                       />
                     </label>
-                    <input
-                      type="number"
+                    <NumericInput
                       min={0}
                       max={5000}
+                      label="Platform Fee (bps)"
+                      resetToken={`${tierDraft.id ?? 'new'}-${selectedMode?.format ?? ''}-${tierRowResetTick}`}
                       value={tierDraft.platformFeeBps}
-                      onChange={(e) => setTierDraft({ ...tierDraft, platformFeeBps: Number(e.target.value) })}
+                      onChangeValue={(val) =>
+                        setTierDraft((prev) => (prev ? { ...prev, platformFeeBps: val } : prev))
+                      }
                       className="w-full bg-black/40 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs font-mono text-white outline-none"
                     />
                   </div>
@@ -2278,18 +2343,21 @@ export default function ArenaStudio({
                       </span>
                       <div className="flex items-center gap-1.5">
                         <span className="text-[0.6rem] text-gray-400 font-bold uppercase">{sym}</span>
-                        <input
-                          type="number"
+                        <NumericInput
                           min={0}
+                          label="Target Clear Prize"
+                          resetToken={`${tierDraft.id ?? 'new'}-${selectedMode?.format ?? ''}-${tierRowResetTick}`}
                           value={tierDraft.basePayouts[0]?.prizeP ?? 0}
-                          onChange={(e) => {
-                            const val = Math.max(0, Math.trunc(Number(e.target.value)));
-                            const currentXp = Math.max(0, Math.trunc(Number(tierDraft.basePayouts[0]?.prizeXp ?? 0)));
-                            setTierDraft({
-                              ...tierDraft,
-                              basePayouts: [{ rank: 1, prizeP: val, prizeXp: currentXp }],
-                            });
-                          }}
+                          onChangeValue={(val) =>
+                            setTierDraft((prev) => {
+                              if (!prev) return prev;
+                              const currentXp = Math.max(0, Math.trunc(Number(prev.basePayouts[0]?.prizeXp ?? 0)));
+                              return {
+                                ...prev,
+                                basePayouts: [{ rank: 1, prizeP: val, prizeXp: currentXp }],
+                              };
+                            })
+                          }
                           className="w-24 bg-black/40 border border-[#00d4ff]/40 rounded-lg px-2.5 py-1 text-xs font-mono text-[#00ff88] outline-none"
                         />
                         <span className="text-[0.65rem] text-gray-400 italic font-mono">
@@ -2298,18 +2366,21 @@ export default function ArenaStudio({
                       </div>
                       <div className="flex items-center gap-1.5">
                         <span className="text-[0.6rem] text-[#eb008b] font-bold uppercase">XP</span>
-                        <input
-                          type="number"
+                        <NumericInput
                           min={0}
+                          label="Target Clear XP"
+                          resetToken={`${tierDraft.id ?? 'new'}-${selectedMode?.format ?? ''}-${tierRowResetTick}`}
                           value={tierDraft.basePayouts[0]?.prizeXp ?? 0}
-                          onChange={(e) => {
-                            const xpVal = Math.max(0, Math.trunc(Number(e.target.value)));
-                            const currentP = Math.max(0, Math.trunc(Number(tierDraft.basePayouts[0]?.prizeP ?? 0)));
-                            setTierDraft({
-                              ...tierDraft,
-                              basePayouts: [{ rank: 1, prizeP: currentP, prizeXp: xpVal }],
-                            });
-                          }}
+                          onChangeValue={(xpVal) =>
+                            setTierDraft((prev) => {
+                              if (!prev) return prev;
+                              const currentP = Math.max(0, Math.trunc(Number(prev.basePayouts[0]?.prizeP ?? 0)));
+                              return {
+                                ...prev,
+                                basePayouts: [{ rank: 1, prizeP: currentP, prizeXp: xpVal }],
+                              };
+                            })
+                          }
                           className="w-24 bg-black/40 border border-[#eb008b]/40 rounded-lg px-2.5 py-1 text-xs font-mono text-[#eb008b] outline-none"
                         />
                       </div>
@@ -2362,40 +2433,49 @@ export default function ArenaStudio({
                             {row.rank === 1 ? 'Winner (#1)' : 'Runner-Up (#2)'}
                           </span>
                           <span className="text-[0.6rem] text-gray-400 font-bold uppercase">{sym}</span>
-                          <input
-                            type="number"
+                          <NumericInput
                             min={0}
+                            label={`${row.rank === 1 ? 'Winner' : 'Runner-Up'} Prize`}
+                            resetToken={`${tierDraft.id ?? 'new'}-${selectedMode?.format ?? ''}-${tierRowResetTick}`}
                             value={row.prizeP}
-                            onChange={(e) => {
-                              const next = [...tierDraft.basePayouts];
-                              next[idx] = { ...next[idx], prizeP: Math.max(0, Math.trunc(Number(e.target.value))) };
-                              setTierDraft({ ...tierDraft, basePayouts: next });
-                            }}
+                            onChangeValue={(val) =>
+                              setTierDraft((prev) => {
+                                if (!prev) return prev;
+                                const next = [...prev.basePayouts];
+                                next[idx] = { ...next[idx], prizeP: val };
+                                return { ...prev, basePayouts: next };
+                              })
+                            }
                             className="w-24 bg-black/40 border border-white/10 rounded-lg px-2.5 py-1 text-xs font-mono text-[#00ff88] outline-none"
                           />
                           <span className="text-[0.65rem] text-gray-400 italic font-mono">
                             (£{(row.prizeP / 100).toFixed(2)})
                           </span>
                           <span className="text-[0.6rem] text-[#eb008b] font-bold uppercase ml-1">XP</span>
-                          <input
-                            type="number"
+                          <NumericInput
                             min={0}
+                            label={`${row.rank === 1 ? 'Winner' : 'Runner-Up'} XP`}
+                            resetToken={`${tierDraft.id ?? 'new'}-${selectedMode?.format ?? ''}-${tierRowResetTick}`}
                             value={row.prizeXp ?? 0}
-                            onChange={(e) => {
-                              const next = [...tierDraft.basePayouts];
-                              next[idx] = { ...next[idx], prizeXp: Math.max(0, Math.trunc(Number(e.target.value))) };
-                              setTierDraft({ ...tierDraft, basePayouts: next });
-                            }}
+                            onChangeValue={(val) =>
+                              setTierDraft((prev) => {
+                                if (!prev) return prev;
+                                const next = [...prev.basePayouts];
+                                next[idx] = { ...next[idx], prizeXp: val };
+                                return { ...prev, basePayouts: next };
+                              })
+                            }
                             className="w-20 bg-black/40 border border-[#eb008b]/30 rounded-lg px-2.5 py-1 text-xs font-mono text-[#eb008b] outline-none"
                           />
                           {tierDraft.basePayouts.length > 1 && idx === 1 && (
                             <button
-                              onClick={() =>
+                              onClick={() => {
                                 setTierDraft({
                                   ...tierDraft,
                                   basePayouts: [tierDraft.basePayouts[0]],
-                                })
-                              }
+                                });
+                                setTierRowResetTick((t) => t + 1);
+                              }}
                               className="text-gray-500 hover:text-red-400"
                               title="Remove 2nd place"
                             >
@@ -2448,42 +2528,51 @@ export default function ArenaStudio({
                         <div key={idx} className="flex flex-wrap items-center gap-2">
                           <span className="w-16 text-[0.65rem] font-mono text-gray-400">Rank #{row.rank}</span>
                           <span className="text-[0.6rem] text-gray-400 font-bold uppercase">{sym}</span>
-                          <input
-                            type="number"
+                          <NumericInput
                             min={0}
+                            label={`Rank #${row.rank} Prize`}
+                            resetToken={`${tierDraft.id ?? 'new'}-${selectedMode?.format ?? ''}-${tierRowResetTick}`}
                             value={row.prizeP}
-                            onChange={(e) => {
-                              const next = [...tierDraft.basePayouts];
-                              next[idx] = { ...next[idx], prizeP: Math.max(0, Math.trunc(Number(e.target.value))) };
-                              setTierDraft({ ...tierDraft, basePayouts: next });
-                            }}
+                            onChangeValue={(val) =>
+                              setTierDraft((prev) => {
+                                if (!prev) return prev;
+                                const next = [...prev.basePayouts];
+                                next[idx] = { ...next[idx], prizeP: val };
+                                return { ...prev, basePayouts: next };
+                              })
+                            }
                             className="w-24 bg-black/40 border border-white/10 rounded-lg px-2.5 py-1 text-xs font-mono text-[#00ff88] outline-none"
                           />
                           <span className="text-[0.65rem] text-gray-400 italic font-mono">
                             (£{(row.prizeP / 100).toFixed(2)})
                           </span>
                           <span className="text-[0.6rem] text-[#eb008b] font-bold uppercase ml-1">XP</span>
-                          <input
-                            type="number"
+                          <NumericInput
                             min={0}
+                            label={`Rank #${row.rank} XP`}
+                            resetToken={`${tierDraft.id ?? 'new'}-${selectedMode?.format ?? ''}-${tierRowResetTick}`}
                             value={row.prizeXp ?? 0}
-                            onChange={(e) => {
-                              const next = [...tierDraft.basePayouts];
-                              next[idx] = { ...next[idx], prizeXp: Math.max(0, Math.trunc(Number(e.target.value))) };
-                              setTierDraft({ ...tierDraft, basePayouts: next });
-                            }}
+                            onChangeValue={(val) =>
+                              setTierDraft((prev) => {
+                                if (!prev) return prev;
+                                const next = [...prev.basePayouts];
+                                next[idx] = { ...next[idx], prizeXp: val };
+                                return { ...prev, basePayouts: next };
+                              })
+                            }
                             className="w-20 bg-black/40 border border-[#eb008b]/30 rounded-lg px-2.5 py-1 text-xs font-mono text-[#eb008b] outline-none"
                           />
                           {tierDraft.basePayouts.length > 1 && (
                             <button
-                              onClick={() =>
+                              onClick={() => {
                                 setTierDraft({
                                   ...tierDraft,
                                   basePayouts: tierDraft.basePayouts
                                     .filter((_, i) => i !== idx)
                                     .map((item, i) => ({ ...item, rank: i + 1 })),
-                                })
-                              }
+                                });
+                                setTierRowResetTick((t) => t + 1);
+                              }}
                               className="text-gray-500 hover:text-red-400"
                             >
                               <Trash2 size={12} />
@@ -2563,26 +2652,31 @@ export default function ArenaStudio({
                               label="Milestone Entrant Threshold info"
                               text="Minimum number of entrants required in the room to unlock this boosted payout table."
                             />
-                            <input
-                              type="number"
+                            <NumericInput
                               min={2}
+                              label="Milestone Entrants Threshold"
+                              resetToken={`${tierDraft.id ?? 'new'}-${selectedMode?.format ?? ''}-${tierRowResetTick}`}
                               value={ms.minEntrants}
-                              onChange={(e) => {
-                                const next = [...tierDraft.milestoneTables];
-                                next[mIdx] = { ...next[mIdx], minEntrants: Number(e.target.value) };
-                                setTierDraft({ ...tierDraft, milestoneTables: next });
-                              }}
+                              onChangeValue={(val) =>
+                                setTierDraft((prev) => {
+                                  if (!prev) return prev;
+                                  const next = [...prev.milestoneTables];
+                                  next[mIdx] = { ...next[mIdx], minEntrants: val };
+                                  return { ...prev, milestoneTables: next };
+                                })
+                              }
                               className="w-20 bg-black/40 border border-white/10 rounded-lg px-2 py-1 text-xs font-mono text-white outline-none"
                               title="Entrants threshold"
                             />
                           </div>
                           <button
-                            onClick={() =>
+                            onClick={() => {
                               setTierDraft({
                                 ...tierDraft,
                                 milestoneTables: tierDraft.milestoneTables.filter((_, i) => i !== mIdx),
-                              })
-                            }
+                              });
+                              setTierRowResetTick((t) => t + 1);
+                            }}
                             className="text-gray-500 hover:text-red-400"
                           >
                             <Trash2 size={12} />
@@ -2593,38 +2687,40 @@ export default function ArenaStudio({
                             <div key={pIdx} className="flex items-center gap-1.5 bg-black/40 border border-white/5 px-2 py-1 rounded-lg">
                               <span className="text-[0.6rem] text-gray-400 font-mono">#{p.rank}</span>
                               <span className="text-[0.58rem] text-gray-500 uppercase">{sym}</span>
-                              <input
-                                type="number"
+                              <NumericInput
                                 min={0}
+                                label={`Milestone Rank #${p.rank} Prize`}
+                                resetToken={`${tierDraft.id ?? 'new'}-${selectedMode?.format ?? ''}-${tierRowResetTick}`}
                                 value={p.prizeP}
-                                onChange={(e) => {
-                                  const next = [...tierDraft.milestoneTables];
-                                  const payoutsCopy = [...next[mIdx].payouts];
-                                  payoutsCopy[pIdx] = {
-                                    ...payoutsCopy[pIdx],
-                                    prizeP: Math.max(0, Math.trunc(Number(e.target.value))),
-                                  };
-                                  next[mIdx] = { ...next[mIdx], payouts: payoutsCopy };
-                                  setTierDraft({ ...tierDraft, milestoneTables: next });
-                                }}
-                                className="w-14 bg-transparent text-xs font-mono text-[#00ff88] outline-none"
+                                onChangeValue={(val) =>
+                                  setTierDraft((prev) => {
+                                    if (!prev) return prev;
+                                    const next = [...prev.milestoneTables];
+                                    const payoutsCopy = [...next[mIdx].payouts];
+                                    payoutsCopy[pIdx] = { ...payoutsCopy[pIdx], prizeP: val };
+                                    next[mIdx] = { ...next[mIdx], payouts: payoutsCopy };
+                                    return { ...prev, milestoneTables: next };
+                                  })
+                                }
+                                className="w-14 bg-transparent border border-transparent rounded px-1 text-xs font-mono text-[#00ff88] outline-none"
                               />
                               <span className="text-[0.58rem] text-[#eb008b] uppercase font-bold">XP</span>
-                              <input
-                                type="number"
+                              <NumericInput
                                 min={0}
+                                label={`Milestone Rank #${p.rank} XP`}
+                                resetToken={`${tierDraft.id ?? 'new'}-${selectedMode?.format ?? ''}-${tierRowResetTick}`}
                                 value={p.prizeXp ?? 0}
-                                onChange={(e) => {
-                                  const next = [...tierDraft.milestoneTables];
-                                  const payoutsCopy = [...next[mIdx].payouts];
-                                  payoutsCopy[pIdx] = {
-                                    ...payoutsCopy[pIdx],
-                                    prizeXp: Math.max(0, Math.trunc(Number(e.target.value))),
-                                  };
-                                  next[mIdx] = { ...next[mIdx], payouts: payoutsCopy };
-                                  setTierDraft({ ...tierDraft, milestoneTables: next });
-                                }}
-                                className="w-14 bg-transparent text-xs font-mono text-[#eb008b] outline-none"
+                                onChangeValue={(val) =>
+                                  setTierDraft((prev) => {
+                                    if (!prev) return prev;
+                                    const next = [...prev.milestoneTables];
+                                    const payoutsCopy = [...next[mIdx].payouts];
+                                    payoutsCopy[pIdx] = { ...payoutsCopy[pIdx], prizeXp: val };
+                                    next[mIdx] = { ...next[mIdx], payouts: payoutsCopy };
+                                    return { ...prev, milestoneTables: next };
+                                  })
+                                }
+                                className="w-14 bg-transparent border border-transparent rounded px-1 text-xs font-mono text-[#eb008b] outline-none"
                               />
                             </div>
                           ))}
@@ -2766,6 +2862,7 @@ export default function ArenaStudio({
                   </button>
                 )}
               </div>
+              </NumericScopeProvider>
             )}
           </div>
         </div>
@@ -2807,6 +2904,7 @@ export default function ArenaStudio({
               )}
             </div>
 
+            <NumericScopeProvider scope={sweepScope}>
             <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end text-xs">
               <div className="md:col-span-3">
                 <label className="flex items-center gap-2 bg-black/35 border border-white/10 rounded-xl px-3 py-2 cursor-pointer text-gray-200">
@@ -2826,12 +2924,13 @@ export default function ArenaStudio({
                   <span>Sweep Interval (s)</span>
                   <InfoHint label="Sweep Interval info" text="How frequently the server worker scans expired rooms on this platform (10–300 seconds)." />
                 </label>
-                <input
-                  type="number"
+                <NumericInput
                   min={10}
                   max={300}
+                  label="Sweep Interval (s)"
+                  resetToken={`${selectedPlatform}-${sweepResetTick}`}
                   value={sweepIntervalSec}
-                  onChange={(e) => setSweepIntervalSec(Number(e.target.value))}
+                  onChangeValue={setSweepIntervalSec}
                   disabled={!canManageArena}
                   className="w-full bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-xs font-mono text-white outline-none"
                 />
@@ -2842,12 +2941,13 @@ export default function ArenaStudio({
                   <span>Extra Grace (s)</span>
                   <InfoHint label="Extra Grace info" text="Global safety buffer seconds waited after every room's Submission Deadline (Mode Lifetime + Mode Buffer + Extra Grace) before auto-settling." />
                 </label>
-                <input
-                  type="number"
+                <NumericInput
                   min={0}
                   max={3600}
+                  label="Extra Grace (s)"
+                  resetToken={`${selectedPlatform}-${sweepResetTick}`}
                   value={extraGraceBufferSec}
-                  onChange={(e) => setExtraGraceBufferSec(Number(e.target.value))}
+                  onChangeValue={setExtraGraceBufferSec}
                   disabled={!canManageArena}
                   className="w-full bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-xs font-mono text-white outline-none"
                 />
@@ -2882,6 +2982,7 @@ export default function ArenaStudio({
                 </label>
               </div>
             </div>
+            </NumericScopeProvider>
           </div>
 
           {canManageArena && (
@@ -3066,18 +3167,21 @@ export default function ArenaStudio({
       {/* SUB-TAB 3: REPLAY & ANTI-CHEAT QUEUE */}
       {subTab === 'replays' && (
         <div className="space-y-4">
+          <NumericScopeProvider scope={antiCheatScope}>
           <div className="glass-card-purple p-4 rounded-2xl flex flex-wrap items-end justify-between gap-4">
             <div className="flex flex-wrap items-end gap-4">
               <div>
                 <label className="text-[0.6rem] uppercase font-bold text-gray-400 block mb-1">
                   Human Min Input Interval Floor (ms)
                 </label>
-                <input
-                  type="number"
+                <NumericInput
                   min={15}
                   max={500}
+                  label="Min Input Interval (ms)"
+                  resetToken={`${selectedPlatform}-${antiCheatResetTick}`}
                   value={minInputIntervalMs}
-                  onChange={(e) => setMinInputIntervalMs(Number(e.target.value))}
+                  onChangeValue={setMinInputIntervalMs}
+                  disabled={!canManageArena}
                   className="w-36 bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-xs font-mono text-white outline-none"
                 />
               </div>
@@ -3101,6 +3205,7 @@ export default function ArenaStudio({
               </button>
             )}
           </div>
+          </NumericScopeProvider>
 
           <div className="glass-card-purple p-4 rounded-2xl space-y-3">
             {(() => {

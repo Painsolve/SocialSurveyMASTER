@@ -12,6 +12,7 @@ import {
   type PerkType,
 } from '../../types';
 import FloatingSaveBar from '../FloatingSaveBar';
+import NumericInput, { NumericScopeProvider, useNumericValidationScope } from './NumericInput';
 
 interface PerkStudioProps {
   selectedPlatform: string;
@@ -147,6 +148,8 @@ export default function PerkStudio({ selectedPlatform, perks, arenaEnabled = tru
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const editorRef = useRef<HTMLDivElement | null>(null);
+  const perkScope = useNumericValidationScope();
+  const [perkResetTick, setPerkResetTick] = useState(0);
 
   // Staged card toggle changes (isActive / isGlobalSlot)
   const [pendingToggles, setPendingToggles] = useState<
@@ -243,6 +246,7 @@ export default function PerkStudio({ selectedPlatform, perks, arenaEnabled = tru
         loyaltyConfig: nextLoyalty,
       })
     );
+    setPerkResetTick((t) => t + 1);
   };
 
   useEffect(() => {
@@ -314,6 +318,7 @@ export default function PerkStudio({ selectedPlatform, perks, arenaEnabled = tru
       })
     );
     setEditorOpen(true);
+    setPerkResetTick((t) => t + 1);
     scrollToEditor();
   };
 
@@ -407,6 +412,7 @@ export default function PerkStudio({ selectedPlatform, perks, arenaEnabled = tru
 
   const removeCriterionRow = (idx: number) => {
     setCriteriaList((prev) => prev.filter((_, i) => i !== idx));
+    setPerkResetTick((t) => t + 1);
   };
 
   const addOptionRow = () => {
@@ -438,12 +444,15 @@ export default function PerkStudio({ selectedPlatform, perks, arenaEnabled = tru
     setOptionsList((prev) => prev.filter((_, i) => i !== idx));
   };
 
-  const isFormDirty = editorOpen && currentFormSnapshot !== savedFormSnapshot;
+  const isFormDirty = editorOpen && (currentFormSnapshot !== savedFormSnapshot || perkScope.hasDirtyInvalid);
   const pendingToggleEntries = Object.entries(pendingToggles);
   const hasPendingToggles = pendingToggleEntries.length > 0;
   const hasUnsavedChanges = isFormDirty || hasPendingToggles;
 
   const handleSaveAll = async () => {
+    if (editorOpen && !perkScope.validateOrNotify(onNotify)) {
+      return;
+    }
     if (isFormDirty && (!title.trim() || !description.trim())) {
       onNotify('Enter a title and description before saving the perk.', 'error');
       return;
@@ -599,6 +608,7 @@ export default function PerkStudio({ selectedPlatform, perks, arenaEnabled = tru
       </div>
 
       {editorOpen && (
+        <NumericScopeProvider scope={perkScope}>
         <div
           key={editingPerkId ?? 'new'}
           ref={editorRef}
@@ -699,35 +709,37 @@ export default function PerkStudio({ selectedPlatform, perks, arenaEnabled = tru
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <div>
               <label className="text-[0.6rem] uppercase font-bold text-[#00ff88] block mb-1">Reward Coins (P)</label>
-              <input
-                type="number"
+              <NumericInput
                 min={0}
-                required
+                label="Reward Coins (P)"
+                resetToken={`${editingPerkId ?? 'new'}-${perkResetTick}`}
                 value={reward}
-                onChange={(e) => setReward(Number(e.target.value))}
+                onChangeValue={setReward}
                 className="w-full bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-xs font-bold outline-none"
               />
             </div>
 
             <div>
               <label className="text-[0.6rem] uppercase font-bold text-[#00d4ff] block mb-1">Experience Bonus (XP)</label>
-              <input
-                type="number"
+              <NumericInput
                 min={0}
-                required
+                label="Experience Bonus (XP)"
+                resetToken={`${editingPerkId ?? 'new'}-${perkResetTick}`}
                 value={exp}
-                onChange={(e) => setExp(Number(e.target.value))}
+                onChangeValue={setExp}
                 className="w-full bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-xs font-bold outline-none"
               />
             </div>
 
             <div>
               <label className="text-[0.6rem] uppercase font-bold text-gray-400 block mb-1">Min Eligible Level</label>
-              <input
-                type="number"
+              <NumericInput
                 min={1}
+                max={100}
+                label="Min Eligible Level"
+                resetToken={`${editingPerkId ?? 'new'}-${perkResetTick}`}
                 value={minLevel}
-                onChange={(e) => setMinLevel(Math.max(1, Number(e.target.value)))}
+                onChangeValue={setMinLevel}
                 className="w-full bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-xs outline-none"
               />
             </div>
@@ -836,20 +848,14 @@ export default function PerkStudio({ selectedPlatform, perks, arenaEnabled = tru
 
                         <div className="sm:col-span-2">
                           <label className="text-[0.55rem] uppercase font-bold text-gray-400 block mb-1">Target Value</label>
-                          <input
-                            type="number"
-                            min={isMultiplier ? 1 : 1}
+                          <NumericInput
+                            min={isMultiplier ? 0.1 : 1}
                             max={crit.metric === 'arena_move_accuracy_pct' ? 100 : undefined}
-                            step={isMultiplier ? '0.1' : '1'}
-                            required
+                            integer={!isMultiplier}
+                            label={crit.label ? `${crit.label} Target` : 'Requirement Target Value'}
+                            resetToken={`${editingPerkId ?? 'new'}-${perkResetTick}-${crit.metric}`}
                             value={crit.target}
-                            onChange={(e) =>
-                              updateCriterionRow(idx, {
-                                target: isMultiplier
-                                  ? Math.max(0.1, Number(e.target.value))
-                                  : Math.max(1, Math.trunc(Number(e.target.value))),
-                              })
-                            }
+                            onChangeValue={(val) => updateCriterionRow(idx, { target: val })}
                             className="w-full bg-black/40 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs font-bold outline-none"
                           />
                         </div>
@@ -926,16 +932,16 @@ export default function PerkStudio({ selectedPlatform, perks, arenaEnabled = tru
                   <label className="text-[0.6rem] uppercase font-bold text-gray-400 block mb-1">
                     Target Active Days (1–30)
                   </label>
-                  <input
-                    type="number"
+                  <NumericInput
                     min={1}
                     max={30}
-                    required
+                    label="Target Active Days"
+                    resetToken={`${editingPerkId ?? 'new'}-${perkResetTick}`}
                     value={loyaltyConfig.targetDays}
-                    onChange={(e) =>
+                    onChangeValue={(val) =>
                       setLoyaltyConfig((prev) => ({
                         ...prev,
-                        targetDays: Math.min(30, Math.max(1, Number(e.target.value))),
+                        targetDays: val,
                       }))
                     }
                     className="w-full bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-xs font-bold outline-none"
@@ -1050,6 +1056,7 @@ export default function PerkStudio({ selectedPlatform, perks, arenaEnabled = tru
             </label>
           </div>
         </div>
+        </NumericScopeProvider>
       )}
 
       {/* Existing Perks List */}

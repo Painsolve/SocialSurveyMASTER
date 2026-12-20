@@ -10,6 +10,7 @@ import type {
 } from '../../types';
 import FloatingSaveBar from '../FloatingSaveBar';
 import MobileTileDropdown from '../Common/MobileTileDropdown';
+import NumericInput, { NumericScopeProvider, useNumericValidationScope } from './NumericInput';
 
 interface LevelStudioProps {
   selectedPlatform: string;
@@ -145,6 +146,8 @@ export default function LevelStudio({ selectedPlatform, onNotify }: LevelStudioP
   const [draftLevelNumbers, setDraftLevelNumbers] = useState<Record<string, string>>({});
   const [visibleBonusKeysByLevel, setVisibleBonusKeysByLevel] = useState<Record<string, RateBonusKey[]>>({});
   const [passiveCollapsedByLevel, setPassiveCollapsedByLevel] = useState<Record<string, boolean>>({});
+  const levelScope = useNumericValidationScope();
+  const [levelResetTick, setLevelResetTick] = useState(0);
 
   const [availableFeatures, setAvailableFeatures] = useState<string[]>([]);
   const [availablePerks, setAvailablePerks] = useState<AdminLevelsSnapshot['availablePerks']>([]);
@@ -185,6 +188,7 @@ export default function LevelStudio({ selectedPlatform, onNotify }: LevelStudioP
     setVisibleBonusKeysByLevel(bonusMap);
     setAvailableFeatures(snap.availableFeatures ?? []);
     setAvailablePerks(snap.availablePerks ?? []);
+    setLevelResetTick((t) => t + 1);
   };
 
   const loadLevels = async () => {
@@ -275,6 +279,7 @@ export default function LevelStudio({ selectedPlatform, onNotify }: LevelStudioP
 
   const hasUnsavedChanges = useMemo(() => {
     if (loading) return false;
+    if (levelScope.hasDirtyInvalid) return true;
     const hasPendingDraftChange = levels.some(
       (l) => l.id in draftLevelNumbers && draftLevelNumbers[l.id] !== String(l.levelNumber)
     );
@@ -282,7 +287,7 @@ export default function LevelStudio({ selectedPlatform, onNotify }: LevelStudioP
     const currentSig = serializeStudioState({ isEnabled, curveBaseXp, curveGrowthFactor }, levels);
     const savedSig = serializeStudioState(savedConfig, savedLevels);
     return currentSig !== savedSig;
-  }, [loading, isEnabled, curveBaseXp, curveGrowthFactor, levels, draftLevelNumbers, savedConfig, savedLevels]);
+  }, [loading, levelScope.hasDirtyInvalid, isEnabled, curveBaseXp, curveGrowthFactor, levels, draftLevelNumbers, savedConfig, savedLevels]);
 
   const updateLevel = (levelId: string, updater: (prev: EditableLevel) => EditableLevel) => {
     setLevels((prev) => prev.map((l) => (l.id === levelId ? updater(l) : l)));
@@ -343,6 +348,7 @@ export default function LevelStudio({ selectedPlatform, onNotify }: LevelStudioP
       return next;
     });
     setSelectedLevelId((prev) => (prev === levelId ? null : prev));
+    setLevelResetTick((t) => t + 1);
   };
 
   const handleAddGate = (levelId: string) => {
@@ -428,9 +434,13 @@ export default function LevelStudio({ selectedPlatform, onNotify }: LevelStudioP
         [keyToRemove]: 0,
       },
     }));
+    setLevelResetTick((t) => t + 1);
   };
 
   const handleSave = async () => {
+    if (!levelScope.validateOrNotify(onNotify)) {
+      return;
+    }
     // Resolve & validate level numbers + uniqueness strictly on Save
     const resolvedLevels: EditableLevel[] = [];
     for (const lvl of levels) {
@@ -500,6 +510,7 @@ export default function LevelStudio({ selectedPlatform, onNotify }: LevelStudioP
       bonusMap[lvl.id] = deriveBonusKeys(lvl.rateBonuses);
     }
     setVisibleBonusKeysByLevel(bonusMap);
+    setLevelResetTick((t) => t + 1);
   };
 
   if (loading) {
@@ -511,6 +522,7 @@ export default function LevelStudio({ selectedPlatform, onNotify }: LevelStudioP
   }
 
   return (
+    <NumericScopeProvider scope={levelScope}>
     <div className={`space-y-6 ${hasUnsavedChanges ? 'pb-24' : ''}`}>
       {/* Curve Settings */}
       <div className="glass-card-purple p-5 rounded-2xl space-y-5">
@@ -545,13 +557,13 @@ export default function LevelStudio({ selectedPlatform, onNotify }: LevelStudioP
             <label className="text-[0.6rem] font-extrabold uppercase tracking-wider text-gray-400 block">
               Base XP (Level 1 &rarr; 2)
             </label>
-            <input
-              type="number"
+            <NumericInput
               min={25}
               max={100000}
-              step={25}
+              label="Base XP"
+              resetToken={`${selectedPlatform}-${levelResetTick}`}
               value={curveBaseXp}
-              onChange={(e) => setCurveBaseXp(Math.max(25, Number(e.target.value)))}
+              onChangeValue={setCurveBaseXp}
               className="w-full bg-black/50 border border-white/15 rounded-lg px-3 py-2 text-sm font-mono tabular-nums text-white outline-none"
             />
             <p className="text-[0.6rem] text-gray-500">XP needed to cross from Level 1 to Level 2.</p>
@@ -569,13 +581,14 @@ export default function LevelStudio({ selectedPlatform, onNotify }: LevelStudioP
 
             <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
               <div className="sm:w-36 shrink-0">
-                <input
-                  type="number"
+                <NumericInput
                   min={1}
                   max={3}
-                  step={0.05}
+                  integer={false}
+                  label="Difficulty Multiplier"
+                  resetToken={`${selectedPlatform}-${levelResetTick}`}
                   value={curveGrowthFactor}
-                  onChange={(e) => setCurveGrowthFactor(Math.max(1, Math.min(3, Number(e.target.value))))}
+                  onChangeValue={setCurveGrowthFactor}
                   className="w-full bg-black/50 border border-white/15 rounded-lg px-3 py-2 text-sm font-mono tabular-nums text-white outline-none"
                 />
               </div>
@@ -590,7 +603,10 @@ export default function LevelStudio({ selectedPlatform, onNotify }: LevelStudioP
                   <button
                     key={preset.label}
                     type="button"
-                    onClick={() => setCurveGrowthFactor(preset.mult)}
+                    onClick={() => {
+                      setCurveGrowthFactor(preset.mult);
+                      setLevelResetTick((t) => t + 1);
+                    }}
                     className={`px-3 py-2 rounded-lg text-[0.65rem] font-extrabold uppercase border transition-colors min-h-[38px] ${
                       Math.abs(curveGrowthFactor - preset.mult) < 0.01
                         ? 'bg-[#00d4ff]/20 border-[#00d4ff] text-[#00d4ff]'
@@ -921,18 +937,26 @@ export default function LevelStudio({ selectedPlatform, onNotify }: LevelStudioP
                     ? 'XP Required (Fixed)'
                     : `Custom XP (Curve: ${(thresholdsMap.get(selectedLevel.levelNumber) ?? 0).toLocaleString()})`}
                 </label>
-                <input
-                  type="number"
+                <NumericInput
+                  allowEmpty={true}
                   min={25}
+                  max={10000000}
+                  label={`Level ${selectedLevel.levelNumber} Custom XP`}
+                  resetToken={`${selectedPlatform}-${selectedLevel.id}-${levelResetTick}`}
                   disabled={isLockedLevelOne}
-                  value={isLockedLevelOne ? 0 : selectedLevel.xpRequiredOverride ?? ''}
-                  onChange={(e) => {
-                    const raw = e.target.value.trim();
+                  value={isLockedLevelOne ? 0 : selectedLevel.xpRequiredOverride}
+                  onEmpty={() =>
                     updateLevel(selectedLevel.id, (prev) => ({
                       ...prev,
-                      xpRequiredOverride: raw === '' ? null : Math.max(25, Math.trunc(Number(raw) || 25)),
-                    }));
-                  }}
+                      xpRequiredOverride: null,
+                    }))
+                  }
+                  onChangeValue={(val) =>
+                    updateLevel(selectedLevel.id, (prev) => ({
+                      ...prev,
+                      xpRequiredOverride: val,
+                    }))
+                  }
                   placeholder={
                     isLockedLevelOne
                       ? '0'
@@ -1176,12 +1200,12 @@ export default function LevelStudio({ selectedPlatform, onNotify }: LevelStudioP
                             ))}
                           </select>
                         ) : (
-                          <input
-                            type="number"
+                          <NumericInput
                             min={0}
+                            label={rw.type === 'xp' ? 'Reward XP Amount' : 'Reward Coins (P)'}
+                            resetToken={`${selectedPlatform}-${selectedLevel.id}-${rw.id}-${levelResetTick}`}
                             value={rw.amount}
-                            onChange={(e) => {
-                              const amount = Math.max(0, Math.trunc(Number(e.target.value) || 0));
+                            onChangeValue={(amount) => {
                               updateLevel(selectedLevel.id, (prev) => ({
                                 ...prev,
                                 rewards: prev.rewards.map((item, idx) =>
@@ -1296,16 +1320,13 @@ export default function LevelStudio({ selectedPlatform, onNotify }: LevelStudioP
                                 </select>
 
                                 <div className="flex items-center gap-1 w-20 shrink-0">
-                                  <input
-                                    type="number"
+                                  <NumericInput
                                     min={0}
                                     max={meta.max}
+                                    label={meta.label}
+                                    resetToken={`${selectedPlatform}-${selectedLevel.id}-${bonusKey}-${levelResetTick}`}
                                     value={val}
-                                    onChange={(e) => {
-                                      const nextVal = Math.max(
-                                        0,
-                                        Math.min(meta.max, Math.trunc(Number(e.target.value) || 0))
-                                      );
+                                    onChangeValue={(nextVal) => {
                                       updateLevel(selectedLevel.id, (prev) => ({
                                         ...prev,
                                         rateBonuses: { ...prev.rateBonuses, [bonusKey]: nextVal },
@@ -1357,5 +1378,6 @@ export default function LevelStudio({ selectedPlatform, onNotify }: LevelStudioP
         onCancel={handleCancel}
       />
     </div>
+    </NumericScopeProvider>
   );
 }
