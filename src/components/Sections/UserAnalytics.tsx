@@ -127,45 +127,51 @@ export default function UserAnalytics({ user, previewAnalytics }: UserAnalyticsP
   if (!data) return null;
 
   const { summary, surveys, earningsBySource, engagement, arena } = data;
-  const totalAttempts = Math.max(0, surveys.totalAttempts);
-  const completedWidth = totalAttempts > 0 ? (surveys.completed / totalAttempts) * 100 : 0;
-  const screenoutWidth = totalAttempts > 0 ? (surveys.screenedOut / totalAttempts) * 100 : 0;
-  const qualityFailWidth = totalAttempts > 0 ? (surveys.failedQuality / totalAttempts) * 100 : 0;
+  const intStats = surveys.bySource.internal;
+  const cpxStats = surveys.bySource.thirdPartyCpx;
+  const combinedAttempts = intStats.attempts + cpxStats.attempts;
+  const combinedCompleted = intStats.completed + cpxStats.completed;
+  const combinedScreenedOut = intStats.screenedOut + cpxStats.screenedOut;
+  const combinedFailedQuality = intStats.failedQuality + cpxStats.failedQuality;
+  const combinedUserEarnedP = intStats.userEarnedP + cpxStats.userEarnedP;
+  const combinedCompletionRatePct =
+    combinedAttempts > 0 ? Math.round((combinedCompleted / combinedAttempts) * 1000) / 10 : 0;
+  const combinedScreenOutRatePct =
+    combinedAttempts > 0 ? Math.round((combinedScreenedOut / combinedAttempts) * 1000) / 10 : 0;
+  const combinedAvgEarnedPerSurveyP =
+    combinedCompleted > 0 ? Math.round(combinedUserEarnedP / combinedCompleted) : 0;
+
+  const combinedSurveys = {
+    attempts: combinedAttempts,
+    completed: combinedCompleted,
+    screenedOut: combinedScreenedOut,
+    failedQuality: combinedFailedQuality,
+    completionRatePct: combinedCompletionRatePct,
+    screenOutRatePct: combinedScreenOutRatePct,
+    userEarnedP: combinedUserEarnedP,
+  };
+
+  const totalAttempts = Math.max(0, combinedSurveys.attempts);
+  const completedWidth = totalAttempts > 0 ? (combinedSurveys.completed / totalAttempts) * 100 : 0;
+  const screenoutWidth = totalAttempts > 0 ? (combinedSurveys.screenedOut / totalAttempts) * 100 : 0;
+  const qualityFailWidth = totalAttempts > 0 ? (combinedSurveys.failedQuality / totalAttempts) * 100 : 0;
+
+  const combinedSurveyEarningsP = earningsBySource.internalSurveysP + earningsBySource.thirdPartyCpxP;
+  const adjustedPeriodEarnedP = Math.max(0, summary.periodEarnedP - earningsBySource.simulatedSurveysP);
 
   const channelRows = [
     {
-      key: 'sim',
-      label: 'Simulated Catalog',
-      detail: 'Recommended survey feed',
-      stats: surveys.bySource.simulatedCatalog,
-      ready: true,
-    },
-    {
-      key: 'int',
-      label: 'Internal Surveys',
-      detail: 'Platform & targeted screeners',
-      stats: surveys.bySource.internal,
-      ready: true,
-    },
-    {
-      key: 'cpx',
-      label: '3rd-Party Partner (CPX)',
-      detail: surveys.bySource.thirdPartyCpx.attempts > 0 ? 'Live callback telemetry' : 'Connected · Live pending',
-      stats: surveys.bySource.thirdPartyCpx,
-      ready: surveys.bySource.thirdPartyCpx.attempts > 0,
+      key: 'surveys',
+      label: 'Surveys',
+      stats: combinedSurveys,
     },
   ];
 
   const earningSources = [
-    { label: 'Simulated Surveys', amount: earningsBySource.simulatedSurveysP, tone: 'text-[#00d4ff]' },
-    { label: 'Internal Surveys', amount: earningsBySource.internalSurveysP, tone: 'text-[#eb008b]' },
-    { label: '3rd-Party CPX', amount: earningsBySource.thirdPartyCpxP, tone: 'text-[#b500ff]' },
+    { label: 'Surveys', amount: combinedSurveyEarningsP, tone: 'text-[#00d4ff]' },
     { label: 'Perks & Streaks', amount: earningsBySource.perksP, tone: 'text-[#00ff88]' },
     { label: 'Milestone Level Rewards', amount: earningsBySource.levelRewardsP, tone: 'text-amber-300' },
     { label: 'Referrals', amount: earningsBySource.referralsP, tone: 'text-emerald-300' },
-    ...(earningsBySource.adjustmentsP > 0
-      ? [{ label: 'Staff Adjustments', amount: earningsBySource.adjustmentsP, tone: 'text-gray-200' }]
-      : []),
   ];
 
   return (
@@ -260,30 +266,30 @@ export default function UserAnalytics({ user, previewAnalytics }: UserAnalyticsP
                 {formatP(summary.lifetimeEarnedP, sym)}
               </span>
               <span className="text-[0.65rem] text-gray-400 font-mono tabular-nums block">
-                Period: {formatP(summary.periodEarnedP, sym)} &middot; +{summary.periodXp.toLocaleString()} XP
+                Period: {formatP(adjustedPeriodEarnedP, sym)} &middot; +{summary.periodXp.toLocaleString()} XP
               </span>
             </div>
 
             <div className="space-y-1">
               <span className="text-[0.65rem] uppercase tracking-wider text-gray-400 block">Surveys Successful</span>
               <span className="text-xl font-extrabold font-mono tabular-nums text-white block">
-                {surveys.completed.toLocaleString()}
+                {combinedSurveys.completed.toLocaleString()}
                 <span className="text-xs text-gray-400 font-normal ml-1.5">
-                  / {surveys.totalAttempts.toLocaleString()} attempts
+                  / {combinedSurveys.attempts.toLocaleString()} attempts
                 </span>
               </span>
               <span className="text-[0.65rem] text-[#00d4ff] font-mono tabular-nums block">
-                {surveys.completionRatePct}% completion rate
+                {combinedSurveys.completionRatePct}% completion rate
               </span>
             </div>
 
             <div className="space-y-1">
               <span className="text-[0.65rem] uppercase tracking-wider text-gray-400 block">Screened Out</span>
               <span className="text-xl font-extrabold font-mono tabular-nums text-amber-300 block">
-                {surveys.screenedOut.toLocaleString()}
+                {combinedSurveys.screenedOut.toLocaleString()}
               </span>
               <span className="text-[0.65rem] text-gray-400 font-mono tabular-nums block">
-                {surveys.screenOutRatePct}% screen-out &middot; {surveys.failedQuality} quality fail
+                {combinedSurveys.screenOutRatePct}% screen-out &middot; {combinedSurveys.failedQuality} quality fail
               </span>
             </div>
 
@@ -357,14 +363,14 @@ export default function UserAnalytics({ user, previewAnalytics }: UserAnalyticsP
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-extrabold uppercase tracking-wider text-white">
-              Survey Outcomes &amp; Channels
+              Survey Outcomes
             </h3>
             <p className="text-xs text-gray-400 mt-0.5">
-              Total attempts, completions, screen-outs, and quality checks across every survey source.
+              Total attempts, completions, screen-outs, and quality checks.
             </p>
           </div>
           <span className="text-xs font-mono tabular-nums text-gray-300">
-            Avg / Successful: <strong className="text-[#00ff88]">{formatP(summary.avgEarnedPerSurveyP, sym)}</strong>
+            Avg / Successful: <strong className="text-[#00ff88]">{formatP(combinedAvgEarnedPerSurveyP, sym)}</strong>
           </span>
         </div>
 
@@ -376,17 +382,17 @@ export default function UserAnalytics({ user, previewAnalytics }: UserAnalyticsP
                 <div
                   style={{ width: `${completedWidth}%` }}
                   className="bg-[#00ff88] h-full transition-all"
-                  title={`Successful: ${surveys.completed}`}
+                  title={`Successful: ${combinedSurveys.completed}`}
                 />
                 <div
                   style={{ width: `${screenoutWidth}%` }}
                   className="bg-amber-400 h-full transition-all"
-                  title={`Screened Out: ${surveys.screenedOut}`}
+                  title={`Screened Out: ${combinedSurveys.screenedOut}`}
                 />
                 <div
                   style={{ width: `${qualityFailWidth}%` }}
                   className="bg-red-400 h-full transition-all"
-                  title={`Failed Quality: ${surveys.failedQuality}`}
+                  title={`Failed Quality: ${combinedSurveys.failedQuality}`}
                 />
               </>
             ) : (
@@ -396,15 +402,15 @@ export default function UserAnalytics({ user, previewAnalytics }: UserAnalyticsP
           <div className="flex flex-wrap items-center gap-4 text-[0.7rem] text-gray-300 font-mono tabular-nums">
             <span className="inline-flex items-center gap-1.5">
               <span className="w-2 h-2 rounded-full bg-[#00ff88]" />
-              Successful: {surveys.completed} ({surveys.completionRatePct}%)
+              Successful: {combinedSurveys.completed} ({combinedSurveys.completionRatePct}%)
             </span>
             <span className="inline-flex items-center gap-1.5">
               <span className="w-2 h-2 rounded-full bg-amber-400" />
-              Screened Out: {surveys.screenedOut} ({surveys.screenOutRatePct}%)
+              Screened Out: {combinedSurveys.screenedOut} ({combinedSurveys.screenOutRatePct}%)
             </span>
             <span className="inline-flex items-center gap-1.5">
               <span className="w-2 h-2 rounded-full bg-red-400" />
-              Quality Fail: {surveys.failedQuality}
+              Quality Fail: {combinedSurveys.failedQuality}
             </span>
           </div>
         </div>
@@ -414,7 +420,7 @@ export default function UserAnalytics({ user, previewAnalytics }: UserAnalyticsP
           <table className="w-full text-left text-xs">
             <thead>
               <tr className="text-[0.65rem] uppercase tracking-wider text-gray-400 border-b border-white/10">
-                <th className="py-2 pr-3">Channel</th>
+                <th className="py-2 pr-3">Source</th>
                 <th className="py-2 px-2 text-right">Attempts</th>
                 <th className="py-2 px-2 text-right">Success</th>
                 <th className="py-2 px-2 text-right">Screen Out</th>
@@ -427,7 +433,6 @@ export default function UserAnalytics({ user, previewAnalytics }: UserAnalyticsP
                 <tr key={row.key} className="hover:bg-white/[0.03] transition-colors">
                   <td className="py-2.5 pr-3 font-sans">
                     <div className="font-semibold text-white">{row.label}</div>
-                    <div className="text-[0.65rem] text-gray-400">{row.detail}</div>
                   </td>
                   <td className="py-2.5 px-2 text-right text-gray-200">{row.stats.attempts}</td>
                   <td className="py-2.5 px-2 text-right text-[#00ff88] font-semibold">{row.stats.completed}</td>
