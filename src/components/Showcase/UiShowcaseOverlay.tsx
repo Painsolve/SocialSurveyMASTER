@@ -63,12 +63,19 @@ function MemberShellPreview({
   return (
     <div className="bg-[#020202] text-white relative overflow-hidden transform-gpu">
       <div className="absolute inset-0 pointer-events-none bg-[radial-gradient(circle_at_50%_-20%,#1e0033_0%,#020202_80%)] z-0" />
-      <div className="relative z-10 flex flex-col items-center pb-24 md:pt-24 md:pb-10">
+      <div className="relative z-10 flex flex-col items-center pb-24 md:pt-[104px] md:pb-10">
         <Header
           balance={SHOWCASE_USER.balance}
           level={SHOWCASE_USER.level}
           username={SHOWCASE_USER.username}
           isAuthenticated={true}
+          centerNav={
+            <BottomNav
+              activeSection={section}
+              setActiveSection={noop}
+              displaySettings={SHOWCASE_USER.displaySettings}
+            />
+          }
           onBalanceClick={noop}
           onLogoutClick={noop}
         />
@@ -87,14 +94,6 @@ function MemberShellPreview({
 
           {children}
         </main>
-
-        <div className="w-[92%] max-w-[1040px] mt-4">
-          <BottomNav
-            activeSection={section}
-            setActiveSection={noop}
-            displaySettings={SHOWCASE_USER.displaySettings}
-          />
-        </div>
       </div>
     </div>
   );

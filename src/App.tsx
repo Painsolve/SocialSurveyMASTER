@@ -539,7 +539,7 @@ export default function App() {
       <div
         className={`relative z-10 flex flex-col items-center pb-24 md:pb-10 ${
           !IS_LANDING_ONLY && !isRestoringSession && user && !isOnboardingLocked
-            ? 'md:pt-24'
+            ? 'md:pt-[104px]'
             : ''
         }`}
       >
@@ -550,6 +550,15 @@ export default function App() {
           isAuthenticated={Boolean(user)}
           payoutsDisabled={isPayoutsDisabled}
           hidePayoutTrigger={isPayoutsHidden}
+          centerNav={
+            !IS_LANDING_ONLY && !isRestoringSession && user && !isOnboardingLocked ? (
+              <BottomNav
+                activeSection={activeSection}
+                setActiveSection={navigateToSection}
+                displaySettings={user?.displaySettings}
+              />
+            ) : undefined
+          }
           onBalanceClick={isPayoutsHidden ? undefined : () => setIsPayoutModalOpen(true)}
           onAuthClick={() => openAuth('login')}
           onRegisterClick={() => openAuth('register')}
@@ -756,14 +765,6 @@ export default function App() {
                 </motion.div>
               </div>
             </main>
-
-            {!isOnboardingLocked && (
-              <BottomNav
-                activeSection={activeSection}
-                setActiveSection={navigateToSection}
-                displaySettings={user?.displaySettings}
-              />
-            )}
 
             {!isOnboardingLocked && (
               <Chat
