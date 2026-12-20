@@ -4,6 +4,7 @@
  */
 
 import { useState, useEffect, useRef, lazy, Suspense } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import { ApiError, dataService, UserProfile } from './services/dataService';
 import { RESPONSES } from './constants';
@@ -486,24 +487,28 @@ export default function App() {
             onNotify={showNotification}
           />
         </Suspense>
-        <AnimatePresence>
-          {notification && (
-            <motion.div
-              initial={{ opacity: 0, y: 50, x: '-50%' }}
-              animate={{ opacity: 1, y: 0, x: '-50%' }}
-              exit={{ opacity: 0, y: 20, x: '-50%' }}
-              className={`fixed bottom-8 left-1/2 z-[3500] px-6 py-3 rounded-2xl border font-bold text-sm uppercase tracking-widest shadow-2xl backdrop-blur-xl ${
-                notification.type === 'success'
-                  ? 'bg-[#00ff88]/20 border-[#00ff88]/40 text-[#00ff88]'
-                  : notification.type === 'error'
-                    ? 'bg-red-500/20 border-red-500/40 text-red-300'
-                    : 'bg-[#b500ff]/20 border-[#b500ff]/40 text-white'
-              }`}
-            >
-              {notification.message}
-            </motion.div>
+        {typeof document !== 'undefined' &&
+          createPortal(
+            <AnimatePresence>
+              {notification && (
+                <motion.div
+                  initial={{ opacity: 0, y: 50, x: '-50%' }}
+                  animate={{ opacity: 1, y: 0, x: '-50%' }}
+                  exit={{ opacity: 0, y: 20, x: '-50%' }}
+                  className={`fixed bottom-8 left-1/2 z-[9999] max-w-[92vw] text-center pointer-events-none px-6 py-3 rounded-2xl border font-bold text-sm uppercase tracking-widest shadow-2xl backdrop-blur-xl ${
+                    notification.type === 'success'
+                      ? 'bg-[#071f14]/92 border-[#00ff88]/50 text-[#00ff88]'
+                      : notification.type === 'error'
+                        ? 'bg-[#260910]/92 border-red-500/50 text-red-300'
+                        : 'bg-[#1a072b]/92 border-[#b500ff]/50 text-white'
+                  }`}
+                >
+                  {notification.message}
+                </motion.div>
+              )}
+            </AnimatePresence>,
+            document.body
           )}
-        </AnimatePresence>
       </>
     );
   }
@@ -840,24 +845,28 @@ export default function App() {
           onClose={() => setPersistentNotification({ ...persistentNotification, isOpen: false })}
         />
 
-        <AnimatePresence>
-          {notification && (
-            <motion.div
-              initial={{ opacity: 0, y: 50, x: '-50%' }}
-              animate={{ opacity: 1, y: 0, x: '-50%' }}
-              exit={{ opacity: 0, y: 20, x: '-50%' }}
-              className={`fixed bottom-24 left-1/2 z-[3000] px-6 py-3 rounded-2xl border font-bold text-sm uppercase tracking-widest shadow-2xl backdrop-blur-xl ${
-                notification.type === 'success'
-                  ? 'bg-[#00ff88]/20 border-[#00ff88]/40 text-[#00ff88]'
-                  : notification.type === 'error'
-                    ? 'bg-red-500/20 border-red-500/40 text-red-300'
-                    : 'bg-[#b500ff]/20 border-[#b500ff]/40 text-white'
-              }`}
-            >
-              {notification.message}
-            </motion.div>
+        {typeof document !== 'undefined' &&
+          createPortal(
+            <AnimatePresence>
+              {notification && (
+                <motion.div
+                  initial={{ opacity: 0, y: 50, x: '-50%' }}
+                  animate={{ opacity: 1, y: 0, x: '-50%' }}
+                  exit={{ opacity: 0, y: 20, x: '-50%' }}
+                  className={`fixed bottom-24 md:bottom-8 left-1/2 z-[9999] max-w-[92vw] text-center pointer-events-none px-6 py-3 rounded-2xl border font-bold text-sm uppercase tracking-widest shadow-2xl backdrop-blur-xl ${
+                    notification.type === 'success'
+                      ? 'bg-[#071f14]/92 border-[#00ff88]/50 text-[#00ff88]'
+                      : notification.type === 'error'
+                        ? 'bg-[#260910]/92 border-red-500/50 text-red-300'
+                        : 'bg-[#1a072b]/92 border-[#b500ff]/50 text-white'
+                  }`}
+                >
+                  {notification.message}
+                </motion.div>
+              )}
+            </AnimatePresence>,
+            document.body
           )}
-        </AnimatePresence>
 
         <footer className="mt-12 mb-6 text-[0.7rem] text-gray-500 flex items-center gap-2">
           <span>V2.0 Core API</span>

@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import { X } from 'lucide-react';
 
@@ -9,7 +10,9 @@ interface PersistentNotificationProps {
 }
 
 export default function PersistentNotification({ isOpen, message, type, onClose }: PersistentNotificationProps) {
-  return (
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
     <AnimatePresence>
       {isOpen && (
         <>
@@ -59,6 +62,7 @@ export default function PersistentNotification({ isOpen, message, type, onClose 
           </motion.div>
         </>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body
   );
 }
