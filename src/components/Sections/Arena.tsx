@@ -72,6 +72,19 @@ function buildFallbackTerms(
   const sym = overview.currencySymbol || 'P';
   const feePct = Math.round((tier.platformFeeBps / 100) * 100) / 100;
   const guaranteed = tier.basePayouts.reduce((s, r) => s + r.prizeP, 0);
+  const targetScore = Math.max(0, Math.trunc(Number(mode.ruleOverrides?.targetScore ?? 0)));
+  const isSolo = mode.format === 'solo_pve_ladder';
+  const isDuel = mode.format === 'duel_1v1_live' || mode.format === 'duel_1v1_async';
+
+  const refundPolicyText = isSolo
+    ? `100% automatic full refund (${sym}${tier.entryFeeP} including platform service fee) if a verified technical fault occurs. Solo runs settle immediately on submission (no under-minimum cancellation); reward unlocks upon clearing${targetScore > 0 ? ` the ${targetScore.toLocaleString()} pts target score` : ' the run'}.`
+    : isDuel
+      ? mode.underMinimumPolicy === 'sponsor_and_settle'
+        ? `If no 1v1 challenger joins before the deadline, the room settles with fixed prizes sponsored from the Arena pool (no under-minimum cancellation). Verified technical faults still receive a 100% full refund (${sym}${tier.entryFeeP}).`
+        : `100% automatic full refund (${sym}${tier.entryFeeP} including platform service fee) returned immediately if a 1v1 challenger does not join before the deadline or if a verified technical fault occurs.`
+      : mode.underMinimumPolicy === 'auto_refund_cancel'
+        ? `100% automatic full refund (${sym}${tier.entryFeeP} including platform service fee) returned immediately to your balance if minimum ${mode.minEntrants} entrants is not reached or if a verified technical fault occurs.`
+        : `No under-minimum cancellation: guaranteed fixed prizes settle from the Arena pool if fewer than ${mode.minEntrants} entrants join before the deadline; verified technical faults still receive a 100% full refund (${sym}${tier.entryFeeP}).`;
 
   return {
     gameTitle: game.title,
@@ -84,7 +97,7 @@ function buildFallbackTerms(
     prizeShareP: tier.prizeShareP,
     feeShareP: tier.feeShareP,
     platformFeePct: feePct,
-    itemizedBreakdownText: `${sym}${tier.prizeShareP} Entry Fee + ${sym}${tier.feeShareP} Platform Fee (${feePct}%) = ${sym}${tier.entryFeeP}`,
+    itemizedBreakdownText: `${sym}${tier.prizeShareP} Entry + ${sym}${tier.feeShareP} Fee = ${sym}${tier.entryFeeP}`,
     basePayouts: tier.basePayouts,
     milestoneTables: tier.milestoneTables,
     bounties: tier.bounties,
@@ -93,9 +106,15 @@ function buildFallbackTerms(
     maxEntrants: mode.maxEntrants,
     registrationClosesAt: null,
     submissionDeadlineAt: null,
-    refundPolicyText: `Automatic 100% full refund (${sym}${tier.entryFeeP} incl. platform fee) if minimum ${mode.minEntrants} entrants is not reached or on technical fault.`,
-    tieBreakerText: mode.tieBreakerSummary || 'Deterministic tie-breaker criteria locked for this competition.',
+    refundPolicyText,
+    tieBreakerText:
+      mode.tieBreakerSummary ||
+      (isSolo
+        ? 'Solo challenge is verified strictly against your final replayed score.'
+        : 'Deterministic tie-breaker criteria locked for this competition.'),
     disconnectPolicyText: mode.disconnectPolicySummary || 'Deterministic disconnect & timeout rules apply.',
+    maxEntriesPerUserBracket: mode.maxEntriesPerUserBracket,
+    ...(targetScore > 0 ? { targetScore } : {}),
     requiredLegalDocs: overview.legalDocs
       .filter((d) => d.docType === 'master_terms' || (d.docType === 'game_rules' && d.gameId === game.id))
       .map((d) => ({

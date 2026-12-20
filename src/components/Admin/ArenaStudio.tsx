@@ -1826,7 +1826,7 @@ export default function ArenaStudio({
                     <div>
                       <label className="text-[0.6rem] text-gray-400 flex items-center gap-1 mb-0.5">
                         <span>Under-Minimum Policy</span>
-                        <InfoHint label="Duel Under-Minimum info" text="If an opponent is not matched before timeout, the lone player is auto 100% refunded." />
+                        <InfoHint label="Duel Under-Minimum info" text="Choose whether an unmatched 1v1 duel auto-refunds 100% & cancels, or settles with prizes sponsored from the Arena pool." />
                       </label>
                       <select
                         value={modeDraft.underMinimumPolicy}
@@ -3500,13 +3500,33 @@ export default function ArenaStudio({
               </select>
             </div>
 
-            {previewTierObj && previewModeObj && previewGameObj && (
+            {previewTierObj && previewModeObj && previewGameObj && (() => {
+              const pIsSolo = previewModeObj.format === 'solo_pve_ladder';
+              const pIsDuel =
+                previewModeObj.format === 'duel_1v1_live' || previewModeObj.format === 'duel_1v1_async';
+              const pTargetScore = Math.max(
+                0,
+                Math.trunc(Number((previewModeObj.ruleOverrides as Record<string, unknown> | undefined)?.targetScore ?? 0))
+              );
+              const pRefundText = pIsSolo
+                ? `100% automatic full refund (${sym}${previewTierObj.entryFeeP} including platform service fee) if a verified technical fault occurs. Solo runs settle immediately on submission (no under-minimum cancellation); reward unlocks upon clearing${pTargetScore > 0 ? ` the ${pTargetScore.toLocaleString()} pts target score` : ' the run'}.`
+                : pIsDuel
+                  ? previewModeObj.underMinimumPolicy === 'sponsor_and_settle'
+                    ? `If no 1v1 challenger joins before the deadline, the room settles with fixed prizes sponsored from the Arena pool (no under-minimum cancellation). Verified technical faults still receive a 100% full refund (${sym}${previewTierObj.entryFeeP}).`
+                    : `100% automatic full refund (${sym}${previewTierObj.entryFeeP} including platform service fee) returned immediately if a 1v1 challenger does not join before the deadline or if a verified technical fault occurs.`
+                  : previewModeObj.underMinimumPolicy === 'auto_refund_cancel'
+                    ? `100% automatic full refund (${sym}${previewTierObj.entryFeeP} including platform service fee) returned immediately to your balance if minimum ${previewModeObj.minEntrants} entrants is not reached or if a verified technical fault occurs.`
+                    : `No under-minimum cancellation: guaranteed fixed prizes settle from the Arena pool if fewer than ${previewModeObj.minEntrants} entrants join before the deadline; verified technical faults still receive a 100% full refund (${sym}${previewTierObj.entryFeeP}).`;
+              return (
               <div className="bg-[#05010a] border border-[#00d4ff]/30 rounded-2xl p-4 space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[0.65rem] uppercase font-extrabold tracking-wider text-[#00d4ff]">
-                    Skill Competition · Significant Terms
+                    {pIsSolo
+                      ? 'Solo Challenge · Significant Terms'
+                      : pIsDuel
+                        ? '1v1 Head-to-Head Duel · Significant Terms'
+                        : 'Skill Competition · Significant Terms'}
                   </span>
-                  <span className="text-[0.65rem] font-mono text-gray-400">Points ({sym})</span>
                 </div>
                 <div>
                   <div className="text-sm font-extrabold text-white">{previewGameObj.title}</div>
@@ -3515,18 +3535,15 @@ export default function ArenaStudio({
                   </div>
                 </div>
                 <div className="bg-white/5 border border-white/10 rounded-xl p-3 space-y-1">
-                  <span className="text-[0.6rem] uppercase font-bold text-gray-400 block">Itemized Entry Breakdown</span>
+                  <span className="text-[0.6rem] uppercase font-bold text-gray-400 block">Entry Breakdown</span>
                   <div className="font-mono font-bold text-white">
-                    {sym}
-                    {previewTierObj.prizeShareP} Entry Fee + {sym}
-                    {previewTierObj.feeShareP} Platform Fee (
-                    {Math.round((previewTierObj.platformFeeBps / 100) * 100) / 100}%) = {sym}
+                    {sym}{previewTierObj.prizeShareP} Entry + {sym}{previewTierObj.feeShareP} Fee = {sym}
                     {previewTierObj.entryFeeP}
                   </div>
                 </div>
                 <div className="space-y-1">
                   <span className="text-[0.6rem] uppercase font-bold text-gray-400 block">
-                    Guaranteed Fixed Prizes
+                    {pIsSolo ? 'Solo Target Reward' : 'Guaranteed Fixed Prizes'}
                   </span>
                   <div className="flex flex-wrap gap-2">
                     {previewTierObj.basePayouts.map((p) => {
@@ -3536,7 +3553,7 @@ export default function ArenaStudio({
                           key={p.rank}
                           className="px-2.5 py-1 rounded-lg bg-[#00ff88]/10 border border-[#00ff88]/30 font-mono text-[#00ff88] font-bold"
                         >
-                          #{p.rank}:{' '}
+                          {pIsSolo ? 'Target Clear: ' : `#${p.rank}: `}
                           {p.prizeP > 0 ? `${sym}${p.prizeP.toLocaleString()}` : ''}
                           {p.prizeP > 0 && xp > 0 ? ' · ' : ''}
                           {xp > 0 ? <span className="text-[#eb008b]">{xp.toLocaleString()} XP</span> : null}
@@ -3547,19 +3564,33 @@ export default function ArenaStudio({
                 </div>
                 <div className="text-[0.68rem] text-gray-300 space-y-1 border-t border-white/10 pt-2.5">
                   <p>
-                    <strong className="text-white">Players:</strong> Min {previewModeObj.minEntrants} · Max{' '}
-                    {previewModeObj.maxEntrants}
+                    <strong className="text-white">Players:</strong>{' '}
+                    {pIsSolo
+                      ? 'Solo Challenge (1 Player)'
+                      : `Min ${previewModeObj.minEntrants} · Max ${previewModeObj.maxEntrants}`}
                   </p>
                   <p>
-                    <strong className="text-white">Refund Guarantee:</strong> Automatic 100% refund ({sym}
-                    {previewTierObj.entryFeeP} incl. platform fee) if minimum entrants is not reached or on technical fault.
+                    <strong className="text-white">Refund Guarantee:</strong> {pRefundText}
                   </p>
-                  <p>
-                    <strong className="text-white">Tie-Breaker:</strong> {previewModeObj.tieBreakerSummary}
-                  </p>
+                  {pIsSolo && pTargetScore > 0 ? (
+                    <p>
+                      <strong className="text-white">Target Goal Rule:</strong> Achieve at least{' '}
+                      <span className="text-[#00d4ff] font-mono font-bold">{pTargetScore.toLocaleString()} pts</span>{' '}
+                      during your solo run to unlock the{' '}
+                      <span className="text-[#00ff88] font-mono font-bold">
+                        {sym}{(previewTierObj.basePayouts[0]?.prizeP ?? 0).toLocaleString()}
+                      </span>{' '}
+                      payout.
+                    </p>
+                  ) : (
+                    <p>
+                      <strong className="text-white">Tie-Breaker:</strong> {previewModeObj.tieBreakerSummary}
+                    </p>
+                  )}
                 </div>
               </div>
-            )}
+              );
+            })()}
           </div>
         </div>
       )}
