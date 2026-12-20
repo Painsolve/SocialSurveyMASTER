@@ -242,22 +242,33 @@ export default function AdminAnalyticsStudio({
               </span>
             </div>
 
-            <div className="space-y-1">
-              <span className="text-[0.65rem] uppercase tracking-wider text-gray-400 block">
-                Survey Collective
-              </span>
-              <span className="text-xl font-extrabold font-mono tabular-nums text-[#00ff88] block">
-                {activeData.surveys.completed.toLocaleString()}
-                <span className="text-xs font-normal text-gray-400 ml-1.5">
-                  / {activeData.surveys.totalAttempts.toLocaleString()} attempts
-                </span>
-              </span>
-              <span className="text-[0.65rem] font-mono tabular-nums text-gray-300 block">
-                {activeData.surveys.completionRatePct}% ok &middot;{' '}
-                <span className="text-amber-300">{activeData.surveys.screenedOut} screenout</span> &middot;{' '}
-                <span className="text-red-300">{activeData.surveys.failedQuality} fail</span>
-              </span>
-            </div>
+            {(() => {
+              const intCh = activeData.surveys.bySource.internal;
+              const cpxCh = activeData.surveys.bySource.thirdPartyCpx;
+              const liveAttempts = intCh.attempts + cpxCh.attempts;
+              const liveCompleted = intCh.completed + cpxCh.completed;
+              const liveScreenOut = intCh.screenedOut + cpxCh.screenedOut;
+              const liveFailed = intCh.failedQuality + cpxCh.failedQuality;
+              const liveOkPct = liveAttempts > 0 ? Math.round((liveCompleted / liveAttempts) * 1000) / 10 : 0;
+              return (
+                <div className="space-y-1">
+                  <span className="text-[0.65rem] uppercase tracking-wider text-gray-400 block">
+                    Survey Collective
+                  </span>
+                  <span className="text-xl font-extrabold font-mono tabular-nums text-[#00ff88] block">
+                    {liveCompleted.toLocaleString()}
+                    <span className="text-xs font-normal text-gray-400 ml-1.5">
+                      / {liveAttempts.toLocaleString()} attempts
+                    </span>
+                  </span>
+                  <span className="text-[0.65rem] font-mono tabular-nums text-gray-300 block">
+                    {liveOkPct}% ok &middot;{' '}
+                    <span className="text-amber-300">{liveScreenOut} screenout</span> &middot;{' '}
+                    <span className="text-red-300">{liveFailed} fail</span>
+                  </span>
+                </div>
+              );
+            })()}
 
             <div className="space-y-1">
               <span className="text-[0.65rem] uppercase tracking-wider text-gray-400 block">
@@ -315,7 +326,7 @@ export default function AdminAnalyticsStudio({
                   Collective Survey Funnel &amp; Channels
                 </h3>
                 <p className="text-xs text-gray-400 mt-0.5">
-                  Aggregated across Simulated Catalog, Internal Surveys, and 3rd-Party Partner (CPX ready).
+                  Aggregated across Internal Surveys and 3rd-Party Partner (CPX ready).
                 </p>
               </div>
               <span className="text-xs font-mono tabular-nums text-gray-400">
@@ -330,10 +341,17 @@ export default function AdminAnalyticsStudio({
 
             {/* Proportion Bar */}
             {(() => {
-              const total = Math.max(0, activeData.surveys.totalAttempts);
-              const wOk = total > 0 ? (activeData.surveys.completed / total) * 100 : 0;
-              const wScr = total > 0 ? (activeData.surveys.screenedOut / total) * 100 : 0;
-              const wFail = total > 0 ? (activeData.surveys.failedQuality / total) * 100 : 0;
+              const intCh = activeData.surveys.bySource.internal;
+              const cpxCh = activeData.surveys.bySource.thirdPartyCpx;
+              const total = Math.max(0, intCh.attempts + cpxCh.attempts);
+              const completed = intCh.completed + cpxCh.completed;
+              const screenedOut = intCh.screenedOut + cpxCh.screenedOut;
+              const failedQuality = intCh.failedQuality + cpxCh.failedQuality;
+              const completionPct = total > 0 ? Math.round((completed / total) * 1000) / 10 : 0;
+              const screenOutPct = total > 0 ? Math.round((screenedOut / total) * 1000) / 10 : 0;
+              const wOk = total > 0 ? (completed / total) * 100 : 0;
+              const wScr = total > 0 ? (screenedOut / total) * 100 : 0;
+              const wFail = total > 0 ? (failedQuality / total) * 100 : 0;
               return (
                 <div className="space-y-2">
                   <div className="h-2.5 w-full rounded-full bg-white/5 overflow-hidden flex">
@@ -350,15 +368,15 @@ export default function AdminAnalyticsStudio({
                   <div className="flex flex-wrap gap-4 text-[0.7rem] font-mono tabular-nums text-gray-300">
                     <span className="inline-flex items-center gap-1.5">
                       <span className="w-2 h-2 rounded-full bg-[#00ff88]" />
-                      Successful: {activeData.surveys.completed} ({activeData.surveys.completionRatePct}%)
+                      Successful: {completed} ({completionPct}%)
                     </span>
                     <span className="inline-flex items-center gap-1.5">
                       <span className="w-2 h-2 rounded-full bg-amber-400" />
-                      Screened Out: {activeData.surveys.screenedOut} ({activeData.surveys.screenOutRatePct}%)
+                      Screened Out: {screenedOut} ({screenOutPct}%)
                     </span>
                     <span className="inline-flex items-center gap-1.5">
                       <span className="w-2 h-2 rounded-full bg-red-400" />
-                      Failed Quality: {activeData.surveys.failedQuality}
+                      Failed Quality: {failedQuality}
                     </span>
                   </div>
                 </div>
@@ -382,12 +400,6 @@ export default function AdminAnalyticsStudio({
                 </thead>
                 <tbody className="divide-y divide-white/5 font-mono tabular-nums">
                   {[
-                    {
-                      key: 'sim',
-                      label: 'Simulated Catalog',
-                      sub: 'Boost-aware partner simulation',
-                      s: activeData.surveys.bySource.simulatedCatalog,
-                    },
                     {
                       key: 'int',
                       label: 'Internal Surveys',

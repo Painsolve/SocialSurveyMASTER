@@ -5,7 +5,7 @@ import DisplayWrapper from '../DisplayWrapper';
 
 interface SurveysProps {
   onOpenSurvey: (url: string, id: string) => void;
-  surveys: Survey[];
+  surveys?: Survey[];
   internalSurveys?: InternalSurveySummary[];
   onOpenInternalSurvey?: (surveyId: string) => void;
   boost?: BoostInfo;
@@ -30,7 +30,7 @@ const FUTURE_3P_PROVIDERS: Array<{
 
 export default function Surveys({
   onOpenSurvey,
-  surveys,
+  surveys = [],
   internalSurveys = [],
   onOpenInternalSurvey,
   boost,

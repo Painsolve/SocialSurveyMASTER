@@ -5,7 +5,6 @@ import {
   ArrowLeft,
   Award,
   BarChart3,
-  Camera,
   Check,
   ChevronDown,
   ClipboardList,
@@ -52,8 +51,6 @@ import NumericInput, { NumericScopeProvider, useNumericValidationScope } from '.
 import AdminAnalyticsStudio from './AdminAnalyticsStudio';
 import PlatformSecurityPanel from './PlatformSecurityPanel';
 import ArenaStudio from './ArenaStudio';
-// TEMP FEATURE: UI Showcase & Screenshot Exporter (delete Showcase folder + these lines to remove)
-import UiShowcaseOverlay from '../Showcase/UiShowcaseOverlay';
 
 function formatRiskLabel(status?: string): string {
   switch (status) {
@@ -187,8 +184,6 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
   const [newPlatId, setNewPlatId] = useState('');
   const [newPlatName, setNewPlatName] = useState('');
   const [newPlatHost, setNewPlatHost] = useState('');
-  // TEMP FEATURE: UI Showcase state
-  const [showUiShowcase, setShowUiShowcase] = useState(false);
 
   // Perks state
   const [perks, setPerks] = useState<AdminPerk[]>([]);
@@ -858,7 +853,7 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
 
   return (
     <div className="min-h-screen bg-[#020202] text-white pb-28 print:pb-0">
-      <div className={`w-[94%] max-w-[1200px] mx-auto pt-5 space-y-6 ${showUiShowcase ? 'print:hidden' : ''}`}>
+      <div className="w-[94%] max-w-[1200px] mx-auto pt-5 space-y-6">
         {/* Top Bar */}
         <div className="glass-card-purple rounded-2xl p-4 flex flex-wrap justify-between items-center gap-4">
           <div className="flex items-center gap-3 min-w-0">
@@ -925,15 +920,6 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
                   <Plus size={14} /> Platform
                 </button>
               )}
-
-              {/* TEMP FEATURE: UI Showcase trigger (safe to remove) */}
-              <button
-                type="button"
-                onClick={() => setShowUiShowcase(true)}
-                className="glass-card px-3 py-2 rounded-xl text-xs font-bold uppercase text-amber-300 hover:text-white flex items-center gap-1.5 whitespace-nowrap shrink-0"
-              >
-                <Camera size={14} /> UI Views
-              </button>
 
               <button
                 type="button"
@@ -2458,11 +2444,6 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
         onSave={handleSaveUserOverrides}
         onCancel={handleCancelUserOverrides}
       />
-
-      {/* TEMP FEATURE: UI Showcase & Screenshot Exporter (safe to remove) */}
-      {showUiShowcase && (
-        <UiShowcaseOverlay onClose={() => setShowUiShowcase(false)} onNotify={onNotify} />
-      )}
     </div>
   );
 }

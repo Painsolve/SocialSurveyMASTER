@@ -13,6 +13,15 @@ const JWT_SIGNING_SECRET = hasConfiguredJwtSecret
   ? process.env.JWT_SECRET!.trim()
   : crypto.randomBytes(32).toString('hex');
 
+export function assertProductionSecurityConfig(): void {
+  const appEnv = process.env.APP_ENV?.trim().toLowerCase() || 'local';
+  if (appEnv === 'live' && !hasConfiguredJwtSecret) {
+    throw new Error(
+      'JWT_SECRET (>= 16 chars) is required when APP_ENV=live so sessions and encrypted platform secrets persist across restarts.'
+    );
+  }
+}
+
 const MASTER_KEY_MATERIAL = process.env.PLATFORM_KEY_MASTER_SECRET?.trim() || `${JWT_SIGNING_SECRET}:platform_key_master`;
 const IP_SALT_MATERIAL = process.env.IP_HASH_SALT?.trim() || `${JWT_SIGNING_SECRET}:ip_hash_salt`;
 

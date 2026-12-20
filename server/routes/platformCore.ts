@@ -62,7 +62,7 @@ import {
 
 export const platformCoreRouter = Router();
 
-platformCoreRouter.use('/v1', requirePlatformContext, requirePlatformClient);
+platformCoreRouter.use('/v1', requirePlatformContext, requirePlatformClient, rateLimitPlatform('platform_rpm'));
 
 async function buildUserResponse(platformId: string, userRow: Record<string, unknown>, cpxAppId: number | null) {
   const userId = String(userRow.id);

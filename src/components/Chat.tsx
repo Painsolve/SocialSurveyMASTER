@@ -137,22 +137,29 @@ export default function Chat({ isAuthenticated, settings, onNotify }: ChatProps)
               )}
             </div>
 
-            <div className="p-3 bg-[#111] border-t border-white/5 flex gap-2">
+            <div className="p-3 bg-[#111] border-t border-white/5 flex items-center gap-2">
               <input
                 type="text"
+                maxLength={280}
                 disabled={!isAuthenticated}
                 value={inputValue}
                 onChange={(e) => setInputValue(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && handleSend()}
                 placeholder={isAuthenticated ? 'Message...' : 'Sign in to chat'}
-                className="bg-transparent border-none text-white flex-grow outline-none text-[0.8rem] placeholder:text-gray-600 disabled:opacity-50"
+                className="bg-transparent border-none text-white flex-grow min-w-0 outline-none text-[0.8rem] placeholder:text-gray-600 disabled:opacity-50"
               />
+              {isAuthenticated && (
+                <span className="text-[0.6rem] font-mono tabular-nums text-gray-500 shrink-0">
+                  {inputValue.length}/280
+                </span>
+              )}
               <motion.button
                 whileHover={{ scale: 1.1, backgroundColor: '#b500ff' }}
                 whileTap={{ scale: 0.9, backgroundColor: '#eb008b' }}
-                disabled={!isAuthenticated}
+                disabled={!isAuthenticated || !inputValue.trim()}
                 onClick={handleSend}
-                className="bg-[#eb008b] text-white p-2 rounded-lg transition-colors disabled:opacity-40"
+                aria-label="Send message"
+                className="bg-[#eb008b] text-white p-2 rounded-lg transition-colors disabled:opacity-40 shrink-0"
               >
                 <Send size={14} />
               </motion.button>

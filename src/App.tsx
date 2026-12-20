@@ -8,7 +8,7 @@ import { createPortal } from 'react-dom';
 import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import { ApiError, dataService, UserProfile } from './services/dataService';
 import { RESPONSES } from './constants';
-import { Perk, Survey, type InternalSurveySubmitResult, type InternalSurveySummary } from './types';
+import { Perk, type InternalSurveySubmitResult, type InternalSurveySummary } from './types';
 import Header from './components/Header';
 import BottomNav from './components/BottomNav';
 import Surveys from './components/Sections/Surveys';
@@ -125,7 +125,6 @@ export default function App() {
   });
 
   // Data State
-  const [surveys, setSurveys] = useState<Survey[]>([]);
   const [internalSurveys, setInternalSurveys] = useState<InternalSurveySummary[]>([]);
   const [perks, setPerks] = useState<Perk[]>([]);
 
@@ -147,7 +146,6 @@ export default function App() {
   useEffect(() => {
     dataService.setOnUserSessionInvalidated((code) => {
       setUser(null);
-      setSurveys([]);
       setInternalSurveys([]);
       setPerks([]);
       setSurveyModal({ isOpen: false, url: '', activeSurveyId: null });
@@ -197,13 +195,11 @@ export default function App() {
         const userData = await dataService.getUserProfile();
         if (cancelled) return;
         setUser(userData);
-        const [surveyData, internalSurveyData, perkData] = await Promise.all([
-          dataService.getSurveys().catch(() => [] as Survey[]),
+        const [internalSurveyData, perkData] = await Promise.all([
           dataService.getInternalSurveys().catch(() => [] as InternalSurveySummary[]),
           dataService.getPerks().catch(() => [] as Perk[]),
         ]);
         if (cancelled) return;
-        setSurveys(surveyData);
         setInternalSurveys(internalSurveyData);
         setPerks(perkData);
       } catch {
@@ -225,14 +221,12 @@ export default function App() {
 
   const loadAuthenticatedData = async () => {
     try {
-      const [userData, surveyData, internalSurveyData, perkData] = await Promise.all([
+      const [userData, internalSurveyData, perkData] = await Promise.all([
         dataService.getUserProfile(),
-        dataService.getSurveys(),
         dataService.getInternalSurveys().catch(() => []),
         dataService.getPerks(),
       ]);
       setUser(userData);
-      setSurveys(surveyData);
       setInternalSurveys(internalSurveyData);
       setPerks(perkData);
     } catch (error) {
@@ -263,11 +257,14 @@ export default function App() {
   // Sync authenticated user ID into CPX Research config dynamically
   useEffect(() => {
     const win = window as any;
-    if (user && win.config?.general_config) {
+    if (!win.config?.general_config) return;
+    if (user) {
       win.config.general_config.ext_user_id = user.id;
       if (user.cpxAppId) {
         win.config.general_config.app_id = user.cpxAppId;
       }
+    } else {
+      win.config.general_config.ext_user_id = '';
     }
   }, [user?.id, user?.cpxAppId]);
 
@@ -294,7 +291,6 @@ export default function App() {
   const handleLogout = async () => {
     await dataService.logout();
     setUser(null);
-    setSurveys([]);
     setInternalSurveys([]);
     setPerks([]);
     setActiveInternalSurveyId(null);
@@ -397,42 +393,14 @@ export default function App() {
   };
 
   const handleSurveyComplete = async (status: 'success' | 'screenout' | 'quotafull' | 'closed') => {
-    const activeId = surveyModal.activeSurveyId;
     setSurveyModal({ ...surveyModal, isOpen: false, activeSurveyId: null });
 
     if (status === 'success') {
-      if (activeId) {
-        try {
-          const res = await dataService.completeSurvey(activeId);
-          const leveledUp = user ? res.level > user.level : false;
-          setUser((prev) => (prev ? { ...prev, balance: res.balance, xp: res.xp, level: res.level } : prev));
-          if (leveledUp) {
-            dataService.getUserProfile().then(setUser).catch(() => {});
-          }
-          setSurveys((prev) => prev.filter((s) => s.id !== activeId));
-          dataService.getPerks().then(setPerks).catch(() => {});
-          showPersistentNotification(
-            `Survey Completed! P${res.creditedReward} and ${res.creditedExp}XP added to your balance.`,
-            'success'
-          );
-          return;
-        } catch (err) {
-          if (
-            err instanceof ApiError &&
-            (err.code === 'ACCOUNT_INACTIVE' || err.code === 'INVALID_TOKEN' || err.status === 401)
-          ) {
-            return;
-          }
-          showNotification(err instanceof Error ? err.message : 'Could not verify survey completion.', 'error');
-          return;
-        }
-      } else {
-        await loadAuthenticatedData();
-        showPersistentNotification(
-          'Survey session completed! Your account syncs automatically upon provider verification.',
-          'success'
-        );
-      }
+      await loadAuthenticatedData();
+      showPersistentNotification(
+        'Survey session completed! Your account syncs automatically upon provider verification.',
+        'success'
+      );
     } else if (status === 'screenout') {
       showNotification(RESPONSES.SURVEY_SCREENOUT, 'info');
     } else if (status === 'quotafull') {
@@ -474,7 +442,6 @@ export default function App() {
               if (user?.id === blockedUserId) {
                 dataService.setUserToken(null);
                 setUser(null);
-                setSurveys([]);
                 setInternalSurveys([]);
                 setPerks([]);
                 setSurveyModal({ isOpen: false, url: '', activeSurveyId: null });
@@ -610,15 +577,7 @@ export default function App() {
                   >
                     <DisplayWrapper settings={user?.displaySettings?.['section.surveys']}>
                       <Surveys
-                        onOpenSurvey={(url, id) => {
-                          const survey = surveys.find((s) => s.id === id);
-                          if (survey) {
-                            triggerGlobalPopup('survey', survey);
-                          } else {
-                            openSurvey(url, id);
-                          }
-                        }}
-                        surveys={surveys}
+                        onOpenSurvey={(url, id) => openSurvey(url, id)}
                         internalSurveys={internalSurveys}
                         onOpenInternalSurvey={(surveyId) => {
                           const item = internalSurveys.find((s) => s.id === surveyId);
@@ -700,7 +659,6 @@ export default function App() {
                           onSubTabChange={setMeSubTab}
                           onUserUpdated={(updatedUser) => {
                             setUser(updatedUser);
-                            dataService.getSurveys().then(setSurveys).catch(() => {});
                             dataService.getPerks().then(setPerks).catch(() => {});
                           }}
                           onNotify={showNotification}

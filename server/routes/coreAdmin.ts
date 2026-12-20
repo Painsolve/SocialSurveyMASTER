@@ -71,6 +71,7 @@ import {
   updateThirdPartyConfig,
 } from '../thirdParty.ts';
 import {
+  rateLimitByIp,
   requireStaffAuth,
   sendError,
   sendOk,
@@ -216,7 +217,7 @@ coreAdminRouter.get('/v1/staff/bootstrap-status', async (req: RequestWithContext
   }
 });
 
-coreAdminRouter.post('/v1/staff/bootstrap', async (req: RequestWithContext, res) => {
+coreAdminRouter.post('/v1/staff/bootstrap', rateLimitByIp('staff_bootstrap', 5), async (req: RequestWithContext, res) => {
   try {
     const { email, password, displayName, bootstrapPasscode } = req.body ?? {};
     const countRow = (await db.prepare(`SELECT COUNT(*) AS c FROM staff_users`).get()) as { c: number } | undefined;
@@ -299,7 +300,7 @@ coreAdminRouter.post('/v1/staff/bootstrap', async (req: RequestWithContext, res)
 });
 
 // Staff Auth Login
-coreAdminRouter.post('/v1/staff/auth/login', async (req: RequestWithContext, res, next) => {
+coreAdminRouter.post('/v1/staff/auth/login', rateLimitByIp('staff_login', 15), async (req: RequestWithContext, res, next) => {
   try {
     const { email, password } = req.body ?? {};
     if (typeof email !== 'string' || typeof password !== 'string') {
@@ -1049,7 +1050,7 @@ coreAdminRouter.get(
           LEFT JOIN user_overrides o ON o.platform_id = u.platform_id AND o.user_id = u.id
           LEFT JOIN user_risk_profiles r ON r.platform_id = u.platform_id AND r.user_id = u.id
           WHERE u.platform_id = ?
-            AND (u.email LIKE ? OR u.username LIKE ? OR u.display_name LIKE ?)
+            AND (LOWER(u.email) LIKE LOWER(?) OR LOWER(u.username) LIKE LOWER(?) OR LOWER(u.display_name) LIKE LOWER(?))
           ORDER BY u.created_at DESC
           LIMIT 100
         `)
@@ -1938,166 +1939,36 @@ coreAdminRouter.patch(
   }
 );
 
-// Survey Catalog & Targeting Rules
+// Legacy Simulated Survey Catalog (Disabled)
 coreAdminRouter.get(
   '/v1/admin/:platformId/surveys',
   requireStaffAuth(undefined, 'platformId'),
-  async (req: RequestWithContext, res, next) => {
-    try {
-      const { platformId } = req.params;
-      const rows = (await db
-        .prepare(`SELECT * FROM surveys WHERE platform_id = ? ORDER BY created_at DESC`)
-        .all(platformId)) as Array<Record<string, unknown>>;
-
-      return sendOk(
-        res,
-        req,
-        rows.map((s) => ({
-          id: String(s.id),
-          title: String(s.title),
-          baseReward: Number(s.base_reward),
-          baseExp: Number(s.base_exp),
-          estimatedMinutes: Number(s.estimated_minutes),
-          rating: Number(s.rating),
-          provider: String(s.provider),
-          launchUrl: s.launch_url ? String(s.launch_url) : null,
-          targetingRules: parseSurveyTargeting(s.targeting_rules),
-          isActive: Boolean(s.is_active),
-          createdAt: String(s.created_at),
-        }))
-      );
-    } catch (err) {
-      return next(err);
-    }
+  async (req: RequestWithContext, res) => {
+    return sendOk(res, req, []);
   }
 );
 
 coreAdminRouter.post(
   '/v1/admin/:platformId/surveys',
   requireStaffAuth(['super_admin', 'platform_admin', 'maintainer'], 'platformId'),
-  async (req: RequestWithContext, res, next) => {
-    try {
-      const { platformId } = req.params;
-      const { title, baseReward, baseExp, estimatedMinutes, rating, launchUrl, targetingRules, isActive } = req.body ?? {};
-      if (typeof title !== 'string' || !title.trim() || !Number.isFinite(Number(baseReward)) || Number(baseReward) <= 0) {
-        return sendError(res, req, 400, 'INVALID_SURVEY', 'Title and positive baseReward are required.');
-      }
-
-      const id = crypto.randomUUID();
-      const now = new Date().toISOString();
-      const rules = parseSurveyTargeting(targetingRules);
-
-      await db.prepare(`
-        INSERT INTO surveys (
-          id, platform_id, title, base_reward, base_exp, estimated_minutes, rating, provider, launch_url, targeting_rules, is_active, created_at
-        )
-        VALUES (?, ?, ?, ?, ?, ?, ?, 'internal', ?, ?, ?, ?)
-      `).run(
-        id,
-        platformId,
-        title.trim(),
-        Math.trunc(Number(baseReward)),
-        Math.max(0, Math.trunc(Number(baseExp ?? 50))),
-        Math.max(1, Math.trunc(Number(estimatedMinutes ?? 5))),
-        Math.max(1, Math.min(5, Number(rating ?? 4.5))),
-        typeof launchUrl === 'string' && launchUrl.trim() ? launchUrl.trim() : null,
-        JSON.stringify(rules),
-        isActive === false ? 0 : 1,
-        now
-      );
-
-      await writeAuditLog({
-        actorType: 'staff',
-        actorId: req.staffClaims!.sub,
-        platformId,
-        action: 'survey.create',
-        targetType: 'survey',
-        targetId: id,
-        diff: { title: title.trim(), baseReward: Math.trunc(Number(baseReward)), targetingRules: rules },
-      });
-
-      return sendOk(res, req, { id, title: title.trim() }, 201);
-    } catch (err) {
-      return next(err);
-    }
+  async (req: RequestWithContext, res) => {
+    return sendError(res, req, 410, 'SIMULATED_SURVEYS_DISABLED', 'Simulated catalog surveys are disabled.');
   }
 );
 
 coreAdminRouter.patch(
   '/v1/admin/:platformId/surveys/:surveyId',
   requireStaffAuth(['super_admin', 'platform_admin', 'maintainer'], 'platformId'),
-  async (req: RequestWithContext, res, next) => {
-    try {
-      const { platformId, surveyId } = req.params;
-      const existing = (await db
-        .prepare(`SELECT * FROM surveys WHERE platform_id = ? AND id = ?`)
-        .get(platformId, surveyId)) as Record<string, unknown> | undefined;
-
-      if (!existing) {
-        return sendError(res, req, 404, 'SURVEY_NOT_FOUND', 'Survey not found.');
-      }
-
-      const body = (req.body ?? {}) as Record<string, unknown>;
-      const nextTitle = typeof body.title === 'string' && body.title.trim() ? body.title.trim() : String(existing.title);
-      const nextReward = body.baseReward !== undefined ? Math.max(1, Math.trunc(Number(body.baseReward))) : Number(existing.base_reward);
-      const nextExp = body.baseExp !== undefined ? Math.max(0, Math.trunc(Number(body.baseExp))) : Number(existing.base_exp);
-      const nextMinutes = body.estimatedMinutes !== undefined ? Math.max(1, Math.trunc(Number(body.estimatedMinutes))) : Number(existing.estimated_minutes);
-      const nextRules = body.targetingRules !== undefined ? parseSurveyTargeting(body.targetingRules) : parseSurveyTargeting(existing.targeting_rules);
-      const nextActive = body.isActive !== undefined ? (body.isActive ? 1 : 0) : Number(existing.is_active);
-
-      await db.prepare(`
-        UPDATE surveys
-        SET title = ?, base_reward = ?, base_exp = ?, estimated_minutes = ?, targeting_rules = ?, is_active = ?
-        WHERE platform_id = ? AND id = ?
-      `).run(nextTitle, nextReward, nextExp, nextMinutes, JSON.stringify(nextRules), nextActive, platformId, surveyId);
-
-      await writeAuditLog({
-        actorType: 'staff',
-        actorId: req.staffClaims!.sub,
-        platformId,
-        action: 'survey.update',
-        targetType: 'survey',
-        targetId: surveyId,
-        diff: body,
-      });
-
-      return sendOk(res, req, { id: surveyId, updated: true });
-    } catch (err) {
-      return next(err);
-    }
+  async (req: RequestWithContext, res) => {
+    return sendError(res, req, 410, 'SIMULATED_SURVEYS_DISABLED', 'Simulated catalog surveys are disabled.');
   }
 );
 
 coreAdminRouter.delete(
   '/v1/admin/:platformId/surveys/:surveyId',
   requireStaffAuth(['super_admin', 'platform_admin', 'maintainer'], 'platformId'),
-  async (req: RequestWithContext, res, next) => {
-    try {
-      const { platformId, surveyId } = req.params;
-      const existing = (await db
-        .prepare(`SELECT id, title FROM surveys WHERE platform_id = ? AND id = ?`)
-        .get(platformId, surveyId)) as { id: string; title: string } | undefined;
-
-      if (!existing) {
-        return sendError(res, req, 404, 'SURVEY_NOT_FOUND', 'Survey not found.');
-      }
-
-      await db.prepare(`DELETE FROM surveys WHERE platform_id = ? AND id = ?`).run(platformId, surveyId);
-
-      await writeAuditLog({
-        actorType: 'staff',
-        actorId: req.staffClaims!.sub,
-        platformId,
-        action: 'survey.delete',
-        targetType: 'survey',
-        targetId: surveyId,
-        diff: { title: existing.title },
-      });
-
-      return sendOk(res, req, { id: surveyId, deleted: true });
-    } catch (err) {
-      return next(err);
-    }
+  async (req: RequestWithContext, res) => {
+    return sendError(res, req, 410, 'SIMULATED_SURVEYS_DISABLED', 'Simulated catalog surveys are disabled.');
   }
 );
 
