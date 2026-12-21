@@ -59,10 +59,38 @@ import {
   sendOk,
   type RequestWithContext,
 } from '../middleware/tenant.ts';
+import {
+  blockNewActionDuringMaintenance,
+  buildMaintenanceDetails,
+  computePlatformMaintenanceState,
+  defaultMaintenanceMessage,
+  enforceActiveMaintenance,
+  extractOptionalUserId,
+} from '../maintenance.ts';
 
 export const platformCoreRouter = Router();
 
-platformCoreRouter.use('/v1', requirePlatformContext, requirePlatformClient, rateLimitPlatform('platform_rpm'));
+platformCoreRouter.use(
+  '/v1',
+  requirePlatformContext,
+  requirePlatformClient,
+  rateLimitPlatform('platform_rpm'),
+  enforceActiveMaintenance
+);
+
+// Public platform status endpoint (works on Landing, Login modal, and logged-in shell)
+platformCoreRouter.get('/v1/platform/status', async (req: RequestWithContext, res) => {
+  const userId = extractOptionalUserId(req);
+  const state = computePlatformMaintenanceState(req.platform, userId);
+  return sendOk(res, req, {
+    phase: state.phase,
+    message: state.message,
+    graceEndsAt: state.graceEndsAt,
+    activeAt: state.activeAt,
+    serverNow: state.serverNow,
+    bypassed: state.bypassed,
+  });
+});
 
 async function buildUserResponse(platformId: string, userRow: Record<string, unknown>, cpxAppId: number | null) {
   const userId = String(userRow.id);
@@ -174,6 +202,7 @@ platformCoreRouter.post(
   '/v1/auth/register',
   rateLimitPlatform('auth_register', 12),
   requireRegistrationEnabled,
+  blockNewActionDuringMaintenance,
   requireTurnstileIfEnabled,
   async (req: RequestWithContext, res, next) => {
     try {
@@ -362,6 +391,18 @@ platformCoreRouter.post(
       }
 
       const userId = String(userRow.id);
+      const maintState = computePlatformMaintenanceState(req.platform, userId);
+      if (maintState.phase !== 'normal' && !maintState.bypassed) {
+        return sendError(
+          res,
+          req,
+          503,
+          'PLATFORM_MAINTENANCE',
+          maintState.message || defaultMaintenanceMessage(maintState.phase),
+          buildMaintenanceDetails(maintState)
+        );
+      }
+
       const demo = parseDemographics(userRow.demographics);
       const secEval = await recordSecurityEventAndEvaluateRisk({
         req,
@@ -788,6 +829,7 @@ platformCoreRouter.get('/v1/payouts', requireUserAuth, async (req: RequestWithCo
 platformCoreRouter.post(
   '/v1/payouts',
   requireUserAuth,
+  blockNewActionDuringMaintenance,
   rateLimitPlatform('payout_request', 10),
   requireTurnstileIfEnabled,
   async (req: RequestWithContext, res) => {
@@ -1152,6 +1194,7 @@ platformCoreRouter.get(
 platformCoreRouter.post(
   '/v1/arena/tournaments/:tournamentId/enter',
   requireUserAuth,
+  blockNewActionDuringMaintenance,
   rateLimitPlatform('arena_enter', 20),
   async (req: RequestWithContext, res) => {
     const platformId = req.platformId!;
@@ -1182,6 +1225,7 @@ platformCoreRouter.post(
 platformCoreRouter.post(
   '/v1/arena/tiers/:tierId/enter',
   requireUserAuth,
+  blockNewActionDuringMaintenance,
   rateLimitPlatform('arena_enter', 20),
   async (req: RequestWithContext, res) => {
     const platformId = req.platformId!;

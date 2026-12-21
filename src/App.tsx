@@ -8,7 +8,7 @@ import { createPortal } from 'react-dom';
 import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import { ApiError, dataService, UserProfile } from './services/dataService';
 import { RESPONSES } from './constants';
-import { Perk, type InternalSurveySubmitResult, type InternalSurveySummary } from './types';
+import { Perk, type InternalSurveySubmitResult, type InternalSurveySummary, type PlatformMaintenanceStatus } from './types';
 import Header from './components/Header';
 import BottomNav from './components/BottomNav';
 import Surveys from './components/Sections/Surveys';
@@ -26,6 +26,7 @@ import PersistentNotification from './components/PersistentNotification';
 import DisplayWrapper from './components/DisplayWrapper';
 import AuthModal from './components/AuthModal';
 import LandingPage from './components/LandingPage';
+import MaintenanceScreen from './components/MaintenanceScreen';
 
 const AdminConsole = lazy(() => import('./components/Admin/AdminConsole'));
 
@@ -127,6 +128,10 @@ export default function App() {
   // Data State
   const [internalSurveys, setInternalSurveys] = useState<InternalSurveySummary[]>([]);
   const [perks, setPerks] = useState<Perk[]>([]);
+  const [maintenanceStatus, setMaintenanceStatus] = useState<PlatformMaintenanceStatus | null>(null);
+  const [checkingMaintenance, setCheckingMaintenance] = useState(false);
+  const [maintTickNow, setMaintTickNow] = useState(() => Date.now());
+  const prevMaintBlockingRef = useRef(false);
 
   // Listen for #admin hash navigation (disabled in split single-target builds)
   useEffect(() => {
@@ -202,11 +207,19 @@ export default function App() {
         if (cancelled) return;
         setInternalSurveys(internalSurveyData);
         setPerks(perkData);
-      } catch {
+      } catch (err) {
         if (cancelled) return;
-        dataService.setUserToken(null);
-        setUser(null);
-        consumeAuthQueryParam();
+        if (err instanceof ApiError && err.code === 'PLATFORM_MAINTENANCE') {
+          return;
+        }
+        if (
+          err instanceof ApiError &&
+          (err.status === 401 || err.status === 403 || err.code === 'ACCOUNT_INACTIVE' || err.code === 'SESSION_REVOKED')
+        ) {
+          dataService.setUserToken(null);
+          setUser(null);
+          consumeAuthQueryParam();
+        }
       } finally {
         if (!cancelled) {
           setIsRestoringSession(false);
@@ -254,6 +267,94 @@ export default function App() {
     }
   };
 
+  const refreshMaintenanceStatus = async (manual = false) => {
+    if (IS_ADMIN_ONLY || isAdminView) return;
+    if (manual) setCheckingMaintenance(true);
+    try {
+      const next = await dataService.getPlatformStatus();
+      setMaintenanceStatus(next);
+      setMaintTickNow(Date.now());
+    } catch {
+      // Ignore transient status poll errors
+    } finally {
+      if (manual) setCheckingMaintenance(false);
+    }
+  };
+
+  useEffect(() => {
+    if (IS_ADMIN_ONLY || isAdminView) return;
+    dataService.setOnPlatformMaintenance((incoming) => {
+      setMaintenanceStatus((prev) => ({
+        phase: incoming.phase || 'active',
+        message: incoming.message ?? prev?.message ?? null,
+        graceEndsAt: incoming.graceEndsAt ?? prev?.graceEndsAt ?? null,
+        activeAt: incoming.activeAt ?? prev?.activeAt ?? null,
+        serverNow: incoming.serverNow || new Date().toISOString(),
+        bypassed: false,
+      }));
+      setMaintTickNow(Date.now());
+    });
+    return () => dataService.setOnPlatformMaintenance(null);
+  }, [isAdminView]);
+
+  useEffect(() => {
+    if (IS_ADMIN_ONLY || isAdminView) return;
+    void refreshMaintenanceStatus();
+    const timer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void refreshMaintenanceStatus();
+    }, 30_000);
+    const onFocus = () => void refreshMaintenanceStatus();
+    window.addEventListener('focus', onFocus);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [isAdminView, user?.id]);
+
+  useEffect(() => {
+    if (maintenanceStatus?.phase !== 'grace_period') return;
+    const timer = setInterval(() => setMaintTickNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [maintenanceStatus?.phase]);
+
+  const effectiveMaintenancePhase = (() => {
+    if (!maintenanceStatus || maintenanceStatus.phase === 'normal') return 'normal' as const;
+    if (maintenanceStatus.phase === 'grace_period' && maintenanceStatus.graceEndsAt) {
+      if (maintTickNow >= Date.parse(maintenanceStatus.graceEndsAt)) {
+        return 'active' as const;
+      }
+      return 'grace_period' as const;
+    }
+    return maintenanceStatus.phase;
+  })();
+
+  const effectiveMaintenance: PlatformMaintenanceStatus | null = maintenanceStatus
+    ? { ...maintenanceStatus, phase: effectiveMaintenancePhase }
+    : null;
+
+  const isMaintBlockingUser =
+    effectiveMaintenancePhase === 'active' &&
+    !maintenanceStatus?.bypassed &&
+    (Boolean(user) || dataService.hasUserSession());
+
+  const graceRemainingLabel = (() => {
+    if (effectiveMaintenancePhase !== 'grace_period' || !maintenanceStatus?.graceEndsAt) return '';
+    const sec = Math.max(0, Math.ceil((Date.parse(maintenanceStatus.graceEndsAt) - maintTickNow) / 1000));
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return `${m}:${String(s).padStart(2, '0')}`;
+  })();
+
+  // Auto-restore authenticated data cleanly when maintenance turns off
+  useEffect(() => {
+    const wasBlocking = prevMaintBlockingRef.current;
+    prevMaintBlockingRef.current = isMaintBlockingUser;
+    if (wasBlocking && !isMaintBlockingUser && dataService.hasUserSession()) {
+      void loadAuthenticatedData();
+    }
+  }, [isMaintBlockingUser]);
+
   // Sync authenticated user ID into CPX Research config dynamically
   useEffect(() => {
     const win = window as any;
@@ -284,7 +385,7 @@ export default function App() {
   const handleAuthSuccess = async (loggedInUser: UserProfile) => {
     setUser(loggedInUser);
     setAuthModal({ ...authModal, isOpen: false });
-    await loadAuthenticatedData();
+    await Promise.all([loadAuthenticatedData(), refreshMaintenanceStatus()]);
     showNotification(`Welcome, ${loggedInUser.username}!`, 'success');
   };
 
@@ -498,8 +599,9 @@ export default function App() {
           isAuthenticated={Boolean(user)}
           payoutsDisabled={isPayoutsDisabled}
           hidePayoutTrigger={isPayoutsHidden}
+          maintenanceActive={effectiveMaintenancePhase !== 'normal'}
           centerNav={
-            !IS_LANDING_ONLY && !isRestoringSession && user && !isOnboardingLocked ? (
+            !IS_LANDING_ONLY && !isRestoringSession && user && !isOnboardingLocked && !isMaintBlockingUser ? (
               <BottomNav
                 activeSection={activeSection}
                 setActiveSection={navigateToSection}
@@ -517,6 +619,15 @@ export default function App() {
           <LandingPage
             onGetStarted={() => openAuth('register')}
             onSignIn={() => openAuth('login')}
+            maintenance={effectiveMaintenance}
+            graceRemainingLabel={graceRemainingLabel}
+          />
+        ) : isMaintBlockingUser ? (
+          <MaintenanceScreen
+            message={effectiveMaintenance?.message}
+            checking={checkingMaintenance}
+            onCheckStatus={() => void refreshMaintenanceStatus(true)}
+            onSignOut={handleLogout}
           />
         ) : isRestoringSession ? (
           <div className="w-full px-2.5 sm:px-0 sm:w-[92%] max-w-[1100px] min-h-[55vh] flex flex-col items-center justify-center gap-3 text-center">
@@ -525,6 +636,13 @@ export default function App() {
               Restoring Session...
             </p>
           </div>
+        ) : !user && effectiveMaintenancePhase === 'active' && dataService.hasUserSession() ? (
+          <MaintenanceScreen
+            message={effectiveMaintenance?.message}
+            checking={checkingMaintenance}
+            onCheckStatus={() => void refreshMaintenanceStatus(true)}
+            onSignOut={handleLogout}
+          />
         ) : !user ? (
           IS_USER_ONLY ? (
             <AuthModal
@@ -532,6 +650,7 @@ export default function App() {
               inline={true}
               initialMode={authModal.mode}
               canClose={false}
+              maintenance={effectiveMaintenance}
               onClose={() => {}}
               onSuccess={handleAuthSuccess}
             />
@@ -539,10 +658,38 @@ export default function App() {
             <LandingPage
               onGetStarted={() => openAuth('register')}
               onSignIn={() => openAuth('login')}
+              maintenance={effectiveMaintenance}
+              graceRemainingLabel={graceRemainingLabel}
             />
           )
         ) : (
           <>
+            {effectiveMaintenancePhase === 'grace_period' && !maintenanceStatus?.bypassed && (
+              <div className="w-full px-2.5 sm:px-0 sm:w-[92%] max-w-[1100px] mb-4">
+                <div className="rounded-2xl bg-amber-500/15 border border-amber-500/45 px-4 py-3 text-amber-200 flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <span className="text-xs font-extrabold uppercase tracking-wider block">
+                      Maintenance starting in {graceRemainingLabel || 'soon'} — finish up now
+                    </span>
+                    <span className="text-xs opacity-90">
+                      {effectiveMaintenance?.message?.trim() ||
+                        'New Arena entries and payouts are paused. Active submissions can finish before maintenance starts.'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            )}
+            {effectiveMaintenancePhase !== 'normal' && maintenanceStatus?.bypassed && (
+              <div className="w-full px-2.5 sm:px-0 sm:w-[92%] max-w-[1100px] mb-4">
+                <div className="rounded-2xl bg-[#00d4ff]/10 border border-[#00d4ff]/35 px-4 py-2.5 text-[#a9ecff] text-xs font-bold flex flex-wrap items-center justify-between gap-2">
+                  <span>
+                    {effectiveMaintenancePhase === 'active'
+                      ? 'Maintenance is active — bypass enabled for your account.'
+                      : `Maintenance grace active (${graceRemainingLabel}) — bypass enabled for your account.`}
+                  </span>
+                </div>
+              </div>
+            )}
             <main className="w-full px-2.5 sm:px-0 sm:w-[92%] max-w-[1100px] min-h-[500px]">
               {/* Cross-page Featured Incentive remains anchored outside the horizontal page track */}
               {!isOnboardingLocked && perks.find((p) => p.isGlobal) && (
@@ -674,6 +821,7 @@ export default function App() {
               <Chat
                 isAuthenticated={true}
                 settings={user?.displaySettings?.['feature.chat']}
+                paused={isMaintBlockingUser}
                 onNotify={showNotification}
               />
             )}
@@ -771,6 +919,7 @@ export default function App() {
           isOpen={!IS_USER_ONLY && !IS_LANDING_ONLY && authModal.isOpen}
           initialMode={authModal.mode}
           canClose={true}
+          maintenance={effectiveMaintenance}
           onClose={() => setAuthModal({ ...authModal, isOpen: false })}
           onSuccess={handleAuthSuccess}
         />

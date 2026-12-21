@@ -258,6 +258,38 @@ export type RiskStatus = 'clear' | 'watchlist' | 'high_risk' | 'blocked';
 
 export type PlatformAccessMode = 'strict_gateway' | 'browser_origin_fallback';
 
+export type PlatformMaintenancePhase = 'normal' | 'grace_period' | 'active';
+
+export interface PlatformMaintenanceStatus {
+  phase: PlatformMaintenancePhase;
+  message: string | null;
+  graceEndsAt: string | null;
+  activeAt: string | null;
+  serverNow: string;
+  bypassed?: boolean;
+}
+
+export interface MaintenanceBypassUser {
+  id: string;
+  username: string;
+  displayName: string;
+  email: string;
+}
+
+export interface AdminPlatformMaintenanceState {
+  platformId: string;
+  enabled: boolean;
+  phase: PlatformMaintenancePhase;
+  message: string | null;
+  graceMinutes: number;
+  graceEndsAt: string | null;
+  activeAt: string | null;
+  serverNow: string;
+  bypassUsers: MaintenanceBypassUser[];
+  shiftedRoomsCount?: number;
+  downtimeSeconds?: number;
+}
+
 export interface AdminPlatformInfo {
   id: string;
   name: string;
@@ -277,6 +309,12 @@ export interface AdminPlatformInfo {
   onboardingEnabled?: boolean;
   onboardingSurveyId?: string | null;
   onboardingFundingSource?: string;
+  maintenancePhase?: PlatformMaintenancePhase;
+  maintenanceEnabled?: boolean;
+  maintenanceMessage?: string | null;
+  maintenanceGraceMinutes?: number;
+  maintenanceGraceEndsAt?: string | null;
+  maintenanceActiveAt?: string | null;
 }
 
 export interface PlatformApiKeyInfo {

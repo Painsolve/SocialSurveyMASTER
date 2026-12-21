@@ -1,7 +1,8 @@
 import { type FormEvent, useEffect, useState } from 'react';
 import { motion } from 'motion/react';
-import { Lock, Mail, User, Sparkles, X } from 'lucide-react';
+import { Lock, Mail, User, Sparkles, Wrench, X } from 'lucide-react';
 import { dataService, UserProfile } from '../services/dataService';
+import type { PlatformMaintenanceStatus } from '../types';
 import TurnstileWidget from './TurnstileWidget';
 
 interface AuthModalProps {
@@ -9,12 +10,22 @@ interface AuthModalProps {
   initialMode?: 'login' | 'register';
   canClose: boolean;
   inline?: boolean;
+  maintenance?: PlatformMaintenanceStatus | null;
   onClose: () => void;
   onSuccess: (user: UserProfile) => void;
 }
 
-export default function AuthModal({ isOpen, initialMode = 'register', canClose, inline = false, onClose, onSuccess }: AuthModalProps) {
-  const [mode, setMode] = useState<'login' | 'register'>(initialMode);
+export default function AuthModal({
+  isOpen,
+  initialMode = 'register',
+  canClose,
+  inline = false,
+  maintenance,
+  onClose,
+  onSuccess,
+}: AuthModalProps) {
+  const isMaintOn = maintenance?.phase === 'grace_period' || maintenance?.phase === 'active';
+  const [mode, setMode] = useState<'login' | 'register'>(isMaintOn ? 'login' : initialMode);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -28,12 +39,12 @@ export default function AuthModal({ isOpen, initialMode = 'register', canClose, 
 
   useEffect(() => {
     if (isOpen) {
-      setMode(initialMode);
+      setMode(isMaintOn ? 'login' : initialMode);
       setConfirmPassword('');
       setError(null);
       setTurnstileResetSignal((s) => s + 1);
     }
-  }, [isOpen, initialMode]);
+  }, [isOpen, initialMode, isMaintOn]);
 
   if (!isOpen) return null;
 
@@ -99,6 +110,21 @@ export default function AuthModal({ isOpen, initialMode = 'register', canClose, 
           </p>
         </div>
 
+        {isMaintOn && (
+          <div className="mb-4 p-3 rounded-xl bg-amber-500/15 border border-amber-500/35 text-xs text-amber-200 flex items-start gap-2">
+            <Wrench size={14} className="shrink-0 mt-0.5" />
+            <div>
+              <span className="font-extrabold uppercase tracking-wider text-[0.62rem] block">
+                {maintenance?.phase === 'active' ? 'Maintenance Active' : 'Maintenance Starting Soon'}
+              </span>
+              <span className="opacity-90">
+                {maintenance?.message?.trim() ||
+                  'New registrations are paused. Only approved bypass accounts can sign in right now.'}
+              </span>
+            </div>
+          </div>
+        )}
+
         <div className="flex gap-2 mb-5 bg-black/30 p-1 rounded-xl border border-white/10">
           <button
             type="button"
@@ -115,12 +141,14 @@ export default function AuthModal({ isOpen, initialMode = 'register', canClose, 
           </button>
           <button
             type="button"
+            disabled={isMaintOn}
             onClick={() => {
+              if (isMaintOn) return;
               setMode('register');
               setConfirmPassword('');
               setError(null);
             }}
-            className={`flex-1 min-h-[44px] py-2 rounded-lg text-xs font-extrabold uppercase tracking-wider transition-colors ${
+            className={`flex-1 min-h-[44px] py-2 rounded-lg text-xs font-extrabold uppercase tracking-wider transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
               mode === 'register' ? 'bg-[#eb008b] text-white' : 'text-gray-400 hover:text-white'
             }`}
           >

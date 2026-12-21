@@ -10,6 +10,7 @@ import {
 } from './finance.ts';
 import { executeAtomicLedgerMutation } from './ledger.ts';
 import { extractClientTelemetry } from './security.ts';
+import { defaultMaintenanceMessage, getPlatformMaintenanceStateById } from './maintenance.ts';
 import type {
   AdminArenaStudioSnapshot,
   ArenaBountyRule,
@@ -3169,6 +3170,24 @@ export async function sweepExpiredArenaTournaments(params: {
     };
   }
 
+  // Pause automatic room settlement while active maintenance is underway (deadlines shift on resume)
+  if (!ignoreAutoDisabled) {
+    const maint = await getPlatformMaintenanceStateById(platformId);
+    if (maint.phase === 'active') {
+      return {
+        platformId,
+        sweptAt,
+        checkedCount: 0,
+        settledCount: 0,
+        refundedCount: 0,
+        cancelledEmptyCount: 0,
+        heldCount: 0,
+        errorCount: 0,
+        outcomes: [],
+      };
+    }
+  }
+
   const candidateRows = (await db
     .prepare(`
       SELECT *
@@ -3239,6 +3258,8 @@ export function startArenaAutoSweepWorker(): void {
         try {
           const gov = await getArenaGovernance(plat.id);
           if (!gov.autoSettleExpiredRooms) continue;
+          const maint = await getPlatformMaintenanceStateById(plat.id);
+          if (maint.phase === 'active') continue;
           const lastRunMs = lastSweepAtByPlatform.get(plat.id) ?? 0;
           if (nowMs - lastRunMs < gov.sweepIntervalSec * 1000) continue;
 
@@ -3788,6 +3809,14 @@ export async function startArenaEntrySession(params: {
   let startedAtIso = row.started_at ? String(row.started_at) : nowIso;
 
   if (currentStatus === 'held') {
+    const maint = await getPlatformMaintenanceStateById(platformId, userId);
+    if (maint.phase !== 'normal' && !maint.bypassed) {
+      throw new ArenaCoreError(
+        503,
+        'PLATFORM_MAINTENANCE',
+        maint.message || defaultMaintenanceMessage(maint.phase)
+      );
+    }
     startedAtIso = nowIso;
     await db.prepare(`
       UPDATE arena_entries

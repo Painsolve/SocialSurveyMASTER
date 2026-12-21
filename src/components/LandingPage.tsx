@@ -1,12 +1,23 @@
 import { motion } from 'motion/react';
-import { ArrowRight, CheckCircle2, Gift, ShieldCheck, Sparkles, Trophy, Users, Wallet, Zap } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Gift, ShieldCheck, Sparkles, Trophy, Users, Wallet, Wrench, Zap } from 'lucide-react';
+import type { PlatformMaintenanceStatus } from '../types';
 
 interface LandingPageProps {
   onGetStarted: () => void;
   onSignIn: () => void;
+  maintenance?: PlatformMaintenanceStatus | null;
+  graceRemainingLabel?: string;
 }
 
-export default function LandingPage({ onGetStarted, onSignIn }: LandingPageProps) {
+export default function LandingPage({
+  onGetStarted,
+  onSignIn,
+  maintenance,
+  graceRemainingLabel,
+}: LandingPageProps) {
+  const isMaintGrace = maintenance?.phase === 'grace_period';
+  const isMaintActive = maintenance?.phase === 'active';
+  const isMaintOn = isMaintGrace || isMaintActive;
   const highlights = [
     {
       icon: Zap,
@@ -35,7 +46,32 @@ export default function LandingPage({ onGetStarted, onSignIn }: LandingPageProps
   ];
 
   return (
-    <div className="w-[92%] max-w-[1100px] mx-auto py-8 md:py-14 space-y-14">
+    <div className="w-[92%] max-w-[1100px] mx-auto py-8 md:py-14 space-y-10">
+      {isMaintOn && (
+        <div
+          className={`rounded-2xl p-4 sm:p-5 border flex items-center gap-3.5 ${
+            isMaintActive
+              ? 'bg-amber-500/10 border-amber-500/40 text-amber-200'
+              : 'bg-[#00d4ff]/10 border-[#00d4ff]/40 text-[#b8f0ff]'
+          }`}
+        >
+          <Wrench size={18} className="shrink-0" />
+          <div className="min-w-0">
+            <p className="text-xs font-extrabold uppercase tracking-wider">
+              {isMaintActive
+                ? 'Maintenance in Progress'
+                : `Maintenance Starting Soon${graceRemainingLabel ? ` · ${graceRemainingLabel}` : ''}`}
+            </p>
+            <p className="text-xs opacity-90 mt-0.5">
+              {maintenance?.message?.trim() ||
+                (isMaintActive
+                  ? 'Sign-ups and standard sign-ins are temporarily paused while maintenance is underway.'
+                  : 'New sign-ups and sign-ins are temporarily paused while current sessions finish up.')}
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Hero */}
       <motion.section
         initial={{ opacity: 0, y: 18 }}
@@ -59,10 +95,11 @@ export default function LandingPage({ onGetStarted, onSignIn }: LandingPageProps
 
           <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
             <motion.button
-              whileHover={{ scale: 1.03 }}
-              whileTap={{ scale: 0.97 }}
+              whileHover={isMaintOn ? undefined : { scale: 1.03 }}
+              whileTap={isMaintOn ? undefined : { scale: 0.97 }}
+              disabled={isMaintOn}
               onClick={onGetStarted}
-              className="w-full sm:w-auto px-8 py-3.5 rounded-2xl bg-[#eb008b] hover:bg-[#b500ff] text-white font-extrabold text-xs uppercase tracking-widest flex items-center justify-center gap-2 transition-colors shadow-[0_0_25px_rgba(235,0,139,0.35)]"
+              className="w-full sm:w-auto px-8 py-3.5 rounded-2xl bg-[#eb008b] hover:bg-[#b500ff] text-white font-extrabold text-xs uppercase tracking-widest flex items-center justify-center gap-2 transition-colors shadow-[0_0_25px_rgba(235,0,139,0.35)] disabled:opacity-45 disabled:cursor-not-allowed disabled:shadow-none"
             >
               Create Free Account <ArrowRight size={15} />
             </motion.button>
@@ -70,7 +107,11 @@ export default function LandingPage({ onGetStarted, onSignIn }: LandingPageProps
               whileHover={{ scale: 1.03 }}
               whileTap={{ scale: 0.97 }}
               onClick={onSignIn}
-              className="w-full sm:w-auto px-8 py-3.5 rounded-2xl glass-card border border-white/15 hover:border-white/35 text-white font-extrabold text-xs uppercase tracking-widest transition-colors"
+              className={`w-full sm:w-auto px-8 py-3.5 rounded-2xl glass-card border font-extrabold text-xs uppercase tracking-widest transition-colors ${
+                isMaintOn
+                  ? 'border-white/10 text-gray-400 hover:text-gray-200 hover:border-white/25 opacity-60 hover:opacity-90'
+                  : 'border-white/15 hover:border-white/35 text-white'
+              }`}
             >
               Sign In
             </motion.button>

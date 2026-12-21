@@ -9,6 +9,7 @@ interface HeaderProps {
   isAuthenticated: boolean;
   payoutsDisabled?: boolean;
   hidePayoutTrigger?: boolean;
+  maintenanceActive?: boolean;
   centerNav?: ReactNode;
   onBalanceClick?: () => void;
   onAuthClick?: () => void;
@@ -23,6 +24,7 @@ export default function Header({
   isAuthenticated,
   payoutsDisabled = false,
   hidePayoutTrigger = false,
+  maintenanceActive = false,
   centerNav,
   onBalanceClick,
   onAuthClick,
@@ -133,17 +135,22 @@ export default function Header({
             <button
               type="button"
               onClick={onAuthClick}
-              className="glass-card px-3.5 min-h-[44px] rounded-xl text-xs font-extrabold uppercase tracking-wider text-gray-200 hover:text-white flex items-center gap-1.5 transition-colors whitespace-nowrap"
+              className={`glass-card px-3.5 min-h-[44px] rounded-xl text-xs font-extrabold uppercase tracking-wider flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                maintenanceActive
+                  ? 'text-gray-400 hover:text-gray-200 opacity-60 hover:opacity-90'
+                  : 'text-gray-200 hover:text-white'
+              }`}
             >
               <LogIn size={14} />
               Sign In
             </button>
             <motion.button
               type="button"
-              whileHover={{ scale: 1.03 }}
-              whileTap={{ scale: 0.97 }}
+              whileHover={maintenanceActive ? undefined : { scale: 1.03 }}
+              whileTap={maintenanceActive ? undefined : { scale: 0.97 }}
+              disabled={maintenanceActive}
               onClick={onRegisterClick ?? onAuthClick}
-              className="bg-[#eb008b] hover:bg-[#b500ff] text-white px-4 min-h-[44px] rounded-xl text-xs font-extrabold uppercase tracking-wider flex items-center gap-1.5 transition-colors whitespace-nowrap"
+              className="bg-[#eb008b] hover:bg-[#b500ff] text-white px-4 min-h-[44px] rounded-xl text-xs font-extrabold uppercase tracking-wider flex items-center gap-1.5 transition-colors whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed"
             >
               <UserPlus size={14} />
               <span className="hidden sm:inline">Get Started</span>

@@ -25,6 +25,12 @@ export interface PlatformRow {
   allow_registration: number;
   allow_login: number;
   sessions_revoked_at: string | null;
+  maintenance_enabled?: number;
+  maintenance_message?: string | null;
+  maintenance_grace_minutes?: number;
+  maintenance_grace_ends_at?: string | null;
+  maintenance_active_at?: string | null;
+  maintenance_bypass_user_ids?: string;
   is_active: number;
 }
 
