@@ -3508,15 +3508,16 @@ export default function ArenaStudio({
                 0,
                 Math.trunc(Number((previewModeObj.ruleOverrides as Record<string, unknown> | undefined)?.targetScore ?? 0))
               );
+              const pGuaranteed = previewTierObj.basePayouts.reduce((s, r) => s + r.prizeP, 0);
               const pRefundText = pIsSolo
                 ? `100% automatic full refund (${sym}${previewTierObj.entryFeeP} including platform service fee) if a verified technical fault occurs. Solo runs settle immediately on submission (no under-minimum cancellation); reward unlocks upon clearing${pTargetScore > 0 ? ` the ${pTargetScore.toLocaleString()} pts target score` : ' the run'}.`
                 : pIsDuel
                   ? previewModeObj.underMinimumPolicy === 'sponsor_and_settle'
-                    ? `If no 1v1 challenger joins before the deadline, the room settles with fixed prizes sponsored from the Arena pool (no under-minimum cancellation). Verified technical faults still receive a 100% full refund (${sym}${previewTierObj.entryFeeP}).`
+                    ? `No under-minimum cancellation: if no 1v1 challenger joins before the deadline, the match settles with ${pGuaranteed > 0 ? 'guaranteed fixed prizes' : 'fixed rewards'}. Verified technical faults still receive a 100% full refund (${sym}${previewTierObj.entryFeeP}).`
                     : `100% automatic full refund (${sym}${previewTierObj.entryFeeP} including platform service fee) returned immediately if a 1v1 challenger does not join before the deadline or if a verified technical fault occurs.`
                   : previewModeObj.underMinimumPolicy === 'auto_refund_cancel'
                     ? `100% automatic full refund (${sym}${previewTierObj.entryFeeP} including platform service fee) returned immediately to your balance if minimum ${previewModeObj.minEntrants} entrants is not reached or if a verified technical fault occurs.`
-                    : `No under-minimum cancellation: guaranteed fixed prizes settle from the Arena pool if fewer than ${previewModeObj.minEntrants} entrants join before the deadline; verified technical faults still receive a 100% full refund (${sym}${previewTierObj.entryFeeP}).`;
+                    : `No under-minimum cancellation: ${pGuaranteed > 0 ? 'guaranteed fixed prizes still settle' : 'fixed rewards still settle'} even if fewer than ${previewModeObj.minEntrants} entrants join before the deadline; verified technical faults still receive a 100% full refund (${sym}${previewTierObj.entryFeeP}).`;
               return (
               <div className="bg-[#05010a] border border-[#00d4ff]/30 rounded-2xl p-4 space-y-3">
                 <div className="flex items-center justify-between gap-2">

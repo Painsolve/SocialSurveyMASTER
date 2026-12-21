@@ -199,7 +199,7 @@ export default function ArenaEntryModal({
                   <div className="flex items-center justify-between">
                     <span className="text-[0.65rem] uppercase font-bold text-gray-400">
                       {isDuel
-                        ? `1v1 Winner Payout (${sym}${terms.guaranteedPrizeTotalP.toLocaleString()} Pool)`
+                        ? `1v1 Winner Payout (${sym}${terms.guaranteedPrizeTotalP.toLocaleString()} Prize)`
                         : `Guaranteed Fixed Prizes (${sym}${terms.guaranteedPrizeTotalP.toLocaleString()} Base)`}
                     </span>
                     <span className="text-[0.65rem] text-gray-400">

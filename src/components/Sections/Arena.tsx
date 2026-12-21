@@ -81,11 +81,11 @@ function buildFallbackTerms(
     ? `100% automatic full refund (${sym}${tier.entryFeeP} including platform service fee) if a verified technical fault occurs. Solo runs settle immediately on submission (no under-minimum cancellation); reward unlocks upon clearing${targetScore > 0 ? ` the ${targetScore.toLocaleString()} pts target score` : ' the run'}.`
     : isDuel
       ? mode.underMinimumPolicy === 'sponsor_and_settle'
-        ? `If no 1v1 challenger joins before the deadline, the room settles with fixed prizes sponsored from the Arena pool (no under-minimum cancellation). Verified technical faults still receive a 100% full refund (${sym}${tier.entryFeeP}).`
+        ? `No under-minimum cancellation: if no 1v1 challenger joins before the deadline, the match settles with ${guaranteed > 0 ? 'guaranteed fixed prizes' : 'fixed rewards'}. Verified technical faults still receive a 100% full refund (${sym}${tier.entryFeeP}).`
         : `100% automatic full refund (${sym}${tier.entryFeeP} including platform service fee) returned immediately if a 1v1 challenger does not join before the deadline or if a verified technical fault occurs.`
       : mode.underMinimumPolicy === 'auto_refund_cancel'
         ? `100% automatic full refund (${sym}${tier.entryFeeP} including platform service fee) returned immediately to your balance if minimum ${mode.minEntrants} entrants is not reached or if a verified technical fault occurs.`
-        : `No under-minimum cancellation: guaranteed fixed prizes settle from the Arena pool if fewer than ${mode.minEntrants} entrants join before the deadline; verified technical faults still receive a 100% full refund (${sym}${tier.entryFeeP}).`;
+        : `No under-minimum cancellation: ${guaranteed > 0 ? 'guaranteed fixed prizes still settle' : 'fixed rewards still settle'} even if fewer than ${mode.minEntrants} entrants join before the deadline; verified technical faults still receive a 100% full refund (${sym}${tier.entryFeeP}).`;
 
   return {
     gameTitle: game.title,
@@ -1125,11 +1125,7 @@ export default function Arena({
                                 {isSelectedModeSolo ? (
                                   <div className="space-y-1">
                                     <span className="text-[0.6rem] uppercase font-bold text-gray-400 block">
-                                      Solo Target Reward (
-                                      {soloClearRewardP > 0 ? `${sym}${soloClearRewardP.toLocaleString()}` : ''}
-                                      {soloClearRewardP > 0 && soloClearRewardXp > 0 ? ' · ' : ''}
-                                      {soloClearRewardXp > 0 ? `${soloClearRewardXp.toLocaleString()} XP` : ''}
-                                      )
+                                      Solo Target Reward
                                     </span>
                                     <div className="flex flex-wrap gap-1.5">
                                       {soloClearRewardP > 0 && (
@@ -1152,9 +1148,7 @@ export default function Arena({
                                 ) : (
                                   <div className="space-y-1">
                                     <span className="text-[0.6rem] uppercase font-bold text-gray-400 block">
-                                      {isSelectedModeDuel
-                                        ? `1v1 Duel Payout (${guaranteedTotal > 0 ? `${sym}${guaranteedTotal.toLocaleString()}` : ''}${guaranteedTotal > 0 && guaranteedTotalXp > 0 ? ' · ' : ''}${guaranteedTotalXp > 0 ? `${guaranteedTotalXp.toLocaleString()} XP` : ''} Pool)`
-                                        : `Guaranteed Fixed Prizes (${guaranteedTotal > 0 ? `${sym}${guaranteedTotal.toLocaleString()}` : ''}${guaranteedTotal > 0 && guaranteedTotalXp > 0 ? ' · ' : ''}${guaranteedTotalXp > 0 ? `${guaranteedTotalXp.toLocaleString()} XP` : ''})`}
+                                      {isSelectedModeDuel ? '1v1 Duel Payout' : 'Guaranteed Fixed Prizes'}
                                     </span>
                                     <div className="flex flex-wrap gap-1.5">
                                       {tier.basePayouts.map((p) => {
@@ -1208,7 +1202,9 @@ export default function Arena({
                                     )}
                                   </span>
                                   <div className="flex items-center gap-2 shrink-0">
-                                    {!tier.allowArenaSubsidy && <span>Standard Pool</span>}
+                                    <span className="text-amber-300/85 font-bold uppercase tracking-wider text-[0.62rem]">
+                                      Entry
+                                    </span>
                                     <span className="px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-500/30 text-xs font-extrabold text-amber-300 tabular-nums">
                                       {sym}
                                       {tier.entryFeeP}
@@ -1293,7 +1289,7 @@ export default function Arena({
                                   onClick={() => handleSelectTier(tier)}
                                   className="w-full min-h-[44px] py-2.5 rounded-xl bg-[#b500ff] hover:bg-[#eb008b] text-white font-extrabold text-xs uppercase tracking-wider transition-colors"
                                 >
-                                  {`Enter (${sym}${tier.entryFeeP})`}
+                                  Enter
                                 </button>
                               )}
                             </div>

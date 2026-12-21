@@ -1047,11 +1047,11 @@ export async function buildSignificantTerms(params: {
     ? `100% automatic full refund (${currencySymbol}${tier.entryFeeP} including platform service fee) if a verified technical fault occurs. Solo runs settle immediately on submission (no under-minimum cancellation); reward unlocks upon clearing${targetScore > 0 ? ` the ${targetScore.toLocaleString()} pts target score` : ' the run'}.`
     : isDuel
       ? mode.underMinimumPolicy === 'sponsor_and_settle'
-        ? `If no 1v1 challenger joins before the deadline, the room settles with fixed prizes sponsored from the Arena pool (no under-minimum cancellation). Verified technical faults still receive a 100% full refund (${currencySymbol}${tier.entryFeeP}).`
+        ? `No under-minimum cancellation: if no 1v1 challenger joins before the deadline, the match settles with ${baseTotal > 0 ? 'guaranteed fixed prizes' : 'fixed rewards'}. Verified technical faults still receive a 100% full refund (${currencySymbol}${tier.entryFeeP}).`
         : `100% automatic full refund (${currencySymbol}${tier.entryFeeP} including platform service fee) returned immediately if a 1v1 challenger does not join before the deadline or if a verified technical fault occurs.`
       : mode.underMinimumPolicy === 'auto_refund_cancel'
         ? `100% automatic full refund (${currencySymbol}${tier.entryFeeP} including platform service fee) returned immediately to your balance if minimum ${mode.minEntrants} entrants is not reached or if a verified technical fault occurs.`
-        : `No under-minimum cancellation: guaranteed fixed prizes settle from the Arena pool if fewer than ${mode.minEntrants} entrants join before the deadline; verified technical faults still receive a 100% full refund (${currencySymbol}${tier.entryFeeP}).`;
+        : `No under-minimum cancellation: ${baseTotal > 0 ? 'guaranteed fixed prizes still settle' : 'fixed rewards still settle'} even if fewer than ${mode.minEntrants} entrants join before the deadline; verified technical faults still receive a 100% full refund (${currencySymbol}${tier.entryFeeP}).`;
 
   const resolvedGameRules: Record<string, unknown> =
     game.engineType === 'tile_blitz'
