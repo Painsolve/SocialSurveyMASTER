@@ -424,6 +424,18 @@ export default function App() {
     ? (['surveys'] as Section[])
     : SECTION_ORDER.filter((sec) => user?.displaySettings?.[`section.${sec}`]?.type !== 'hidden');
   const effectiveSections = visibleSections.length > 0 ? visibleSections : (['surveys'] as Section[]);
+  const hasPendingLevelRewards = Boolean(
+    user &&
+      !isOnboardingLocked &&
+      user.displaySettings?.['feature.me_profile']?.type !== 'hidden' &&
+      user.displaySettings?.['feature.me_profile']?.type !== 'disabled' &&
+      (user.claimableLevelRewardsCount ?? 0) > 0
+  );
+  const hasClaimablePerks = Boolean(
+    user &&
+      !isOnboardingLocked &&
+      perks.some((p) => !p.isGlobal && p.isClaimable && p.meetsEligibility !== false)
+  );
   useEffect(() => {
     if (user && !effectiveSections.includes(activeSection)) {
       setActiveSection(effectiveSections[0]);
@@ -622,6 +634,10 @@ export default function App() {
                 activeSection={activeSection}
                 setActiveSection={navigateToSection}
                 displaySettings={user?.displaySettings}
+                badges={{
+                  account: hasPendingLevelRewards,
+                  incentives: hasClaimablePerks,
+                }}
               />
             ) : undefined
           }
@@ -719,13 +735,13 @@ export default function App() {
             )}
             <main className="w-full px-2.5 sm:px-0 sm:w-[92%] max-w-[1100px] min-h-[500px]">
               {/* Cross-page Featured Incentive remains anchored outside the horizontal page track */}
-              {!isOnboardingLocked && perks.find((p) => p.isGlobal) && (
+              {!isOnboardingLocked && perks.find((p) => p.isGlobal && p.meetsEligibility !== false) && (
                 <div className="mb-4 sm:mb-6">
                   <h3 className="text-[0.6rem] font-extrabold text-[#eb008b] uppercase tracking-widest mb-2 ml-1">
                     Featured Perk
                   </h3>
                   <div className="max-w-md">
-                    <IncentiveCard perk={perks.find((p) => p.isGlobal)!} onClaim={handleClaimIncentive} />
+                    <IncentiveCard perk={perks.find((p) => p.isGlobal && p.meetsEligibility !== false)!} onClaim={handleClaimIncentive} />
                   </div>
                 </div>
               )}
@@ -764,6 +780,7 @@ export default function App() {
                               time: `${item.estimatedMinutes} min`,
                               rating: 4.9,
                               isInternal: true,
+                              isOnboarding: Boolean(item.isOnboarding),
                             });
                           } else {
                             setActiveInternalSurveyId(surveyId);

@@ -156,7 +156,7 @@ export default function Surveys({
                 Complete Onboarding to Unlock Full Access
               </h3>
               <p className="text-xs text-gray-300 mt-1 leading-relaxed">
-                Finish your welcome onboarding survey below to set up your research profile, claim your starter P &amp; XP bonus, and unlock Arena, Perks, Social, and Live 3P Surveys.
+                Complete your onboarding survey below to set up your profile, gain access and begin earning!
               </p>
             </div>
           </div>

@@ -190,6 +190,7 @@ export interface Survey {
   matchScore?: number;
   targetingTags?: string[];
   isInternal?: boolean;
+  isOnboarding?: boolean;
 }
 
 export interface UserLevelProgress {
@@ -215,6 +216,7 @@ export interface UserProfile {
   xp: number;
   level: number;
   levelProgress?: UserLevelProgress;
+  claimableLevelRewardsCount?: number;
   income: string;
   hobbies: string[];
   demographics?: StructuredDemographics;

@@ -116,6 +116,10 @@ export default function MeSection({
   const activeOption = visibleTabs.find((t) => t.id === subTab) ?? visibleTabs[0];
   const ActiveIcon = activeOption.icon;
   const activeSetting = user?.displaySettings?.[activeOption.featureKey];
+  const hasPendingLevelRewards =
+    user?.displaySettings?.['feature.me_profile']?.type !== 'hidden' &&
+    user?.displaySettings?.['feature.me_profile']?.type !== 'disabled' &&
+    (user?.claimableLevelRewardsCount ?? 0) > 0;
 
   return (
     <div className="space-y-3 sm:space-y-4">
@@ -130,8 +134,14 @@ export default function MeSection({
             className="w-full sm:w-[290px] min-h-[46px] bg-[#0d0d14] border border-white/15 hover:border-[#eb008b]/60 rounded-xl px-3 sm:px-4 py-2 sm:py-2.5 flex items-center justify-between gap-3 transition-colors"
           >
             <span className="flex items-center gap-2.5 min-w-0">
-              <span className="p-1.5 rounded-lg bg-[#eb008b]/20 text-[#eb008b] shrink-0">
+              <span className="relative p-1.5 rounded-lg bg-[#eb008b]/20 text-[#eb008b] shrink-0">
                 <ActiveIcon size={15} />
+                {hasPendingLevelRewards && activeOption.id !== 'profile' && (
+                  <span
+                    aria-label="Level rewards ready to claim"
+                    className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-[#00ff88] ring-2 ring-[#0d0d14] shadow-[0_0_8px_#00ff88]"
+                  />
+                )}
               </span>
               <span className="text-left min-w-0">
                 <span className="text-[0.55rem] font-extrabold uppercase tracking-widest text-gray-400 block leading-none mb-0.5">
@@ -194,6 +204,12 @@ export default function MeSection({
                         <span className="min-w-0">
                           <span className="text-xs font-extrabold uppercase tracking-wider flex items-center gap-1.5 truncate">
                             {item.label}
+                            {item.id === 'profile' && hasPendingLevelRewards && (
+                              <span
+                                aria-label="Level rewards ready to claim"
+                                className="w-2 h-2 rounded-full bg-[#00ff88] shadow-[0_0_8px_#00ff88] shrink-0"
+                              />
+                            )}
                             {isDisabled && <Lock size={11} className="text-amber-300 shrink-0" />}
                           </span>
                           <span className="text-[0.65rem] text-gray-400 block truncate">

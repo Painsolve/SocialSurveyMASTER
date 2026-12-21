@@ -2,12 +2,13 @@ import crypto from 'node:crypto';
 import { Router, type NextFunction, type Response } from 'express';
 import { db } from '../db.ts';
 import { resolveConfigForUser } from '../configResolver.ts';
-import { executeAtomicLedgerMutation, grantDevStarterBalance } from '../ledger.ts';
+import { executeAtomicLedgerMutation } from '../ledger.ts';
 import { recordPlatformFinanceEvent } from '../finance.ts';
 import { getUserAnalyticsSnapshot } from '../analytics.ts';
 import {
   buildMilestonePassForUser,
   computeLevelStateForXp,
+  countClaimableLevelRewards,
   ensurePlatformLevelConfig,
   getPlatformLevelDefinitions,
   recordLevelRewardClaim,
@@ -132,6 +133,9 @@ async function buildUserResponse(platformId: string, userRow: Record<string, unk
   const onboardingCompleted = onboardingActive ? Boolean(userRow.onboarding_completed ?? 1) : true;
   const onboardingRequired = onboardingActive && !onboardingCompleted;
   const onboardingSurveyId = onboardingActive ? (platRow?.onboarding_survey_id ?? null) : null;
+  const claimableLevelRewardsCount = onboardingRequired
+    ? 0
+    : await countClaimableLevelRewards(platformId, userId, effectiveLevel);
 
   const displaySettings = onboardingRequired
     ? {
@@ -160,6 +164,7 @@ async function buildUserResponse(platformId: string, userRow: Record<string, unk
     xp,
     level: effectiveLevel,
     levelProgress,
+    claimableLevelRewardsCount,
     income: demographics.income || 'Prefer not to say',
     hobbies: demographics.hobbies,
     demographics,
@@ -333,8 +338,6 @@ platformCoreRouter.post(
       } catch {
         return sendError(res, req, 409, 'ACCOUNT_EXISTS', 'An account with this email or username already exists on this platform.');
       }
-
-      // await grantDevStarterBalance(platformId, userId);
 
       const refreshToken = crypto.randomBytes(32).toString('hex');
       const expiresAt = new Date(Date.now() + 1000 * 60 * 60 * 24 * 14).toISOString();

@@ -8,9 +8,10 @@ interface BottomNavProps {
   activeSection: Section;
   setActiveSection: (section: Section) => void;
   displaySettings?: DisplaySettings;
+  badges?: Partial<Record<Section, boolean>>;
 }
 
-export default function BottomNav({ activeSection, setActiveSection, displaySettings }: BottomNavProps) {
+export default function BottomNav({ activeSection, setActiveSection, displaySettings, badges }: BottomNavProps) {
   const prefersReducedMotion = useReducedMotion();
   const [pulseCounts, setPulseCounts] = useState<Record<string, number>>({});
 
@@ -42,6 +43,7 @@ export default function BottomNav({ activeSection, setActiveSection, displaySett
 
         if (settings?.type === 'hidden') return null;
         const isDisabled = settings?.type === 'disabled';
+        const hasBadge = Boolean(badges?.[item.id]) && !isDisabled;
         const pulseTick = pulseCounts[item.id] ?? 0;
 
         return (
@@ -98,6 +100,13 @@ export default function BottomNav({ activeSection, setActiveSection, displaySett
                   className={`lg:w-[18px] lg:h-[18px] ${isActive ? 'drop-shadow-[0_0_6px_#eb008b]' : ''}`}
                 />
               </motion.div>
+
+              {hasBadge && (
+                <span
+                  aria-label="Notification available"
+                  className="absolute -top-0.5 -right-0.5 z-20 w-2 h-2 rounded-full bg-[#00ff88] ring-2 ring-[#08080c] shadow-[0_0_8px_#00ff88]"
+                />
+              )}
 
               {isDisabled && (
                 <div className="absolute -top-1 -right-1 z-20 bg-black rounded-full p-0.5 border border-white/10">

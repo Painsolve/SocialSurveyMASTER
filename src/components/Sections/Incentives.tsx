@@ -7,7 +7,7 @@ interface IncentivesProps {
 }
 
 export default function Incentives({ perks, onClaim }: IncentivesProps) {
-  const localPerks = perks.filter(p => !p.isGlobal);
+  const localPerks = perks.filter((p) => !p.isGlobal && p.meetsEligibility !== false);
   
   return (
     <div className="glass-card-purple rounded-2xl sm:rounded-[20px] p-3 sm:p-5 mb-5">

@@ -47,6 +47,10 @@ export default function GlobalPopup({ isOpen, onClose, type, data, onAction }: G
 
   const color = getColor();
 
+  const isOnboardingSurvey =
+    isSurvey &&
+    (Boolean(surveyData.isOnboarding) || surveyData.title === 'Welcome Onboarding & Research Profile');
+
   return (
     <AnimatePresence>
       <motion.div
@@ -97,12 +101,22 @@ export default function GlobalPopup({ isOpen, onClose, type, data, onAction }: G
               <Icon size={40} strokeWidth={1.5} className="sm:w-12 sm:h-12" />
             </motion.div>
 
-            <h2 className="text-xl sm:text-2xl font-black uppercase tracking-tighter text-white mb-2 leading-none">
-              {isSurvey ? surveyData.title : perkData.title}
+            <h2 className="text-xl sm:text-2xl font-black uppercase tracking-tighter text-white mb-2 leading-tight text-center">
+              {isOnboardingSurvey ? (
+                <>
+                  Welcome
+                  <br />
+                  Lets get to know you
+                </>
+              ) : isSurvey ? (
+                surveyData.title
+              ) : (
+                perkData.title
+              )}
             </h2>
             
             <p className="text-gray-400 text-sm mb-5 sm:mb-8 max-w-xs mx-auto leading-relaxed">
-              {isSurvey ? 'A new high-paying survey opportunity is available for you.' : perkData.description}
+              {isSurvey ? 'A new paying survey opportunity is available for you.' : perkData.description}
             </p>
 
             {/* Stats Grid */}
@@ -157,13 +171,6 @@ export default function GlobalPopup({ isOpen, onClose, type, data, onAction }: G
             >
               Maybe Later
             </button>
-          </div>
-
-          {/* Bottom Bar */}
-          <div className="bg-black/45 p-4 text-center border-t border-white/5">
-            <p className="text-[0.5rem] text-gray-600 uppercase font-bold tracking-widest">
-              Secure Verification Active • SocialSurveys Network
-            </p>
           </div>
         </motion.div>
       </motion.div>

@@ -591,7 +591,11 @@ export default function Arena({
                   Arena Challenges ({arenaChallenges.length})
                 </span>
                 {claimableCount > 0 && (
-                  <span className="px-2 py-0.5 rounded bg-[#00ff88]/20 border border-[#00ff88]/40 text-[#00ff88] text-[0.58rem] font-extrabold uppercase whitespace-nowrap">
+                  <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#00ff88]/20 border border-[#00ff88]/40 text-[#00ff88] text-[0.58rem] font-extrabold uppercase whitespace-nowrap">
+                    <span
+                      aria-hidden="true"
+                      className="w-2 h-2 rounded-full bg-[#00ff88] shadow-[0_0_8px_#00ff88] shrink-0"
+                    />
                     {claimableCount} Ready to Claim
                   </span>
                 )}

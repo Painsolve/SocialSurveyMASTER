@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
-import { X, ExternalLink, RefreshCw, ShieldCheck, Copy, Check } from 'lucide-react';
+import { X, ExternalLink, RefreshCw, Copy, Check } from 'lucide-react';
 
 interface SurveyModalProps {
   url: string;
@@ -89,15 +89,9 @@ export default function SurveyModal({ url, isOpen, onClose, onComplete }: Survey
         className="fixed inset-0 z-[4700] h-[100dvh] w-screen bg-[#05010a] flex flex-col overflow-hidden"
       >
         {/* Header */}
-        <div className="shrink-0 bg-[#0d0517] border-b border-white/10 px-4 py-3 flex justify-between items-center gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="bg-[#eb008b]/20 p-2 rounded-lg text-[#eb008b] border border-[#eb008b]/30 shrink-0">
-              <ShieldCheck size={18} />
-            </div>
-            <div className="min-w-0">
-              <h3 className="text-white font-bold text-sm uppercase tracking-wider truncate">Secure Survey Session</h3>
-              <p className="text-[0.6rem] text-gray-500 uppercase truncate">Do not refresh or close this window</p>
-            </div>
+        <div className="shrink-0 bg-[#0d0517] border-b border-white/10 px-3.5 py-2 flex justify-between items-center gap-3">
+          <div className="min-w-0">
+            <p className="text-[0.65rem] text-gray-400 uppercase font-medium tracking-wide">Do not refresh or close this window</p>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
@@ -105,19 +99,19 @@ export default function SurveyModal({ url, isOpen, onClose, onComplete }: Survey
               href={url}
               target="_blank"
               rel="noopener noreferrer"
-              className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-gray-400 hover:text-white hover:bg-white/5 transition-colors"
+              className="w-8 h-8 flex items-center justify-center rounded-lg text-gray-400 hover:text-white hover:bg-white/5 transition-colors"
               title="Open in new tab"
               aria-label="Open survey in new tab"
             >
-              <ExternalLink size={18} />
+              <ExternalLink size={16} />
             </a>
             <button
               type="button"
               onClick={handleCloseClick}
               aria-label="Close survey"
-              className="min-w-[40px] min-h-[40px] flex items-center justify-center glass-card hover:bg-white/10 text-white rounded-xl transition-colors"
+              className="w-8 h-8 flex items-center justify-center glass-card hover:bg-white/10 text-white rounded-lg transition-colors"
             >
-              <X size={20} />
+              <X size={16} />
             </button>
           </div>
         </div>
@@ -166,13 +160,6 @@ export default function SurveyModal({ url, isOpen, onClose, onComplete }: Survey
               </div>
             </div>
           )}
-        </div>
-
-        {/* Footer Info */}
-        <div className="shrink-0 bg-[#0d0517] p-2.5 text-center border-t border-white/10">
-          <p className="text-[0.6rem] text-gray-500 uppercase tracking-widest">
-            SocialSurveys Verification Active • Intercepting Redirects
-          </p>
         </div>
       </motion.div>
     </AnimatePresence>,

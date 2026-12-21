@@ -265,7 +265,11 @@ export default function ProfileView({ user, onUserUpdated, onNotify, previewMile
             </p>
           </div>
           {claimableCount > 0 && (
-            <span className="px-3 py-1.5 rounded-xl bg-[#eb008b]/20 border border-[#eb008b]/50 text-[#ff85cb] text-xs font-extrabold uppercase tracking-wider tabular-nums">
+            <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#eb008b]/20 border border-[#eb008b]/50 text-[#ff85cb] text-xs font-extrabold uppercase tracking-wider tabular-nums">
+              <span
+                aria-hidden="true"
+                className="w-2 h-2 rounded-full bg-[#00ff88] shadow-[0_0_8px_#00ff88] shrink-0"
+              />
               {claimableCount} Ready to Claim
             </span>
           )}
