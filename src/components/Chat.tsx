@@ -150,7 +150,7 @@ export default function Chat({ isAuthenticated, settings, paused = false, onNoti
                 className="bg-transparent border-none text-white flex-grow min-w-0 outline-none text-[0.8rem] placeholder:text-gray-600 disabled:opacity-50"
               />
               {isAuthenticated && (
-                <span className="text-[0.6rem] font-mono tabular-nums text-gray-500 shrink-0">
+                <span className="text-[0.6rem] tabular-nums text-gray-500 shrink-0">
                   {inputValue.length}/280
                 </span>
               )}

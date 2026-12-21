@@ -1338,9 +1338,11 @@ export interface ArenaSignificantTerms {
   refundPolicyText: string;
   tieBreakerText: string;
   disconnectPolicyText: string;
+  engineType?: ArenaEngineType;
   engineVersion?: string;
   maxEntriesPerUserBracket?: number;
   targetScore?: number;
+  gameRules?: Record<string, unknown>;
   requiredLegalDocs: Array<{
     docId: string;
     docType: ArenaLegalDocType;

@@ -1009,7 +1009,7 @@ export default function App() {
           )}
 
         <footer className="mt-12 mb-6 text-[0.7rem] text-gray-500 flex items-center gap-2">
-          <span className="font-mono">{APP_VERSION}</span>
+          <span className="">{APP_VERSION}</span>
           <span className="text-gray-700">|</span>
           <a href={LANDING_SITE_URL} className="hover:text-white transition-colors">
             &copy; 2026 SocialSurveys

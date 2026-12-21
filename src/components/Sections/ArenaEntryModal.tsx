@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { AlertTriangle, CheckCircle2, FileText, ShieldCheck, Swords, Target, Trophy, X } from 'lucide-react';
 import type { ArenaSignificantTerms } from '../../types';
+import { buildArenaGameRuleSpecs } from './arenaRuleDetails';
 
 interface ArenaEntryModalProps {
   isOpen: boolean;
@@ -110,18 +111,64 @@ export default function ArenaEntryModal({
                 <div className="flex items-center justify-between text-[0.65rem] uppercase font-bold text-gray-400">
                   <span>Entry Breakdown</span>
                 </div>
-                <div className="text-sm font-mono font-extrabold text-white tabular-nums">
+                <div className="text-sm font-extrabold text-white tabular-nums">
                   {sym}{terms.prizeShareP} Entry + {sym}{terms.feeShareP} Fee = {sym}{terms.entryFeeP}
                 </div>
                 <p className="text-[0.68rem] text-gray-400">
-                  Your wallet balance: <strong className="text-white font-mono tabular-nums">{sym}{userBalanceP.toLocaleString()}</strong>
+                  Your wallet balance: <strong className="text-white tabular-nums">{sym}{userBalanceP.toLocaleString()}</strong>
                   {insufficientBalance && (
-                    <span className="text-red-400 ml-2 font-bold font-mono tabular-nums">
+                    <span className="text-red-400 ml-2 font-bold tabular-nums">
                       (Need {sym}{(terms.entryFeeP - userBalanceP).toLocaleString()} more)
                     </span>
                   )}
                 </p>
               </div>
+
+              {/* Configured Game & Mode Details */}
+              {(() => {
+                const ruleSpecs = buildArenaGameRuleSpecs({
+                  engineType: terms.engineType,
+                  gameRules: terms.gameRules,
+                  targetScore,
+                });
+                if (ruleSpecs.length === 0) return null;
+                const accentColor = (accent?: string) => {
+                  switch (accent) {
+                    case 'cyan':
+                      return 'text-[#00d4ff]';
+                    case 'pink':
+                      return 'text-[#eb008b]';
+                    case 'green':
+                      return 'text-[#00ff88]';
+                    case 'amber':
+                      return 'text-amber-300';
+                    default:
+                      return 'text-white';
+                  }
+                };
+                return (
+                  <div className="bg-black/45 border border-white/10 rounded-xl sm:rounded-2xl p-3 sm:p-3.5 space-y-2">
+                    <span className="text-[0.65rem] uppercase font-bold text-gray-400 block">
+                      Game &amp; Mode Details
+                    </span>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                      {ruleSpecs.map((spec) => (
+                        <div
+                          key={spec.label}
+                          className="rounded-lg bg-white/[0.04] border border-white/10 px-2.5 py-2"
+                        >
+                          <span className="text-[0.58rem] uppercase font-bold text-gray-400 block">
+                            {spec.label}
+                          </span>
+                          <span className={`text-[0.72rem] font-extrabold tabular-nums block mt-0.5 ${accentColor(spec.accent)}`}>
+                            {spec.value}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* Format-Specific Prize / Target Reward */}
               {isSolo ? (
@@ -136,18 +183,13 @@ export default function ArenaEntryModal({
                   </div>
                   <div className="flex flex-wrap gap-2">
                     {soloRewardP > 0 && (
-                      <span className="px-3 py-1.5 rounded-xl bg-[#00ff88]/10 border border-[#00ff88]/30 font-mono font-extrabold text-[#00ff88] tabular-nums">
+                      <span className="px-3 py-1.5 rounded-xl bg-[#00ff88]/10 border border-[#00ff88]/30 font-extrabold text-[#00ff88] tabular-nums">
                         Target Clear Reward: {sym}{soloRewardP.toLocaleString()}
                       </span>
                     )}
                     {soloRewardXp > 0 && (
-                      <span className="px-3 py-1.5 rounded-xl bg-[#eb008b]/10 border border-[#eb008b]/30 font-mono font-extrabold text-[#eb008b] tabular-nums">
+                      <span className="px-3 py-1.5 rounded-xl bg-[#eb008b]/10 border border-[#eb008b]/30 font-extrabold text-[#eb008b] tabular-nums">
                         XP Reward: +{soloRewardXp.toLocaleString()} XP
-                      </span>
-                    )}
-                    {targetScore > 0 && (
-                      <span className="px-3 py-1.5 rounded-xl bg-[#00d4ff]/10 border border-[#00d4ff]/30 font-mono font-extrabold text-[#00d4ff] tabular-nums">
-                        Target Score Goal: {targetScore.toLocaleString()} Pts
                       </span>
                     )}
                   </div>
@@ -178,7 +220,7 @@ export default function ArenaEntryModal({
                       return (
                         <span
                           key={p.rank}
-                          className={`px-3 py-1.5 rounded-xl border font-mono font-extrabold tabular-nums ${
+                          className={`px-3 py-1.5 rounded-xl border font-extrabold tabular-nums ${
                             isXpOnly
                               ? 'bg-[#eb008b]/10 border-[#eb008b]/30 text-[#eb008b]'
                               : 'bg-[#00ff88]/10 border-[#00ff88]/30 text-[#00ff88]'
@@ -204,7 +246,7 @@ export default function ArenaEntryModal({
                       {terms.milestoneTables.map((ms, idx) => (
                         <div key={idx} className="text-[0.68rem] text-gray-300 flex justify-between gap-2">
                           <span>{ms.label} ({ms.minEntrants}+ players):</span>
-                          <span className="font-mono text-[#00ff88] text-right">
+                          <span className="text-[#00ff88] text-right">
                             {ms.payouts
                               .map((r) => {
                                 const xp = Math.max(0, Math.trunc(Number(r.prizeXp ?? 0)));
@@ -232,21 +274,21 @@ export default function ArenaEntryModal({
                   targetScore > 0 && (
                     <p>
                       <strong className="text-white">Target Goal Rule:</strong> Achieve at least{' '}
-                      <span className="text-[#00d4ff] font-mono font-bold">{targetScore.toLocaleString()} pts</span>{' '}
+                      <span className="text-[#00d4ff] font-bold">{targetScore.toLocaleString()} pts</span>{' '}
                       during your solo run to unlock the{' '}
                       {soloRewardP > 0 && (
-                        <span className="text-[#00ff88] font-mono font-bold">
+                        <span className="text-[#00ff88] font-bold">
                           {sym}{soloRewardP.toLocaleString()}
                         </span>
                       )}
                       {soloRewardP > 0 && soloRewardXp > 0 ? ' + ' : ''}
                       {soloRewardXp > 0 && (
-                        <span className="text-[#eb008b] font-mono font-bold">
+                        <span className="text-[#eb008b] font-bold">
                           +{soloRewardXp.toLocaleString()} XP
                         </span>
                       )}
                       {soloRewardP <= 0 && soloRewardXp <= 0 && (
-                        <span className="text-[#00ff88] font-mono font-bold">
+                        <span className="text-[#00ff88] font-bold">
                           {sym}{soloRewardP.toLocaleString()}
                         </span>
                       )}{' '}
@@ -327,7 +369,7 @@ export default function ArenaEntryModal({
                 type="button"
                 disabled={!canConfirm}
                 onClick={() => onConfirmEnter(requiredDocIds)}
-                className="w-full sm:w-auto px-3.5 sm:px-5 min-h-[44px] py-2.5 rounded-xl bg-[#00ff88] disabled:bg-white/10 disabled:text-gray-500 text-black text-[0.7rem] sm:text-xs font-extrabold uppercase tracking-wide sm:tracking-wider transition-colors font-mono tabular-nums whitespace-nowrap flex items-center justify-center"
+                className="w-full sm:w-auto px-3.5 sm:px-5 min-h-[44px] py-2.5 rounded-xl bg-[#00ff88] disabled:bg-white/10 disabled:text-gray-500 text-black text-[0.7rem] sm:text-xs font-extrabold uppercase tracking-wide sm:tracking-wider transition-colors tabular-nums whitespace-nowrap flex items-center justify-center"
               >
                 <span className="truncate">
                   {!engineReady

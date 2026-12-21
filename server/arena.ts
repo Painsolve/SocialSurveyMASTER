@@ -1053,6 +1053,18 @@ export async function buildSignificantTerms(params: {
         ? `100% automatic full refund (${currencySymbol}${tier.entryFeeP} including platform service fee) returned immediately to your balance if minimum ${mode.minEntrants} entrants is not reached or if a verified technical fault occurs.`
         : `No under-minimum cancellation: guaranteed fixed prizes settle from the Arena pool if fewer than ${mode.minEntrants} entrants join before the deadline; verified technical faults still receive a 100% full refund (${currencySymbol}${tier.entryFeeP}).`;
 
+  const resolvedGameRules: Record<string, unknown> =
+    game.engineType === 'tile_blitz'
+      ? {
+          ...normalizeTileBlitzRules(game.defaultRules, mode.ruleOverrides),
+          ...(targetScore > 0 ? { targetScore } : {}),
+        }
+      : {
+          ...(game.defaultRules ?? {}),
+          ...(mode.ruleOverrides ?? {}),
+          ...(targetScore > 0 ? { targetScore } : {}),
+        };
+
   return {
     gameTitle: game.title,
     modeTitle: mode.title,
@@ -1081,9 +1093,11 @@ export async function buildSignificantTerms(params: {
         : 'Deterministic tie-breaker criteria locked for this competition.'),
     disconnectPolicyText:
       mode.disconnectPolicySummary || 'Deterministic disconnect & timeout rules apply.',
+    engineType: game.engineType,
     engineVersion: game.engineVersion,
     maxEntriesPerUserBracket: mode.maxEntriesPerUserBracket,
     ...(targetScore > 0 ? { targetScore } : {}),
+    gameRules: resolvedGameRules,
     requiredLegalDocs: requiredDocs,
     needsConsent,
   };
@@ -2020,7 +2034,16 @@ export async function getTournamentTermsForUser(params: {
     .prepare(`SELECT * FROM arena_games WHERE platform_id = ? AND id = ?`)
     .get(platformId, mode.gameId)) as Record<string, unknown> | undefined;
   if (!gameRow) throw new ArenaCoreError(404, 'GAME_NOT_FOUND', 'Arena game not found.');
-  const game = mapGameRow(gameRow);
+  let game = mapGameRow(gameRow);
+  if (tournament && tournament.entrantsCount > 0 && tournament.snapshotConfig?.game) {
+    const sg = tournament.snapshotConfig.game as Record<string, unknown>;
+    if (sg.defaultRules && typeof sg.defaultRules === 'object' && !Array.isArray(sg.defaultRules)) {
+      game = {
+        ...game,
+        defaultRules: sg.defaultRules as Record<string, unknown>,
+      };
+    }
+  }
 
   const tier = mapTierRow(tierRow, mode, await getCurrentArenaPoolBalance(platformId));
   const terms = await buildSignificantTerms({

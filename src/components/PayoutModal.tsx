@@ -139,7 +139,7 @@ export default function PayoutModal({
           <div className="p-3 sm:p-6 space-y-4 sm:space-y-5 overflow-y-auto flex-1 min-h-0">
             <div className="glass-card-purple p-3.5 sm:p-5 rounded-xl sm:rounded-2xl text-center border-[#eb008b]/20">
               <span className="text-[0.6rem] text-[#eb008b] font-extrabold uppercase block mb-1">Available for Withdrawal</span>
-              <span className="text-3xl font-mono font-extrabold text-white tabular-nums">
+              <span className="text-3xl font-extrabold text-white tabular-nums">
                 P{balance.toLocaleString()}
               </span>
             </div>
@@ -186,7 +186,7 @@ export default function PayoutModal({
                         </div>
                         <div className="text-left min-w-0">
                           <span className="text-sm font-bold text-white block truncate">{method.name}</span>
-                          <span className="text-[0.6rem] text-gray-500 uppercase font-mono tabular-nums">
+                          <span className="text-[0.6rem] text-gray-500 uppercase tabular-nums">
                             Min. P{method.min.toLocaleString()}
                           </span>
                         </div>
@@ -225,7 +225,7 @@ export default function PayoutModal({
                 </div>
 
                 <div>
-                  <label className="text-[0.6rem] font-bold uppercase text-gray-400 block mb-1 font-mono tabular-nums">
+                  <label className="text-[0.6rem] font-bold uppercase text-gray-400 block mb-1 tabular-nums">
                     Amount (Min P{activeMethod.min.toLocaleString()} · Max P{balance.toLocaleString()})
                   </label>
                   <input
@@ -235,7 +235,7 @@ export default function PayoutModal({
                     max={balance}
                     value={amount}
                     onChange={(e) => setAmount(e.target.value)}
-                    className="w-full bg-black/40 border border-white/10 rounded-xl px-3 py-2.5 text-sm font-mono tabular-nums text-white outline-none focus:border-[#00d4ff]"
+                    className="w-full bg-black/40 border border-white/10 rounded-xl px-3 py-2.5 text-sm tabular-nums text-white outline-none focus:border-[#00d4ff]"
                   />
                 </div>
 
@@ -250,7 +250,7 @@ export default function PayoutModal({
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="w-full min-h-[44px] py-3 rounded-xl bg-[#eb008b] hover:bg-[#b500ff] text-white font-extrabold text-xs uppercase tracking-widest transition-colors disabled:opacity-50 font-mono tabular-nums"
+                  className="w-full min-h-[44px] py-3 rounded-xl bg-[#eb008b] hover:bg-[#b500ff] text-white font-extrabold text-xs uppercase tracking-widest transition-colors disabled:opacity-50 tabular-nums"
                 >
                   {submitting ? 'Submitting...' : `Request P${amount || 0} Payout`}
                 </button>
@@ -268,7 +268,7 @@ export default function PayoutModal({
                         <span className="text-gray-400 block text-[0.65rem] truncate">{item.destination_masked}</span>
                       </div>
                       <div className="text-right shrink-0">
-                        <span className="font-mono font-extrabold text-white tabular-nums block">
+                        <span className="font-extrabold text-white tabular-nums block">
                           P{item.amount.toLocaleString()}
                         </span>
                         <span

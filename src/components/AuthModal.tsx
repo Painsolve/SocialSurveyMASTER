@@ -1,6 +1,6 @@
 import { type FormEvent, useEffect, useState } from 'react';
 import { motion } from 'motion/react';
-import { Lock, Mail, User, Sparkles, Wrench, X } from 'lucide-react';
+import { Lock, Mail, User, Wrench, X } from 'lucide-react';
 import { dataService, UserProfile } from '../services/dataService';
 import type { PlatformMaintenanceStatus } from '../types';
 import TurnstileWidget from './TurnstileWidget';
@@ -104,15 +104,9 @@ export default function AuthModal({
         )}
 
         <div className="mb-5 pr-10">
-          <span className="text-[0.6rem] font-extrabold uppercase tracking-widest text-[#00d4ff] flex items-center gap-1.5 mb-1">
-            <Sparkles size={12} /> SocialSurveys Platform Access
-          </span>
           <h2 className="text-xl font-extrabold uppercase tracking-wider text-white">
             {mode === 'login' ? 'Sign In' : 'Create Account'}
           </h2>
-          <p className="text-xs text-gray-400 mt-1">
-            Accounts are isolated to SocialSurveys and backed by the live API ledger.
-          </p>
         </div>
 
         {isMaintOn && (

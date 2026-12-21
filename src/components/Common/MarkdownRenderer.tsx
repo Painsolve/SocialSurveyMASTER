@@ -39,7 +39,7 @@ function renderInline(text: string, keyPrefix: string): React.ReactNode[] {
       nodes.push(
         <code
           key={key}
-          className="px-1.5 py-0.5 rounded bg-white/10 border border-white/10 font-mono text-[0.9em] text-[#00d4ff]"
+          className="px-1.5 py-0.5 rounded bg-white/10 border border-white/10 text-[0.9em] text-[#00d4ff]"
         >
           {token.slice(1, -1)}
         </code>
@@ -151,7 +151,7 @@ export default function MarkdownRenderer({ content, className = '' }: MarkdownRe
       blocks.push(
         <pre
           key={`code-${i}`}
-          className="bg-black/60 border border-white/10 rounded-xl p-3 overflow-x-auto font-mono text-[0.72rem] text-[#00d4ff] leading-relaxed"
+          className="bg-black/60 border border-white/10 rounded-xl p-3 overflow-x-auto text-[0.72rem] text-[#00d4ff] leading-relaxed"
         >
           <code>{codeLines.join('\n')}</code>
         </pre>

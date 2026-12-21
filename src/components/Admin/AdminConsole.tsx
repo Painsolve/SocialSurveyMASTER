@@ -747,10 +747,7 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
         <div className="w-full max-w-md glass-card-purple rounded-3xl p-6 border border-[#00d4ff]/30">
           <div className="flex justify-between items-center mb-6">
             <div>
-              <span className="text-[0.6rem] font-extrabold uppercase tracking-widest text-[#00d4ff] flex items-center gap-1.5">
-                <Shield size={12} /> admin.api Control Plane
-              </span>
-              <h1 className="text-xl font-extrabold uppercase tracking-wider mt-1">
+              <h1 className="text-xl font-extrabold uppercase tracking-wider">
                 {isBootstrap ? 'Claim Initial Super Admin' : 'Staff Sign In'}
               </h1>
             </div>
@@ -799,7 +796,7 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="admin@socialsurvey.co.uk"
+                placeholder="Email"
                 className="w-full bg-black/40 border border-white/10 rounded-xl px-3 py-2.5 text-sm outline-none"
               />
             </div>

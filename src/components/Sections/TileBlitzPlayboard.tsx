@@ -189,10 +189,10 @@ const TileBlitzSpeedMultiplier = React.memo(function TileBlitzSpeedMultiplier({
             <span className="hidden sm:inline">Speed Multiplier</span>
           </span>
         </span>
-        <span className="text-base sm:text-lg font-mono font-extrabold text-white tabular-nums text-center leading-none">
+        <span className="text-base sm:text-lg font-extrabold text-white tabular-nums text-center leading-none">
           {liveMultiplier.toFixed(2)}x
         </span>
-        <span className="text-[0.6rem] sm:text-xs font-mono text-gray-300 tabular-nums text-right whitespace-nowrap">
+        <span className="text-[0.6rem] sm:text-xs text-gray-300 tabular-nums text-right whitespace-nowrap">
           Peak: <strong className="text-white">{peakMultiplier.toFixed(2)}x</strong>
         </span>
       </div>
@@ -262,10 +262,10 @@ const TileBlitzLiveClock = React.memo(function TileBlitzLiveClock({
             <Clock size={11} className={`shrink-0 ${remainingMs <= 10000 ? 'text-red-400' : 'text-[#00d4ff]'}`} />
             <span className="truncate">Time</span>
           </span>
-          <span className="font-mono shrink-0">{durationSec}s</span>
+          <span className="shrink-0">{durationSec}s</span>
         </div>
         <div
-          className={`text-xl sm:text-2xl font-mono font-extrabold tabular-nums mt-0.5 leading-tight ${
+          className={`text-xl sm:text-2xl font-extrabold tabular-nums mt-0.5 leading-tight ${
             remainingMs <= 10000 ? 'text-red-300' : 'text-white'
           }`}
         >
@@ -287,14 +287,14 @@ const TileBlitzLiveClock = React.memo(function TileBlitzLiveClock({
       <div className="rounded-xl p-2.5 sm:p-3 bg-[#0f071a]/90 border border-[#00ff88]/30">
         <div className="flex items-center justify-between gap-1 text-[0.58rem] sm:text-[0.65rem] uppercase font-bold text-gray-400">
           <span className="truncate">{isSolo ? 'Score' : 'Live Score'}</span>
-          <span className="font-mono text-[#00ff88] shrink-0">{validMovesCount} moves</span>
+          <span className="text-[#00ff88] shrink-0">{validMovesCount} moves</span>
         </div>
         <div className="flex items-baseline justify-between gap-1 mt-0.5 leading-tight">
-          <span className="text-xl sm:text-2xl font-mono font-extrabold tabular-nums text-[#00ff88]">
+          <span className="text-xl sm:text-2xl font-extrabold tabular-nums text-[#00ff88]">
             {score.toLocaleString()}
           </span>
           {isSolo && targetScore > 0 && (
-            <span className="text-[0.6rem] sm:text-[0.68rem] font-mono text-gray-400 tabular-nums shrink-0">
+            <span className="text-[0.6rem] sm:text-[0.68rem] text-gray-400 tabular-nums shrink-0">
               / {targetScore.toLocaleString()}
             </span>
           )}
@@ -315,7 +315,7 @@ const TileBlitzLiveClock = React.memo(function TileBlitzLiveClock({
                   ? `Cleared (+${currencySymbol}${topPrizeP})`
                   : `${(targetScore - score).toLocaleString()} left`}
               </span>
-              <span className="font-mono text-gray-400">
+              <span className="text-gray-400">
                 {Math.min(100, Math.round((score / targetScore) * 100))}%
               </span>
             </div>
@@ -331,7 +331,7 @@ const TileBlitzLiveClock = React.memo(function TileBlitzLiveClock({
             <Swords size={10} className="shrink-0" /> Winner {currencySymbol}{topPrizeP}
           </div>
         )}
-        <div className="text-[0.55rem] sm:text-[0.6rem] text-gray-400 mt-1 font-mono tabular-nums truncate">
+        <div className="text-[0.55rem] sm:text-[0.6rem] text-gray-400 mt-1 tabular-nums truncate">
           {totalCleared} Cleared · {reshufflesCount} Reshuffles
         </div>
       </div>
@@ -1073,7 +1073,7 @@ export default function TileBlitzPlayboard({
                       initial={{ opacity: 0, y: 8, scale: 0.92 }}
                       animate={{ opacity: 1, y: -10, scale: 1 }}
                       exit={{ opacity: 0, y: -20 }}
-                      className={`pointer-events-none absolute top-3 right-3 z-30 px-3 py-1 rounded-lg border font-mono text-xs font-extrabold shadow-lg ${
+                      className={`pointer-events-none absolute top-3 right-3 z-30 px-3 py-1 rounded-lg border text-xs font-extrabold shadow-lg ${
                         calloutToast.tone === 'amber'
                           ? 'bg-amber-500/90 border-amber-200 text-black'
                           : calloutToast.tone === 'cyan'
@@ -1261,7 +1261,7 @@ export default function TileBlitzPlayboard({
                         {isSolo ? (
                           <>
                             Saving &amp; exiting now locks in your score of{' '}
-                            <strong className="text-[#00ff88] font-mono">{score.toLocaleString()}</strong>.{' '}
+                            <strong className="text-[#00ff88]">{score.toLocaleString()}</strong>.{' '}
                             {targetScore > 0
                               ? score >= targetScore
                                 ? `You have cleared the ${targetScore.toLocaleString()} pt target!`
@@ -1271,7 +1271,7 @@ export default function TileBlitzPlayboard({
                         ) : (
                           <>
                             Leaving now immediately records and verifies your current score of{' '}
-                            <strong className="text-[#00ff88] font-mono">{score.toLocaleString()}</strong> (Peak{' '}
+                            <strong className="text-[#00ff88]">{score.toLocaleString()}</strong> (Peak{' '}
                             {peakMultiplier.toFixed(2)}x) for this competition entry.
                           </>
                         )}
@@ -1371,7 +1371,7 @@ export default function TileBlitzPlayboard({
                     <span className="text-[0.58rem] uppercase font-bold text-[#00ff88] block">
                       Verified Final Score
                     </span>
-                    <span className="text-xl font-mono font-extrabold text-white tabular-nums">
+                    <span className="text-xl font-extrabold text-white tabular-nums">
                       {verifiedScore.toLocaleString()}
                     </span>
                   </div>
@@ -1449,7 +1449,7 @@ export default function TileBlitzPlayboard({
                                   <span className="text-[0.55rem] uppercase font-bold text-[#00ff88] block">
                                     Wallet Credited
                                   </span>
-                                  <span className="text-base font-mono font-extrabold text-[#00ff88]">
+                                  <span className="text-base font-extrabold text-[#00ff88]">
                                     +{currencySymbol}
                                     {myPrizeP.toLocaleString()}
                                   </span>
@@ -1460,7 +1460,7 @@ export default function TileBlitzPlayboard({
                                   <span className="text-[0.55rem] uppercase font-bold text-[#eb008b] block">
                                     XP Earned
                                   </span>
-                                  <span className="text-base font-mono font-extrabold text-[#eb008b]">
+                                  <span className="text-base font-extrabold text-[#eb008b]">
                                     +{myXpAwarded.toLocaleString()} XP
                                   </span>
                                 </div>
@@ -1478,7 +1478,7 @@ export default function TileBlitzPlayboard({
 
                     {targetScore > 0 && (
                       <div className="space-y-1">
-                        <div className="flex items-center justify-between text-[0.65rem] font-mono text-gray-300">
+                        <div className="flex items-center justify-between text-[0.65rem] text-gray-300">
                           <span>Target Progress</span>
                           <span>
                             {verifiedScore.toLocaleString()} / {targetScore.toLocaleString()} Pts ({soloPct}%)
@@ -1572,7 +1572,7 @@ export default function TileBlitzPlayboard({
                                       : 'Runner-Up'}
                               </span>
                             </div>
-                            <div className="flex items-baseline justify-between font-mono tabular-nums">
+                            <div className="flex items-baseline justify-between tabular-nums">
                               <span className="text-lg font-extrabold text-white">
                                 {row.score !== null ? row.score.toLocaleString() : '—'}
                               </span>
@@ -1621,7 +1621,7 @@ export default function TileBlitzPlayboard({
                               }`}
                             >
                               <div className="flex items-center gap-2.5 min-w-0">
-                                <span className="w-7 font-mono font-extrabold text-[#00d4ff]">#{row.rank}</span>
+                                <span className="w-7 font-extrabold text-[#00d4ff]">#{row.rank}</span>
                                 <span className="font-bold text-white truncate">
                                   {row.username}
                                   {row.attemptNumber > 1 ? ` (Run #${row.attemptNumber})` : ''}
@@ -1632,7 +1632,7 @@ export default function TileBlitzPlayboard({
                                   </span>
                                 )}
                               </div>
-                              <div className="flex items-center gap-4 font-mono tabular-nums shrink-0">
+                              <div className="flex items-center gap-4 tabular-nums shrink-0">
                                 {row.peakMultiplier !== null && (
                                   <span className="text-[0.68rem] text-gray-400">{row.peakMultiplier.toFixed(2)}x</span>
                                 )}
@@ -1668,7 +1668,7 @@ export default function TileBlitzPlayboard({
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
                   <div className="bg-black/40 border border-white/10 rounded-xl p-2.5">
                     <span className="text-[0.6rem] uppercase text-gray-400 block">Peak Multiplier</span>
-                    <span className="text-base font-mono font-extrabold text-[#eb008b] tabular-nums">
+                    <span className="text-base font-extrabold text-[#eb008b] tabular-nums">
                       {submitResult.replay.peakMultiplier.toFixed(2)}x
                     </span>
                   </div>
@@ -1676,19 +1676,19 @@ export default function TileBlitzPlayboard({
                     <span className="text-[0.6rem] uppercase text-gray-400 block">
                       {isSolo ? 'Last Clear Time' : 'Elapsed Tie-Break'}
                     </span>
-                    <span className="text-base font-mono font-extrabold text-[#00d4ff] tabular-nums">
+                    <span className="text-base font-extrabold text-[#00d4ff] tabular-nums">
                       {(submitResult.replay.lastScoreChangeElapsedMs / 1000).toFixed(2)}s
                     </span>
                   </div>
                   <div className="bg-black/40 border border-white/10 rounded-xl p-2.5">
                     <span className="text-[0.6rem] uppercase text-gray-400 block">Tiles Cleared</span>
-                    <span className="text-base font-mono font-extrabold text-white tabular-nums">
+                    <span className="text-base font-extrabold text-white tabular-nums">
                       {submitResult.replay.totalClearedTiles}
                     </span>
                   </div>
                   <div className="bg-black/40 border border-white/10 rounded-xl p-2.5">
                     <span className="text-[0.6rem] uppercase text-gray-400 block">Reshuffles</span>
-                    <span className="text-base font-mono font-extrabold text-white tabular-nums">
+                    <span className="text-base font-extrabold text-white tabular-nums">
                       {submitResult.replay.reshufflesCount}
                     </span>
                   </div>

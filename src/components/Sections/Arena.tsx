@@ -43,6 +43,7 @@ import DisplayWrapper from '../DisplayWrapper';
 import IncentiveCard from '../IncentiveCard';
 import ArenaEntryModal from './ArenaEntryModal';
 import TileBlitzPlayboard from './TileBlitzPlayboard';
+import { buildArenaModeDescription } from './arenaRuleDetails';
 import MarkdownRenderer from '../Common/MarkdownRenderer';
 
 interface ArenaProps {
@@ -482,9 +483,6 @@ export default function Arena({
               <Trophy size={20} className="text-[#00d4ff]" />
               Challenge Arena
             </h2>
-            <span className="px-2.5 py-0.5 rounded border border-[#00d4ff]/35 bg-[#00d4ff]/10 text-[#00d4ff] text-[0.6rem] font-extrabold uppercase tracking-wider">
-              Skill Competitions · Fixed {sym} Prizes
-            </span>
           </div>
           <p className="text-xs text-gray-400">
             Deterministic skill-based competitions with fixed entry fees, pre-funded guaranteed prizes, and full refund protection.
@@ -507,27 +505,27 @@ export default function Arena({
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3">
         <div className="glass-card p-2.5 sm:p-3.5 rounded-xl border border-white/10">
           <span className="text-[0.6rem] uppercase font-bold text-gray-400 block">Matches Entered</span>
-          <span className="text-lg font-mono font-extrabold text-white tabular-nums">
+          <span className="text-lg font-extrabold text-white tabular-nums">
             {overview.stats.matchesEntered}
           </span>
         </div>
         <div className="glass-card p-2.5 sm:p-3.5 rounded-xl border border-white/10">
           <span className="text-[0.6rem] uppercase font-bold text-gray-400 block">Total Prizes Won</span>
-          <span className="text-lg font-mono font-extrabold text-[#00ff88] tabular-nums">
+          <span className="text-lg font-extrabold text-[#00ff88] tabular-nums">
             {sym}
             {overview.stats.totalPrizesWonP.toLocaleString()}
           </span>
         </div>
         <div className="glass-card p-2.5 sm:p-3.5 rounded-xl border border-white/10">
           <span className="text-[0.6rem] uppercase font-bold text-gray-400 block">Held Entry Fees</span>
-          <span className="text-lg font-mono font-extrabold text-[#00d4ff] tabular-nums">
+          <span className="text-lg font-extrabold text-[#00d4ff] tabular-nums">
             {sym}
             {overview.stats.activeHeldEntriesP.toLocaleString()}
           </span>
         </div>
         <div className="glass-card p-2.5 sm:p-3.5 rounded-xl border border-white/10">
           <span className="text-[0.6rem] uppercase font-bold text-gray-400 block">Win Rate</span>
-          <span className="text-lg font-mono font-extrabold text-white tabular-nums">
+          <span className="text-lg font-extrabold text-white tabular-nums">
             {overview.stats.winRatePct}%
           </span>
         </div>
@@ -537,14 +535,14 @@ export default function Arena({
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-2.5">
           <div className="glass-card px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl border border-white/10 flex items-center justify-between gap-2">
             <span className="text-[0.6rem] uppercase font-bold text-gray-400">XP Won</span>
-            <span className="text-xs font-mono font-extrabold text-[#eb008b] tabular-nums">
+            <span className="text-xs font-extrabold text-[#eb008b] tabular-nums">
               +{(overview.stats.totalXpWon ?? 0).toLocaleString()} XP
             </span>
           </div>
           <div className="glass-card px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl border border-white/10 flex items-center justify-between gap-2">
             <span className="text-[0.6rem] uppercase font-bold text-gray-400">Net P</span>
             <span
-              className={`text-xs font-mono font-extrabold tabular-nums ${
+              className={`text-xs font-extrabold tabular-nums ${
                 (overview.stats.netP ?? 0) >= 0 ? 'text-[#00ff88]' : 'text-red-400'
               }`}
             >
@@ -555,7 +553,7 @@ export default function Arena({
           </div>
           <div className="glass-card px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl border border-white/10 flex items-center justify-between gap-2">
             <span className="text-[0.6rem] uppercase font-bold text-gray-400">Best Score</span>
-            <span className="text-xs font-mono font-extrabold text-[#00d4ff] tabular-nums">
+            <span className="text-xs font-extrabold text-[#00d4ff] tabular-nums">
               {overview.stats.bestScore !== null && overview.stats.bestScore !== undefined
                 ? overview.stats.bestScore.toLocaleString()
                 : '—'}
@@ -563,7 +561,7 @@ export default function Arena({
           </div>
           <div className="glass-card px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl border border-white/10 flex items-center justify-between gap-2">
             <span className="text-[0.6rem] uppercase font-bold text-gray-400">Accuracy</span>
-            <span className="text-xs font-mono font-extrabold text-white tabular-nums">
+            <span className="text-xs font-extrabold text-white tabular-nums">
               {overview.stats.moveAccuracyPct !== null && overview.stats.moveAccuracyPct !== undefined
                 ? `${overview.stats.moveAccuracyPct}%`
                 : '—'}
@@ -630,7 +628,7 @@ export default function Arena({
         <button
           type="button"
           onClick={() => setActiveTab('matches')}
-          className={`px-1 sm:px-3 min-h-[44px] py-1.5 rounded-xl text-[0.58rem] sm:text-xs font-extrabold uppercase flex flex-col sm:flex-row items-center justify-center gap-1 border transition-colors font-mono tabular-nums ${
+          className={`px-1 sm:px-3 min-h-[44px] py-1.5 rounded-xl text-[0.58rem] sm:text-xs font-extrabold uppercase flex flex-col sm:flex-row items-center justify-center gap-1 border transition-colors tabular-nums ${
             activeTab === 'matches'
               ? 'bg-[#00d4ff]/15 border-[#00d4ff]/50 text-[#00d4ff]'
               : 'bg-black/30 border-white/10 text-gray-400 hover:text-white'
@@ -798,9 +796,6 @@ export default function Arena({
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="space-y-1">
                   <h3 className="text-sm font-extrabold uppercase text-white">{selectedGame.title} · Competition Modes</h3>
-                  {selectedGame.description && (
-                    <p className="text-xs text-gray-300 leading-relaxed">{selectedGame.description}</p>
-                  )}
                   <p className="text-xs text-gray-400">
                     Choose a competition bracket and entry tier to inspect fixed prizes and significant terms before entering.
                   </p>
@@ -849,7 +844,7 @@ export default function Arena({
                                 </span>
                               )}
                             </div>
-                            <div className="text-[0.65rem] font-mono text-[#00d4ff]">
+                            <div className="text-[0.65rem] text-[#00d4ff]">
                               {isModeSolo ? (
                                 <>
                                   <Target size={11} className="inline mr-1 text-[#00ff88]" />
@@ -917,7 +912,7 @@ export default function Arena({
                                   </span>
                                 )}
                               </div>
-                              <div className="text-[0.62rem] font-mono text-[#00d4ff]">
+                              <div className="text-[0.62rem] text-[#00d4ff]">
                                 {isModeSolo ? (
                                   <>
                                     <Target size={11} className="inline mr-1 text-[#00ff88]" />
@@ -986,7 +981,7 @@ export default function Arena({
                               {modeControl === 'tap' ? 'Tap' : 'Swipe'}
                             </span>
                           )}
-                          <span className="text-[0.62rem] font-mono text-[#00d4ff]">
+                          <span className="text-[0.62rem] text-[#00d4ff]">
                             {isModeSolo ? (
                               <>
                                 <Target size={11} className="inline mr-1 text-[#00ff88]" />
@@ -1010,7 +1005,23 @@ export default function Arena({
                   </div>
 
                   {selectedMode && (
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-4 pt-1">
+                    <div className="space-y-3 pt-1">
+                      {(() => {
+                        const modeDescription = buildArenaModeDescription({
+                          engineType: selectedGame.engineType,
+                          fallbackDescription: selectedGame.description,
+                          defaultRules: selectedGame.defaultRules,
+                          ruleOverrides: selectedMode.ruleOverrides,
+                        });
+                        if (!modeDescription) return null;
+                        return (
+                          <div className="rounded-xl bg-black/35 border border-white/10 px-3.5 py-2.5">
+                            <p className="text-xs text-gray-300 leading-relaxed">{modeDescription}</p>
+                          </div>
+                        );
+                      })()}
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-4">
                       {tiersForMode.length === 0 ? (
                         <p className="text-xs text-gray-500 col-span-full py-4">
                           No active entry tiers configured for this mode yet.
@@ -1118,17 +1129,17 @@ export default function Arena({
                                     </span>
                                     <div className="flex flex-wrap gap-1.5">
                                       {soloClearRewardP > 0 && (
-                                        <span className="px-2 py-0.5 rounded bg-[#00ff88]/10 border border-[#00ff88]/25 text-[0.65rem] font-mono text-[#00ff88] font-bold tabular-nums">
+                                        <span className="px-2 py-0.5 rounded bg-[#00ff88]/10 border border-[#00ff88]/25 text-[0.65rem] text-[#00ff88] font-bold tabular-nums">
                                           Clear Reward: {sym}{soloClearRewardP.toLocaleString()}
                                         </span>
                                       )}
                                       {soloClearRewardXp > 0 && (
-                                        <span className="px-2 py-0.5 rounded bg-[#eb008b]/10 border border-[#eb008b]/30 text-[0.65rem] font-mono text-[#eb008b] font-bold tabular-nums">
+                                        <span className="px-2 py-0.5 rounded bg-[#eb008b]/10 border border-[#eb008b]/30 text-[0.65rem] text-[#eb008b] font-bold tabular-nums">
                                           +{soloClearRewardXp.toLocaleString()} XP
                                         </span>
                                       )}
                                       {selectedModeTargetScore > 0 && (
-                                        <span className="px-2 py-0.5 rounded bg-[#00d4ff]/10 border border-[#00d4ff]/25 text-[0.65rem] font-mono text-[#00d4ff] font-bold tabular-nums">
+                                        <span className="px-2 py-0.5 rounded bg-[#00d4ff]/10 border border-[#00d4ff]/25 text-[0.65rem] text-[#00d4ff] font-bold tabular-nums">
                                           Target: {selectedModeTargetScore.toLocaleString()} pts
                                         </span>
                                       )}
@@ -1155,7 +1166,7 @@ export default function Arena({
                                         return (
                                           <span
                                             key={p.rank}
-                                            className={`px-2 py-0.5 rounded border text-[0.65rem] font-mono font-bold tabular-nums ${
+                                            className={`px-2 py-0.5 rounded border text-[0.65rem] font-bold tabular-nums ${
                                               isXpOnly
                                                 ? 'bg-[#eb008b]/10 border-[#eb008b]/30 text-[#eb008b]'
                                                 : 'bg-[#00ff88]/10 border-[#00ff88]/25 text-[#00ff88]'
@@ -1181,20 +1192,20 @@ export default function Arena({
                                     {isSelectedModeSolo ? (
                                       <>
                                         Solo Challenge ·{' '}
-                                        <strong className="text-white font-mono">
+                                        <strong className="text-white">
                                           {selectedMode.autoSpawnEnabled ? 'Instant Start' : `${rooms.length} Rooms`}
                                         </strong>
                                       </>
                                     ) : (
                                       <>
                                         Open {isSelectedModeDuel ? 'Duels' : 'Rooms'}:{' '}
-                                        <strong className="text-white font-mono">{rooms.length}</strong>
+                                        <strong className="text-white">{rooms.length}</strong>
                                       </>
                                     )}
                                   </span>
                                   <div className="flex items-center gap-2 shrink-0">
                                     {!tier.allowArenaSubsidy && <span>Standard Pool</span>}
-                                    <span className="px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-500/30 font-mono text-xs font-extrabold text-amber-300 tabular-nums">
+                                    <span className="px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-500/30 text-xs font-extrabold text-amber-300 tabular-nums">
                                       {sym}
                                       {tier.entryFeeP}
                                     </span>
@@ -1285,6 +1296,7 @@ export default function Arena({
                           );
                         })
                       )}
+                      </div>
                     </div>
                   )}
                 </>
@@ -1322,25 +1334,25 @@ export default function Arena({
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-extrabold text-white break-words">{entry.tournamentTitle || entry.gameTitle}</span>
                         {isSoloEntry && (
-                          <span className="px-1.5 py-0.5 rounded bg-[#00ff88]/10 border border-[#00ff88]/30 font-mono text-[0.55rem] uppercase text-[#00ff88]">
+                          <span className="px-1.5 py-0.5 rounded bg-[#00ff88]/10 border border-[#00ff88]/30 text-[0.55rem] uppercase text-[#00ff88]">
                             Solo
                           </span>
                         )}
                         {isDuelEntry && (
-                          <span className="px-1.5 py-0.5 rounded bg-[#eb008b]/10 border border-[#eb008b]/30 font-mono text-[0.55rem] uppercase text-[#eb008b]">
+                          <span className="px-1.5 py-0.5 rounded bg-[#eb008b]/10 border border-[#eb008b]/30 text-[0.55rem] uppercase text-[#eb008b]">
                             1v1 Duel
                           </span>
                         )}
                         {!isSoloEntry && entry.attemptNumber > 1 && (
-                          <span className="px-1.5 py-0.5 rounded bg-white/5 border border-white/10 font-mono text-[0.58rem] text-gray-300">
+                          <span className="px-1.5 py-0.5 rounded bg-white/5 border border-white/10 text-[0.58rem] text-gray-300">
                             Run #{entry.attemptNumber}
                           </span>
                         )}
                       </div>
-                      <div className="text-[0.68rem] text-gray-400 font-mono tabular-nums leading-relaxed">
+                      <div className="text-[0.68rem] text-gray-400 tabular-nums leading-relaxed">
                         <span className="font-sans">{entry.modeTitle} · {entry.tierLabel}</span>
                         {entry.serverScore !== null && (
-                          <span className="text-[#00ff88] font-mono inline-block ml-1.5">
+                          <span className="text-[#00ff88] inline-block ml-1.5">
                             · Score {entry.serverScore.toLocaleString()}
                             {isSoloEntry && entryTargetScore > 0 ? ` / ${entryTargetScore.toLocaleString()} Target` : ''}
                             {entry.tieBreakerPrimary !== null ? ` (${Number(entry.tieBreakerPrimary).toFixed(2)}x)` : ''}
@@ -1351,7 +1363,7 @@ export default function Arena({
                         )}
                       </div>
                     </div>
-                    <div className="flex items-center justify-between sm:justify-end gap-2 pt-2.5 border-t border-white/10 sm:pt-0 sm:border-t-0 sm:shrink-0 font-mono tabular-nums flex-wrap">
+                    <div className="flex items-center justify-between sm:justify-end gap-2 pt-2.5 border-t border-white/10 sm:pt-0 sm:border-t-0 sm:shrink-0 tabular-nums flex-wrap">
                       <div className="flex items-center gap-2 flex-wrap">
                         {isSoloEntry ? (
                           (entry.status === 'settled' || entry.tournamentStatus === 'settled') && entry.serverScore !== null && (
@@ -1625,10 +1637,10 @@ export default function Arena({
                                 )}
                               </div>
                               <div className="text-sm font-extrabold text-white truncate">{row.username}</div>
-                              <div className="text-2xl font-mono font-extrabold text-white tabular-nums">
+                              <div className="text-2xl font-extrabold text-white tabular-nums">
                                 {row.score !== null ? row.score.toLocaleString() : '—'}
                               </div>
-                              <div className="text-[0.65rem] font-mono text-gray-400 flex items-center gap-2">
+                              <div className="text-[0.65rem] text-gray-400 flex items-center gap-2">
                                 {row.peakMultiplier !== null && <span>{row.peakMultiplier.toFixed(2)}x Peak</span>}
                                 {row.elapsedMs !== null && <span>· {(row.elapsedMs / 1000).toFixed(1)}s</span>}
                               </div>
@@ -1663,15 +1675,15 @@ export default function Arena({
                                   : 'bg-black/40 border-white/10'
                               }`}
                             >
-                              <div className="col-span-2 font-mono font-extrabold text-[#00d4ff]">#{row.rank}</div>
+                              <div className="col-span-2 font-extrabold text-[#00d4ff]">#{row.rank}</div>
                               <div className="col-span-6 font-bold text-white truncate">
                                 {row.username}
                                 {row.attemptNumber > 1 ? ` (Run #${row.attemptNumber})` : ''}
                               </div>
-                              <div className="col-span-2 text-right font-mono tabular-nums text-white">
+                              <div className="col-span-2 text-right tabular-nums text-white">
                                 {row.score !== null ? row.score.toLocaleString() : row.status}
                               </div>
-                              <div className="col-span-2 text-right font-mono tabular-nums flex flex-col items-end leading-tight">
+                              <div className="col-span-2 text-right tabular-nums flex flex-col items-end leading-tight">
                                 {row.prizeAwardedP > 0 && (
                                   <span className="text-[#00ff88]">+{sym}{row.prizeAwardedP}</span>
                                 )}
@@ -1753,7 +1765,7 @@ export default function Arena({
                           <div className="bg-black/45 border border-white/10 rounded-xl sm:rounded-2xl p-3 sm:p-4 space-y-2">
                             <div className="flex items-center justify-between gap-2 flex-wrap">
                               <span className="font-extrabold text-white text-sm">{activeDoc.title}</span>
-                              <span className="text-[0.65rem] font-mono text-[#00d4ff]">
+                              <span className="text-[0.65rem] text-[#00d4ff]">
                                 Version {activeDoc.version} · {new Date(activeDoc.publishedAt).toLocaleDateString()}
                               </span>
                             </div>

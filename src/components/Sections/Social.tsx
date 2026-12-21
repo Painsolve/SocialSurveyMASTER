@@ -112,17 +112,17 @@ export default function Social({
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-3">
               <div className="glass-card p-2.5 sm:p-3 rounded-xl sm:rounded-2xl text-center">
                 <span className="text-[0.6rem] text-gray-500 uppercase block mb-1">Global Rank</span>
-                <span className="text-[0.9rem] font-semibold font-mono tabular-nums text-white">{rankStats.global}</span>
+                <span className="text-[0.9rem] font-semibold tabular-nums text-white">{rankStats.global}</span>
               </div>
               <div className="glass-card p-2.5 sm:p-3 rounded-xl sm:rounded-2xl text-center">
                 <span className="text-[0.6rem] text-gray-500 uppercase block mb-1">Lifetime Earned</span>
-                <span className="text-[0.9rem] font-semibold font-mono tabular-nums text-[#00ff88]">
+                <span className="text-[0.9rem] font-semibold tabular-nums text-[#00ff88]">
                   {rankStats.lifetimeEarnings ?? rankStats.weekly}
                 </span>
               </div>
               <div className="glass-card p-2.5 sm:p-3 rounded-xl sm:rounded-2xl text-center">
                 <span className="text-[0.6rem] text-gray-500 uppercase block mb-1">Surveys Done</span>
-                <span className="text-[0.9rem] font-semibold font-mono tabular-nums text-[#00d4ff]">
+                <span className="text-[0.9rem] font-semibold tabular-nums text-[#00d4ff]">
                   {rankStats.surveysCompleted !== undefined ? rankStats.surveysCompleted.toLocaleString() : rankStats.ratio}
                 </span>
               </div>
@@ -162,22 +162,22 @@ export default function Social({
                             key={`${entry.rank}-${entry.username}`}
                             className={`transition-colors ${entry.isUser ? 'bg-[#eb008b]/12' : 'hover:bg-white/5'}`}
                           >
-                            <td className="py-3 px-2 font-semibold font-mono tabular-nums">
+                            <td className="py-3 px-2 font-semibold tabular-nums">
                               {entry.rank === 1 ? '🥇 1' : entry.rank === 2 ? '🥈 2' : entry.rank === 3 ? '🥉 3' : `#${entry.rank}`}
                             </td>
                             <td className="py-3 px-2 font-semibold">
                               <span>{entry.username}</span>
                               {entry.level !== undefined && (
-                                <span className="text-[0.65rem] font-mono tabular-nums text-gray-400 ml-2">
+                                <span className="text-[0.65rem] tabular-nums text-gray-400 ml-2">
                                   L{entry.level}
                                 </span>
                               )}
                               {entry.isUser && <span className="text-[#eb008b] text-[0.6rem] ml-1.5">(You)</span>}
                             </td>
-                            <td className="py-3 px-2 text-right font-mono tabular-nums text-gray-300">
+                            <td className="py-3 px-2 text-right tabular-nums text-gray-300">
                               {entry.surveysCompleted !== undefined ? entry.surveysCompleted.toLocaleString() : '—'}
                             </td>
-                            <td className="py-3 px-2 text-right font-bold font-mono tabular-nums text-[#eb008b]">
+                            <td className="py-3 px-2 text-right font-bold tabular-nums text-[#eb008b]">
                               {entry.earnings}
                             </td>
                           </tr>
@@ -204,26 +204,26 @@ export default function Social({
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3">
                 <div className="glass-card p-2.5 sm:p-3 rounded-xl sm:rounded-2xl text-center">
                   <span className="text-[0.6rem] text-gray-500 uppercase block mb-1">Arena Rank</span>
-                  <span className="text-[0.9rem] font-semibold font-mono tabular-nums text-white">
+                  <span className="text-[0.9rem] font-semibold tabular-nums text-white">
                     {arenaHall?.userRank.global ?? '—'}
                   </span>
                 </div>
                 <div className="glass-card p-2.5 sm:p-3 rounded-xl sm:rounded-2xl text-center">
                   <span className="text-[0.6rem] text-gray-500 uppercase block mb-1">Prizes Won</span>
-                  <span className="text-[0.9rem] font-semibold font-mono tabular-nums text-[#00ff88]">
+                  <span className="text-[0.9rem] font-semibold tabular-nums text-[#00ff88]">
                     {arenaHall?.currencySymbol ?? 'P'}
                     {(arenaHall?.userRank.totalPrizesWonP ?? 0).toLocaleString()}
                   </span>
                 </div>
                 <div className="glass-card p-2.5 sm:p-3 rounded-xl sm:rounded-2xl text-center">
                   <span className="text-[0.6rem] text-gray-500 uppercase block mb-1">XP Won</span>
-                  <span className="text-[0.9rem] font-semibold font-mono tabular-nums text-[#eb008b]">
+                  <span className="text-[0.9rem] font-semibold tabular-nums text-[#eb008b]">
                     +{(arenaHall?.userRank.totalXpWon ?? 0).toLocaleString()}
                   </span>
                 </div>
                 <div className="glass-card p-2.5 sm:p-3 rounded-xl sm:rounded-2xl text-center">
                   <span className="text-[0.6rem] text-gray-500 uppercase block mb-1">Best Score</span>
-                  <span className="text-[0.9rem] font-semibold font-mono tabular-nums text-[#00d4ff]">
+                  <span className="text-[0.9rem] font-semibold tabular-nums text-[#00d4ff]">
                     {arenaHall?.userRank.bestScore !== null && arenaHall?.userRank.bestScore !== undefined
                       ? arenaHall.userRank.bestScore.toLocaleString()
                       : '—'}
@@ -279,26 +279,26 @@ export default function Social({
                                 entry.isUser ? 'bg-[#eb008b]/12' : 'hover:bg-white/5'
                               }`}
                             >
-                              <td className="py-3 px-2 font-semibold font-mono tabular-nums whitespace-nowrap">
+                              <td className="py-3 px-2 font-semibold tabular-nums whitespace-nowrap">
                                 {entry.rank === 1 ? '🥇 1' : entry.rank === 2 ? '🥈 2' : entry.rank === 3 ? '🥉 3' : `#${entry.rank}`}
                               </td>
                               <td className="py-3 px-2 font-semibold whitespace-nowrap">
                                 <span>{entry.username}</span>
-                                <span className="text-[0.65rem] font-mono tabular-nums text-gray-400 ml-2">
+                                <span className="text-[0.65rem] tabular-nums text-gray-400 ml-2">
                                   L{entry.level}
                                 </span>
                                 {entry.isUser && <span className="text-[#eb008b] text-[0.6rem] ml-1.5">(You)</span>}
                               </td>
-                              <td className="py-3 px-2 text-right font-mono tabular-nums text-gray-300">
+                              <td className="py-3 px-2 text-right tabular-nums text-gray-300">
                                 {entry.wins} / {entry.matchesPlayed}
                               </td>
-                              <td className="py-3 px-2 text-right font-mono tabular-nums text-[#00d4ff]">
+                              <td className="py-3 px-2 text-right tabular-nums text-[#00d4ff]">
                                 {entry.winRatePct}%
                               </td>
-                              <td className="py-3 px-2 text-right font-mono tabular-nums text-white">
+                              <td className="py-3 px-2 text-right tabular-nums text-white">
                                 {entry.bestScore !== null ? entry.bestScore.toLocaleString() : '—'}
                               </td>
-                              <td className="py-3 px-2 text-right font-mono tabular-nums whitespace-nowrap">
+                              <td className="py-3 px-2 text-right tabular-nums whitespace-nowrap">
                                 {hasP && (
                                   <span className="font-bold text-[#00ff88]">
                                     {sym}

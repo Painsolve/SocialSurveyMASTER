@@ -3,6 +3,7 @@ import { motion, useReducedMotion } from 'motion/react';
 import {
   Award,
   Check,
+  Copy,
   Gift,
   Lock,
   Sparkles,
@@ -12,6 +13,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { ApiError, dataService } from '../../services/dataService';
+import { RESPONSES } from '../../constants';
 import type { MilestonePassNode, MilestonePassResponse, MilestonePassReward, UserProfile } from '../../types';
 import DisplayWrapper from '../DisplayWrapper';
 
@@ -142,6 +144,11 @@ export default function ProfileView({ user, onUserUpdated, onNotify, previewMile
       ? Math.min(100, Math.max(0, ((Math.max(1, unlockedCount) - 1) / (levels.length - 1)) * 100))
       : 100;
 
+  const copyReferral = () => {
+    navigator.clipboard.writeText(user.referralCode);
+    onNotify(RESPONSES.REFERRAL_COPIED, 'success');
+  };
+
   return (
     <div className="space-y-4 sm:space-y-6 mb-5 sm:mb-6">
       {/* Player Identity & XP Progress Hero */}
@@ -153,7 +160,7 @@ export default function ProfileView({ user, onUserUpdated, onNotify, previewMile
                 <span className="text-[0.55rem] font-extrabold uppercase tracking-widest text-[#00d4ff] leading-none">
                   LVL
                 </span>
-                <span className="text-lg sm:text-2xl font-extrabold font-mono tabular-nums text-white leading-tight">
+                <span className="text-lg sm:text-2xl font-extrabold tabular-nums text-white leading-tight">
                   {progress.level}
                 </span>
               </div>
@@ -161,7 +168,7 @@ export default function ProfileView({ user, onUserUpdated, onNotify, previewMile
 
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="text-lg sm:text-xl font-extrabold text-white truncate font-mono">@{user.username}</h2>
+                <h2 className="text-lg sm:text-xl font-extrabold text-white truncate">@{user.username}</h2>
                 <span className="px-2 py-0.5 rounded-md bg-[#b500ff]/20 border border-[#b500ff]/40 text-[#e9b5ff] text-[0.65rem] font-extrabold uppercase tracking-wider">
                   {progress.tierTitle}
                 </span>
@@ -173,7 +180,7 @@ export default function ProfileView({ user, onUserUpdated, onNotify, previewMile
             <span className="text-[0.6rem] uppercase font-extrabold tracking-widest text-gray-400 block">
               Total XP Gained
             </span>
-            <span className="text-2xl font-extrabold font-mono tabular-nums text-[#00d4ff]">
+            <span className="text-2xl font-extrabold tabular-nums text-[#00d4ff]">
               {progress.totalXp.toLocaleString()} XP
             </span>
           </div>
@@ -186,7 +193,7 @@ export default function ProfileView({ user, onUserUpdated, onNotify, previewMile
               <TrendingUp size={14} className="text-[#eb008b]" />
               Level {progress.level} &rarr; Level {progress.level + 1}
             </span>
-            <span className="font-mono tabular-nums text-gray-300">
+            <span className="tabular-nums text-gray-300">
               <strong className="text-white">{progress.xpIntoLevel.toLocaleString()}</strong> /{' '}
               {progress.xpNeededForNext.toLocaleString()} XP ({progress.progressPct}%)
             </span>
@@ -202,10 +209,10 @@ export default function ProfileView({ user, onUserUpdated, onNotify, previewMile
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2 mt-2.5 text-[0.7rem] text-gray-400">
-            <span className="font-mono tabular-nums">
+            <span className="tabular-nums">
               {xpRemaining.toLocaleString()} XP needed for Level {progress.level + 1}
             </span>
-            <span className="font-mono tabular-nums">
+            <span className="tabular-nums">
               Next milestone at {progress.nextLevelXp.toLocaleString()} total XP
             </span>
           </div>
@@ -219,7 +226,7 @@ export default function ProfileView({ user, onUserUpdated, onNotify, previewMile
             {activeBonuses.boostPctBonus > 0 && (
               <div className="bg-black/35 border border-[#00ff88]/25 rounded-xl px-3 sm:px-3.5 py-2 sm:py-2.5 flex items-center justify-between">
                 <span className="text-[0.65rem] font-extrabold uppercase text-gray-300">Level Boost Bonus</span>
-                <span className="text-sm font-extrabold font-mono tabular-nums text-[#00ff88]">
+                <span className="text-sm font-extrabold tabular-nums text-[#00ff88]">
                   +{activeBonuses.boostPctBonus}%
                 </span>
               </div>
@@ -227,7 +234,7 @@ export default function ProfileView({ user, onUserUpdated, onNotify, previewMile
             {activeBonuses.referralPctBonus > 0 && (
               <div className="bg-black/35 border border-[#00d4ff]/25 rounded-xl px-3 sm:px-3.5 py-2 sm:py-2.5 flex items-center justify-between">
                 <span className="text-[0.65rem] font-extrabold uppercase text-gray-300">Referral Bonus</span>
-                <span className="text-sm font-extrabold font-mono tabular-nums text-[#00d4ff]">
+                <span className="text-sm font-extrabold tabular-nums text-[#00d4ff]">
                   +{activeBonuses.referralPctBonus}%
                 </span>
               </div>
@@ -235,7 +242,7 @@ export default function ProfileView({ user, onUserUpdated, onNotify, previewMile
             {activeBonuses.payoutMinDiscountPct > 0 && (
               <div className="bg-black/35 border border-[#eb008b]/25 rounded-xl px-3 sm:px-3.5 py-2 sm:py-2.5 flex items-center justify-between">
                 <span className="text-[0.65rem] font-extrabold uppercase text-gray-300">Cashout Min Discount</span>
-                <span className="text-sm font-extrabold font-mono tabular-nums text-[#eb008b]">
+                <span className="text-sm font-extrabold tabular-nums text-[#eb008b]">
                   -{activeBonuses.payoutMinDiscountPct}%
                 </span>
               </div>
@@ -258,7 +265,7 @@ export default function ProfileView({ user, onUserUpdated, onNotify, previewMile
             </p>
           </div>
           {claimableCount > 0 && (
-            <span className="px-3 py-1.5 rounded-xl bg-[#eb008b]/20 border border-[#eb008b]/50 text-[#ff85cb] text-xs font-extrabold uppercase tracking-wider font-mono tabular-nums">
+            <span className="px-3 py-1.5 rounded-xl bg-[#eb008b]/20 border border-[#eb008b]/50 text-[#ff85cb] text-xs font-extrabold uppercase tracking-wider tabular-nums">
               {claimableCount} Ready to Claim
             </span>
           )}
@@ -303,7 +310,7 @@ export default function ProfileView({ user, onUserUpdated, onNotify, previewMile
                         <button
                           type="button"
                           onClick={() => setSelectedLevel(node.levelNumber)}
-                          className={`relative z-10 min-w-[44px] h-[44px] px-3 rounded-full border-2 font-mono tabular-nums text-xs font-extrabold flex items-center justify-center gap-1 transition-all ${
+                          className={`relative z-10 min-w-[44px] h-[44px] px-3 rounded-full border-2 tabular-nums text-xs font-extrabold flex items-center justify-center gap-1 transition-all ${
                             node.isCurrent
                               ? 'bg-[#eb008b] border-white text-white shadow-[0_0_16px_rgba(235,0,139,0.7)]'
                               : node.hasClaimable
@@ -333,7 +340,7 @@ export default function ProfileView({ user, onUserUpdated, onNotify, previewMile
                           <div className="space-y-2.5">
                             <div className="flex items-start justify-between gap-2">
                               <div className="min-w-0">
-                                <span className="text-[0.6rem] uppercase font-extrabold tracking-wider text-gray-400 block font-mono tabular-nums">
+                                <span className="text-[0.6rem] uppercase font-extrabold tracking-wider text-gray-400 block tabular-nums">
                                   {node.xpRequired.toLocaleString()} XP
                                 </span>
                                 <h4 className="text-sm font-extrabold text-white truncate">{node.title}</h4>
@@ -369,19 +376,19 @@ export default function ProfileView({ user, onUserUpdated, onNotify, previewMile
                                   </div>
                                 ))}
                                 {(node.rateBonuses?.boostPctBonus ?? 0) > 0 && (
-                                  <div className="text-[0.68rem] flex items-center gap-1.5 text-[#00ff88] font-semibold font-mono tabular-nums">
+                                  <div className="text-[0.68rem] flex items-center gap-1.5 text-[#00ff88] font-semibold tabular-nums">
                                     <Zap size={11} className="shrink-0" />
                                     +{node.rateBonuses.boostPctBonus}% Survey Boost
                                   </div>
                                 )}
                                 {(node.rateBonuses?.referralPctBonus ?? 0) > 0 && (
-                                  <div className="text-[0.68rem] flex items-center gap-1.5 text-[#00d4ff] font-semibold font-mono tabular-nums">
+                                  <div className="text-[0.68rem] flex items-center gap-1.5 text-[#00d4ff] font-semibold tabular-nums">
                                     <Users size={11} className="shrink-0" />
                                     +{node.rateBonuses.referralPctBonus}% Referral Rate
                                   </div>
                                 )}
                                 {(node.rateBonuses?.payoutMinDiscountPct ?? 0) > 0 && (
-                                  <div className="text-[0.68rem] flex items-center gap-1.5 text-[#e9b5ff] font-semibold font-mono tabular-nums">
+                                  <div className="text-[0.68rem] flex items-center gap-1.5 text-[#e9b5ff] font-semibold tabular-nums">
                                     <Award size={11} className="shrink-0" />
                                     -{node.rateBonuses.payoutMinDiscountPct}% Cashout Min
                                   </div>
@@ -404,7 +411,7 @@ export default function ProfileView({ user, onUserUpdated, onNotify, previewMile
                                           <span className="text-[0.7rem] font-bold text-white block truncate">
                                             {rw.title}
                                           </span>
-                                          <span className="text-[0.65rem] font-extrabold font-mono tabular-nums text-[#00ff88]">
+                                          <span className="text-[0.65rem] font-extrabold tabular-nums text-[#00ff88]">
                                             {formatRewardAmount(rw)}
                                           </span>
                                         </div>
@@ -470,7 +477,7 @@ export default function ProfileView({ user, onUserUpdated, onNotify, previewMile
                     {selectedNode.title} ({selectedNode.xpRequired.toLocaleString()} XP required)
                   </span>
                 </div>
-                <span className="text-xs text-gray-400 font-mono tabular-nums">
+                <span className="text-xs text-gray-400 tabular-nums">
                   {selectedNode.isUnlocked
                     ? 'Unlocked on your profile'
                     : `${Math.max(0, selectedNode.xpRequired - progress.totalXp).toLocaleString()} XP remaining`}
@@ -482,41 +489,42 @@ export default function ProfileView({ user, onUserUpdated, onNotify, previewMile
       </div>
       </DisplayWrapper>
 
-      {/* Social Profile Overview (Expansion Ready) */}
-      <div className="glass-card-purple rounded-2xl sm:rounded-[20px] p-3 sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 mb-3 sm:mb-4">
-          <div>
-            <h3 className="text-sm font-extrabold uppercase tracking-wider text-[#00d4ff]">
-              Member Standing & Social Card
-            </h3>
-            <p className="text-xs text-gray-400 mt-0.5">
-              Public profile overview — social connections and showcase badges will expand here.
-            </p>
-          </div>
-          <span className="px-2.5 py-1 rounded-lg bg-white/5 border border-white/10 text-[0.65rem] font-extrabold uppercase text-gray-300">
-            Social Features Expanding
-          </span>
-        </div>
+      {/* Referral Scheme (moved from Account) */}
+      <DisplayWrapper settings={user.displaySettings?.['feature.referral']}>
+        <section className="glass-card-purple rounded-2xl sm:rounded-[20px] p-3 sm:p-6">
+          <h3 className="text-[#00d4ff] text-sm font-extrabold uppercase tracking-wider mb-3 sm:mb-4">
+            Referral Scheme ({user.rates?.referralPct ?? 15}%)
+          </h3>
+          <div className="bg-black/40 border border-white/10 p-3.5 sm:p-6 rounded-xl sm:rounded-2xl flex flex-col md:flex-row justify-between items-center gap-4 sm:gap-6">
+            <div className="flex flex-col items-center md:items-start gap-3">
+              <span className="text-[0.9rem] font-extrabold text-[#eb008b] tracking-widest uppercase">
+                {user.referralCode}
+              </span>
+              <motion.button
+                type="button"
+                whileHover={{ scale: 1.02, backgroundColor: '#b500ff' }}
+                whileTap={{ scale: 0.95, backgroundColor: '#eb008b' }}
+                onClick={copyReferral}
+                className="bg-[#eb008b]/85 text-white px-6 py-2 rounded-xl font-extrabold text-[0.7rem] transition-colors flex items-center gap-2 border border-white/10"
+              >
+                <Copy size={14} />
+                COPY CODE
+              </motion.button>
+            </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-3">
-          <div className="bg-black/40 border border-white/10 rounded-xl p-2.5 sm:p-3.5">
-            <span className="text-[0.6rem] uppercase font-bold text-gray-400 block">Current Rank</span>
-            <span className="text-sm font-extrabold text-white mt-1 block">
-              Level {progress.level} · {progress.tierTitle}
-            </span>
+            <div className="flex gap-8">
+              <div className="text-center md:text-right">
+                <span className="text-[0.6rem] text-gray-500 uppercase block mb-1">Successful Referrals</span>
+                <span className="text-[1.2rem] font-bold text-white tabular-nums">{user.referrals}</span>
+              </div>
+              <div className="text-center md:text-right">
+                <span className="text-[0.6rem] text-gray-500 uppercase block mb-1">Commissions Earned</span>
+                <span className="text-[1.2rem] font-bold text-[#eb008b] tabular-nums">P{user.commissions}</span>
+              </div>
+            </div>
           </div>
-          <div className="bg-black/40 border border-white/10 rounded-xl p-2.5 sm:p-3.5">
-            <span className="text-[0.6rem] uppercase font-bold text-gray-400 block">Referrals Invited</span>
-            <span className="text-sm font-extrabold font-mono tabular-nums text-[#00ff88] mt-1 block">
-              {user.referrals}
-            </span>
-          </div>
-          <div className="bg-black/40 border border-white/10 rounded-xl p-2.5 sm:p-3.5">
-            <span className="text-[0.6rem] uppercase font-bold text-gray-400 block">Platform Handle</span>
-            <span className="text-sm font-extrabold font-mono text-[#eb008b] mt-1 block">@{user.username}</span>
-          </div>
-        </div>
-      </div>
+        </section>
+      </DisplayWrapper>
     </div>
   );
 }

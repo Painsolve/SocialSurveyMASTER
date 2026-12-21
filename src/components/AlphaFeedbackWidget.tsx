@@ -246,7 +246,7 @@ export default function AlphaFeedbackWidget({
             placeholder={question.placeholder || 'Type your answer...'}
             className="w-full bg-black/50 border border-white/15 focus:border-[#00d4ff] rounded-xl px-4 py-3 text-sm text-white placeholder:text-gray-500 outline-none transition-colors"
           />
-          <div className="text-right text-[0.65rem] font-mono text-gray-500">
+          <div className="text-right text-[0.65rem] text-gray-500">
             {str.length}/{maxLen}
           </div>
         </div>
@@ -266,7 +266,7 @@ export default function AlphaFeedbackWidget({
             placeholder={question.placeholder || 'Share as much detail as you like...'}
             className="w-full bg-black/50 border border-white/15 focus:border-[#00d4ff] rounded-xl px-4 py-3 text-sm text-white placeholder:text-gray-500 outline-none transition-colors resize-y min-h-[110px]"
           />
-          <div className="text-right text-[0.65rem] font-mono text-gray-500">
+          <div className="text-right text-[0.65rem] text-gray-500">
             {str.length}/{maxLen}
           </div>
         </div>
@@ -365,7 +365,7 @@ export default function AlphaFeedbackWidget({
               );
             })}
             {current > 0 && (
-              <span className="text-xs font-mono font-bold text-amber-300 ml-1">
+              <span className="text-xs font-bold text-amber-300 ml-1">
                 {current}/{max}
               </span>
             )}
@@ -395,7 +395,7 @@ export default function AlphaFeedbackWidget({
                   key={num}
                   type="button"
                   onClick={() => setAnswer(question.id, num)}
-                  className={`h-10 sm:min-w-[40px] rounded-xl border text-xs font-mono font-extrabold transition-colors ${
+                  className={`h-10 sm:min-w-[40px] rounded-xl border text-xs font-extrabold transition-colors ${
                     selected
                       ? 'bg-[#00d4ff] border-[#00d4ff] text-[#020202]'
                       : 'bg-white/[0.03] border-white/10 text-gray-300 hover:border-white/30 hover:text-white'
@@ -585,7 +585,7 @@ export default function AlphaFeedbackWidget({
                           >
                             <div className="space-y-1">
                               <div className="flex items-start gap-2.5">
-                                <span className="text-[0.65rem] font-mono font-extrabold text-[#00d4ff] bg-[#00d4ff]/10 border border-[#00d4ff]/25 rounded-md px-1.5 py-0.5 shrink-0 mt-0.5">
+                                <span className="text-[0.65rem] font-extrabold text-[#00d4ff] bg-[#00d4ff]/10 border border-[#00d4ff]/25 rounded-md px-1.5 py-0.5 shrink-0 mt-0.5">
                                   {idx + 1}
                                 </span>
                                 <label className="text-sm sm:text-base font-bold text-white leading-snug">

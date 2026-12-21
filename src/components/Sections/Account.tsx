@@ -1,12 +1,10 @@
 import { useEffect, useState } from 'react';
-import { motion } from 'motion/react';
 import {
   User,
   Mail,
   MapPin,
   DollarSign,
   Gamepad2,
-  Copy,
   Edit3,
   Briefcase,
   GraduationCap,
@@ -16,9 +14,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { ApiError, dataService, UserProfile } from '../../services/dataService';
-import { RESPONSES } from '../../constants';
 import type { LedgerEntry } from '../../types';
-import DisplayWrapper from '../DisplayWrapper';
 import FloatingSaveBar from '../FloatingSaveBar';
 
 interface AccountProps {
@@ -232,11 +228,6 @@ export default function Account({ user, isActive = true, onUserUpdated, onNotify
   });
   const hasUnsavedChanges = editing && savedSnapshot !== '' && currentSnapshot !== savedSnapshot;
 
-  const copyReferral = () => {
-    navigator.clipboard.writeText(user.referralCode);
-    onNotify(RESPONSES.REFERRAL_COPIED, 'success');
-  };
-
   const toggleSuggestedInterest = (tag: string) => {
     const current = interestsText
       .split(',')
@@ -337,7 +328,7 @@ export default function Account({ user, isActive = true, onUserUpdated, onNotify
             </span>
           </div>
           <span
-            className={`text-sm font-extrabold font-mono tabular-nums ${
+            className={`text-sm font-extrabold tabular-nums ${
               completenessPct >= 80 ? 'text-[#00ff88]' : completenessPct >= 50 ? 'text-[#00d4ff]' : 'text-[#eb008b]'
             }`}
           >
@@ -367,7 +358,7 @@ export default function Account({ user, isActive = true, onUserUpdated, onNotify
                 <User size={14} className="text-gray-500" />
                 <span className="text-[0.6rem] text-gray-400 uppercase font-bold">Username</span>
               </div>
-              <span className="text-[0.9rem] font-semibold font-mono text-white">
+              <span className="text-[0.9rem] font-semibold text-white">
                 @{user.username}
               </span>
             </div>
@@ -432,10 +423,10 @@ export default function Account({ user, isActive = true, onUserUpdated, onNotify
                   onChange={(e) => setPostalPrefix(e.target.value.toUpperCase())}
                   maxLength={12}
                   placeholder="e.g. SW1A or 90210"
-                  className="bg-black/40 border border-white/10 rounded-lg px-2.5 py-1.5 text-sm font-mono uppercase text-white w-full outline-none"
+                  className="bg-black/40 border border-white/10 rounded-lg px-2.5 py-1.5 text-sm uppercase text-white w-full outline-none"
                 />
               ) : (
-                <span className="text-[0.9rem] font-semibold font-mono text-white">
+                <span className="text-[0.9rem] font-semibold text-white">
                   {demo?.postalPrefix || 'Not set'}
                 </span>
               )}
@@ -486,10 +477,10 @@ export default function Account({ user, isActive = true, onUserUpdated, onNotify
                   value={birthYear}
                   onChange={(e) => setBirthYear(e.target.value)}
                   placeholder="e.g. 1994"
-                  className="bg-black/40 border border-white/10 rounded-lg px-2.5 py-1.5 text-sm font-mono tabular-nums text-white w-full outline-none"
+                  className="bg-black/40 border border-white/10 rounded-lg px-2.5 py-1.5 text-sm tabular-nums text-white w-full outline-none"
                 />
               ) : (
-                <span className="text-[0.9rem] font-semibold font-mono tabular-nums text-white">
+                <span className="text-[0.9rem] font-semibold tabular-nums text-white">
                   {demo?.birthYear ?? 'Not set'}
                 </span>
               )}
@@ -622,10 +613,10 @@ export default function Account({ user, isActive = true, onUserUpdated, onNotify
                   value={householdSize}
                   onChange={(e) => setHouseholdSize(e.target.value)}
                   placeholder="1 - 20"
-                  className="bg-black/40 border border-white/10 rounded-lg px-2.5 py-1.5 text-sm font-mono tabular-nums text-white w-full outline-none"
+                  className="bg-black/40 border border-white/10 rounded-lg px-2.5 py-1.5 text-sm tabular-nums text-white w-full outline-none"
                 />
               ) : (
-                <span className="text-[0.9rem] font-semibold font-mono tabular-nums text-white">
+                <span className="text-[0.9rem] font-semibold tabular-nums text-white">
                   {demo?.householdSize ?? 'Not set'}
                 </span>
               )}
@@ -707,44 +698,6 @@ export default function Account({ user, isActive = true, onUserUpdated, onNotify
           </div>
         </section>
 
-        <hr className="border-white/5" />
-
-        {/* Referral Section */}
-        <DisplayWrapper settings={user.displaySettings?.['feature.referral']}>
-          <section>
-            <h3 className="text-[#00d4ff] text-[0.8rem] font-extrabold uppercase mb-3 sm:mb-4">
-              Referral Scheme ({user.rates?.referralPct ?? 15}%)
-            </h3>
-            <div className="glass-card p-3.5 sm:p-6 rounded-xl sm:rounded-2xl flex flex-col md:flex-row justify-between items-center gap-4 sm:gap-6">
-              <div className="flex flex-col items-center md:items-start gap-3">
-                <span className="text-[0.9rem] font-extrabold text-[#eb008b] tracking-widest uppercase">
-                  {user.referralCode}
-                </span>
-                <motion.button
-                  whileHover={{ scale: 1.02, backgroundColor: '#b500ff' }}
-                  whileTap={{ scale: 0.95, backgroundColor: '#eb008b' }}
-                  onClick={copyReferral}
-                  className="bg-[#eb008b]/85 text-white px-6 py-2 rounded-xl font-extrabold text-[0.7rem] transition-colors flex items-center gap-2 border border-white/10"
-                >
-                  <Copy size={14} />
-                  COPY CODE
-                </motion.button>
-              </div>
-
-              <div className="flex gap-8">
-                <div className="text-center md:text-right">
-                  <span className="text-[0.6rem] text-gray-500 uppercase block mb-1">Successful Referrals</span>
-                  <span className="text-[1.2rem] font-bold text-white font-mono tabular-nums">{user.referrals}</span>
-                </div>
-                <div className="text-center md:text-right">
-                  <span className="text-[0.6rem] text-gray-500 uppercase block mb-1">Commissions Earned</span>
-                  <span className="text-[1.2rem] font-bold text-[#eb008b] font-mono tabular-nums">P{user.commissions}</span>
-                </div>
-              </div>
-            </div>
-          </section>
-        </DisplayWrapper>
-
         {ledger.length > 0 && (
           <>
             <hr className="border-white/5" />
@@ -764,11 +717,11 @@ export default function Account({ user, isActive = true, onUserUpdated, onNotify
                           {tx.tx_type.replace(/_/g, ' ')}
                           {metaTitle ? ` · ${metaTitle}` : ''}
                         </span>
-                        <span className="text-[0.6rem] text-gray-500 block font-mono tabular-nums">
+                        <span className="text-[0.6rem] text-gray-500 block tabular-nums">
                           {new Date(tx.created_at).toLocaleString()}
                         </span>
                       </div>
-                      <div className="text-right font-mono tabular-nums shrink-0">
+                      <div className="text-right tabular-nums shrink-0">
                         {isXpOnly ? (
                           <span className="font-extrabold block text-[#00d4ff]">+{tx.xp_delta} XP</span>
                         ) : (
