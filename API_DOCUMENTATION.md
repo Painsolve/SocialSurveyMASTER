@@ -78,6 +78,12 @@ Each platform independently computes its phase dynamically from UTC timestamps (
 - **`active`** (`enabled = 1`, `now >= graceEndsAt`): Blocks platform user API routes with `503 PLATFORM_MAINTENANCE` **without clearing user tokens**. Exempt routes stay open: `GET /v1/platform/status`, `POST /v1/auth/refresh`, `POST /v1/auth/logout`, `POST /v1/auth/login` (credentials checked first so bypass status is never leaked), and `/v1/callbacks/*`.
 - **Bypass Users**: Platform-specific `maintenance_bypass_user_ids` bypass both `grace_period` and `active` blocks so approved QA/testers can sign in and test normally.
 - **Arena Downtime Extension**: Automatic Arena room settlement (`sweepExpiredArenaTournaments`) pauses during `active` maintenance. Disabling maintenance immediately restores access and shifts `countdown_starts_at`, `registration_closes_at`, and `submission_deadline_at` forward by exact active downtime for unsettled rooms (`open`, `countdown`, `in_progress`, `flagged_hold`).
+- **Standalone Landing Builds**: When built with `VITE_APP_TARGET=landing`, the landing site stays purely static and does not poll `/v1/platform/status` (maintenance messaging appears on the user app as soon as visitors click through).
+
+### Username Rules & Moderation Word Filter (`server/moderation.ts`)
+- **No User Display Name**: User accounts use `username` exclusively across signup, Profile, Account, chat, header, and leaderboards (`user.name` mirrors `username`; `staff_users.display_name` is unchanged for staff accounts).
+- **Username Validation**: Required at signup; **4–30 characters**, letters, numbers, and underscores (`_`) only (`^[A-Za-z0-9_]{4,30}$`), no spaces, and **case-insensitive uniqueness** (`UNIQUE (platform_id, LOWER(username))`) while storing and displaying the exact casing typed.
+- **Blocked Terms Filter**: Global `moderation_blocked_words` table (seeded once via `moderation_meta` flag `blocked_words_seeded_v1` so admin deletions never re-seed) screens usernames on signup (`400 USERNAME_NOT_ALLOWED`). Supports `contains` and `exact`/segment matching plus underscore-stripping and basic leetspeak normalization (`0→o`, `1→i`, `3→e`, `4→a`, `5→s`, `7→t`, `8→b`, `@→a`, `$→s`).
 
 ---
 
@@ -103,12 +109,12 @@ All endpoints below require Platform Client context (`requirePlatformClient`) an
 | Method | Path | Auth / Limits | Request / Notes |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/v1/platform/status` | Public (optional User Bearer) | Exempt from active maintenance block. Returns `{ phase: "normal" \| "grace_period" \| "active", message, graceEndsAt, activeAt, serverNow, bypassed }`. |
-| `POST` | `/v1/auth/register` | Rate limit `12/m`, Turnstile, Maintenance Guard | Body: `{ email, username, password, displayName?, referralCode?, demographics?, turnstileToken? }`. Blocked by `allowRegistration: false` (`403 REGISTRATION_DISABLED`) or maintenance (`503 PLATFORM_MAINTENANCE`). Creates user, evaluates risk telemetry, issues access JWT (`accessToken`) + 14-day `refreshToken`. |
+| `POST` | `/v1/auth/register` | Rate limit `12/m`, Turnstile, Maintenance Guard | Body: `{ email, username, password, referralCode?, demographics?, turnstileToken? }`. Enforces username rules (`4–30` chars, `[A-Za-z0-9_]`, no spaces, case-insensitive uniqueness preserving typed case) and blocked-word filter (`400 USERNAME_NOT_ALLOWED`). Blocked by `allowRegistration: false` (`403 REGISTRATION_DISABLED`) or maintenance (`503 PLATFORM_MAINTENANCE`). Creates user, evaluates risk telemetry, issues access JWT (`accessToken`) + 14-day `refreshToken`. |
 | `POST` | `/v1/auth/login` | Rate limit `25/m`, Turnstile | Body: `{ email, password, turnstileToken? }`. Blocked by `allowLogin: false` (`403 LOGIN_DISABLED`) or maintenance for non-bypass users (`503 PLATFORM_MAINTENANCE`, checked after credential verification). Records security event, check-in, and issues `{ user, accessToken, refreshToken }`. |
 | `POST` | `/v1/auth/refresh` | Rate limit `30/m` | Exempt from active maintenance block so logged-in sessions remain valid. Body: `{ refreshToken }`. Rotates/validates refresh token and issues new `{ accessToken, refreshToken }`. Blocked when `allowLogin: false` (`403 LOGIN_DISABLED`). Frontend client uses single-flight retry on `401` before session invalidation. |
 | `POST` | `/v1/auth/logout` | User Bearer | Exempt from active maintenance block. Body: `{ refreshToken? }`. Revokes matching user session refresh token and clears in-memory session tokens. |
-| `GET` | `/v1/me` | User Bearer | Returns full hydrated `UserProfile` (resolved feature display settings, rates, boost schedule, level/XP progression, onboarding flags, and profile completeness). |
-| `PATCH` | `/v1/me` | User Bearer, `30/m` | Updates `{ displayName?, location?, demographics? }`, recalculates `profileCompletenessPct`, evaluates profile-completion perks, and returns updated `UserProfile`. |
+| `GET` | `/v1/me` | User Bearer | Returns full hydrated `UserProfile` (`name` mirrors `username`; resolved feature display settings, rates, boost schedule, level/XP progression, onboarding flags, and profile completeness). |
+| `PATCH` | `/v1/me` | User Bearer, `30/m` | Updates `{ location?, demographics? }`, recalculates `profileCompletenessPct`, evaluates profile-completion perks, and returns updated `UserProfile`. |
 
 ### 4.2 Ledger, Analytics, Levels & Payouts
 | Method | Path | Auth / Limits | Request / Notes |
@@ -166,7 +172,9 @@ Guarded by `requirePlatformContext` + `requireSS` (`platformId === "ss"`):
 
 Requires Staff Bearer JWT (`requireStaffAuth`) with RBAC roles (`super_admin`, `platform_admin`, `maintainer`, `support`) and assigned-platform enforcement. Admin routes are never blocked by platform maintenance mode.
 
-### 6.1 Platforms, Security, Maintenance, Gateway Keys & Configs
+### 6.1 Platforms, Security, Moderation, Gateway Keys & Configs
+*(In Admin Console, Maintenance Mode, Access Gates, Emergency Killswitch, and Blocked Words Filter live under the **Moderation** page; HMAC Gateway Policy, Rate Limit, Turnstile, Environment Profile, and API Keys live under **Gateway & API Keys**.)*
+
 | Method | Path | Min Role | Description |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/v1/admin/platforms` | Any Staff | Lists assigned platforms with active key counts, access flags (`allowRegistration`, `allowLogin`, `sessionsRevokedAt`), onboarding flags, and maintenance summary (`maintenancePhase`, `maintenanceEnabled`, `maintenanceMessage`, `maintenanceGraceMinutes`, `maintenanceGraceEndsAt`, `maintenanceActiveAt`). |
@@ -175,6 +183,11 @@ Requires Staff Bearer JWT (`requireStaffAuth`) with RBAC roles (`super_admin`, `
 | `GET` | `/v1/admin/platforms/:platformId/maintenance` | Any Staff | Returns full maintenance state (`enabled`, `phase`, `message`, `graceMinutes`, `graceEndsAt`, `activeAt`, `serverNow`) and resolved `bypassUsers`. |
 | `PATCH` | `/v1/admin/platforms/:platformId/maintenance` | `super_admin` | Body: `{ enabled?, activateNow?, graceMinutes? (0–60), message?, addBypassUserId?, removeBypassUserId?, bypassUserIds? }`. Enabling starts the grace countdown (`0` = instant active). Turning off is instant and shifts unsettled Arena room deadlines by exact active downtime, returning `shiftedRoomsCount` & `downtimeSeconds`. |
 | `POST` | `/v1/admin/platforms/:platformId/revoke-sessions` | `super_admin` | Emergency session killswitch: updates `sessions_revoked_at` and revokes all active `user_sessions` refresh tokens for the platform. Returns `{ platformId, sessionsRevokedAt, revokedSessionCount, message }`. |
+| `GET` | `/v1/admin/moderation/blocked-words` | Any Staff | Lists global blocked terms (`?search=&category=`) and supported `categories`. |
+| `POST` | `/v1/admin/moderation/blocked-words` | `super_admin` | Adds single or bulk terms (`{ term? \| terms?, category?, matchMode? }`, max `200` per request). Returns `{ added, skippedDuplicates }`. |
+| `PATCH` | `/v1/admin/moderation/blocked-words/:id` | `super_admin` | Updates `{ term?, category?, matchMode?, isActive? }` on a blocked term. |
+| `DELETE` | `/v1/admin/moderation/blocked-words/:id` | `super_admin` | Removes a term from the blocked-words list. |
+| `POST` | `/v1/admin/moderation/test-text` | Any Staff | Body: `{ text }`. Tests input against active blocked-word rules (including underscore-stripping and leetspeak) and returns `{ blocked, match? }`. |
 | `GET` | `/v1/admin/platforms/:platformId/api-keys` | `super_admin` | Lists platform gateway API keys (prefix, label, status, expiry, last used). |
 | `POST` | `/v1/admin/platforms/:platformId/api-keys` | `super_admin` | Generates a new HMAC gateway secret (`sk_live_...` shown once in response) encrypted at rest. |
 | `DELETE` | `/v1/admin/platforms/:platformId/api-keys/:keyId` | `super_admin` | Revokes a platform gateway API key. |
@@ -268,6 +281,6 @@ Environment configuration (`server/env.ts`) and startup Test-DB hydration (`serv
 | `CPX_POSTBACK_SECRET` | Shared Secret | Shared secret from CPX Research dashboard used to verify MD5 `hash`/`secure_hash` on `GET /v1/callbacks/cpx`. |
 | `CPX_USD_TO_LOCAL_RATE` | Optional Numeric Config | Optional points-per-1-USD conversion rate so `GET /v1/callbacks/cpx` calculates exact platform share from `amount_usd`. |
 | `SERVE_STATIC` | API Container Flag | Set to `false` on standalone API-only deployments (`ci-deploy.yml`) so Express serves strictly `/v1/*`; defaults to `true` in `Dockerfile` so full-stack Cloud Run deploys serve the built SPA. |
-| `VITE_APP_TARGET` | Frontend Build Flag | `all` (default in AI Studio/local) \| `landing` (marketing shell only) \| `user` (locks out & lazy-excludes Admin UI, hides Staff Portal link) \| `admin` (boots straight into `AdminConsole` at `/` with Back/Exit hidden). |
+| `VITE_APP_TARGET` | Frontend Build Flag | `all` (default in AI Studio/local) \| `landing` (pure static marketing shell with zero API calls) \| `user` (locks out & lazy-excludes Admin UI, hides Staff Portal link) \| `admin` (boots straight into `AdminConsole` at `/` with Back/Exit hidden). |
 | `VITE_APP_URL` / `VITE_HIDE_ADMIN_LINK` | Frontend Build Flags | Destination app URL for standalone `landing` builds; set `VITE_HIDE_ADMIN_LINK=true` to hide the footer Staff Portal link on public user builds. |
 

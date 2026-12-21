@@ -1,6 +1,6 @@
-# Deployment Guide — 1 Repo, 2 Branches, 6 Targets
+# Deployment Guide — 1 Repo, 2 Branches, 8 Targets
 
-One source of truth (edited in AI Studio, synced to GitHub) automatically powers **Test** and **Live**, each split into 3 independent deployments (**6 targets total**):
+One source of truth (edited in AI Studio, synced to GitHub) automatically powers **Test** and **Live**, each split into 4 independent deployments (**8 targets total**):
 
 | Target | `main` branch (`APP_ENV=test`) | `live` branch (`APP_ENV=live`) | Hosting |
 | :--- | :--- | :--- | :--- |
@@ -15,13 +15,13 @@ Local dev / AI Studio preview continues to run with `VITE_APP_TARGET=all` (defau
 
 ## 1. GitHub Branches & Promotion Flow
 
-- **`main` (default)** → **Test**: Every sync/push from here updates all 3 **Test** targets (`test-api`, `test-user-ui`, `test-admin-ui`).
+- **`main` (default)** → **Test**: Every sync/push from here updates all 4 **Test** targets (`test-api`, `test-landing-ui`, `test-user-ui`, `test-admin-ui`).
 - **`live`** → **Production**: Protected branch in GitHub (require a Pull Request + passing `verify` CI check before merging).
 
 Workflow:
-1. Push changes to **`main`** → CI verifies + deploys all 3 **Test** targets.
+1. Push changes to **`main`** → CI verifies + deploys all 4 **Test** targets.
 2. Verify manually on the Test URLs.
-3. Open & merge a PR from **`main` → `live`** → CI verifies + deploys all 3 **Live** targets.
+3. Open & merge a PR from **`main` → `live`** → CI verifies + deploys all 4 **Live** targets.
 
 ---
 
@@ -44,9 +44,15 @@ Set `min-instances = 0` and request-based billing in `europe-west1` (Tier 1 regi
 | `ADMIN_BOOTSTRAP_PASSCODE` | optional | recommended |
 | `APP_URL` | `test-user-ui` origin | `live-user-ui` origin (or comma-separated origins) |
 | `ADMIN_APP_URL` | optional | `live-admin-ui` origin |
-| `DATABASE_URL` | Test Postgres URL *(once wired)* | Live Postgres URL *(once wired)* |
+| `DATABASE_URL` | Test PostgreSQL URL | Live PostgreSQL URL |
 
-> **Important:** The backend currently runs embedded SQLite (`.data/core_api.db`), which is ephemeral on Cloud Run restarts/scale-to-zero. Wire PostgreSQL (`DATABASE_URL` + `server/schema.pg.sql`) before running real closed-alpha users on Cloud Run.
+> **Important:** PostgreSQL is selected automatically whenever `DATABASE_URL` is set (schema in `server/schema.pg.sql` + safe startup migrations). Embedded SQLite (`.data/core_api.db`) is only used locally when `DATABASE_URL` is blank.
+
+### Landing UI (`test-landing-ui` and `live-landing-ui`)
+Static host building `npm run build` → `dist/` (pure static, **zero API calls** and no `VITE_API_BASE_URL` needed, so it can move between static hosts freely):
+- `VITE_APP_TARGET=landing`
+- `VITE_APP_URL=<optional app URL, defaults to https://app-test.socialsurvey.co.uk or https://app.socialsurvey.co.uk>`
+- `VITE_APP_ENV=<optional 'test' or 'live'>`
 
 ### User UI (`test-user-ui` and `live-user-ui`)
 Static host (Cloudflare Pages, Firebase Hosting, or Netlify) building `npm run build` → `dist/`:
@@ -54,6 +60,7 @@ Static host (Cloudflare Pages, Firebase Hosting, or Netlify) building `npm run b
 - `VITE_HIDE_ADMIN_LINK=true`
 - `VITE_API_BASE_URL=<test-api or live-api HTTPS URL>`
 - `VITE_TURNSTILE_SITE_KEY=<optional public Turnstile site key>`
+- `VITE_APP_ENV=<optional 'test' or 'live'>`
 
 ### Admin UI (`test-admin-ui` and `live-admin-ui`)
 Static host building `npm run build` → `dist/`:
@@ -61,7 +68,7 @@ Static host building `npm run build` → `dist/`:
 - `VITE_ADMIN_API_BASE_URL=<test-api or live-api HTTPS URL>`
 - `VITE_TURNSTILE_SITE_KEY=<optional public Turnstile site key>`
 
-*(Remember to add both the User UI and Admin UI origins to each platform's `web_origins` allowlist in Admin Studio so CORS works in `APP_ENV=live`.)*
+*(Remember to add both the User UI and Admin UI origins to each platform's `web_origins` allowlist in Admin Studio so CORS works in `APP_ENV=live`. The shared app version stamp in `src/version.ts` renders next to the environment badge in Admin and in the footer across local/test/live.)*
 
 ---
 
