@@ -44,6 +44,10 @@ import type {
   PlatformLevelConfig,
   PlatformMaintenanceStatus,
   PlatformRates,
+  BlockedWordRecord,
+  ModerationCheckResult,
+  ModerationMatchMode,
+  ModerationWordCategory,
   MilestonePassResponse,
   StaffProfile,
   StructuredDemographics,
@@ -401,7 +405,6 @@ class DataService {
     email: string;
     password: string;
     username: string;
-    displayName?: string;
     referralCode?: string;
     turnstileToken?: string;
   }): Promise<{ accessToken: string; refreshToken: string; user: UserProfile }> {
@@ -471,7 +474,6 @@ class DataService {
   }
 
   async updateProfile(input: {
-    displayName?: string;
     location?: string;
     demographics?: Partial<StructuredDemographics>;
   }): Promise<UserProfile> {
@@ -768,6 +770,71 @@ class DataService {
       this.adminApiBase,
       `/v1/admin/platforms/${encodeURIComponent(platformId)}/maintenance`,
       { method: 'PATCH', body: JSON.stringify(input) },
+      this.staffToken
+    );
+  }
+
+  async getModerationBlockedWords(params?: {
+    search?: string;
+    category?: string;
+  }): Promise<{ words: BlockedWordRecord[]; categories: ModerationWordCategory[] }> {
+    const qs = new URLSearchParams();
+    if (params?.search?.trim()) qs.set('search', params.search.trim());
+    if (params?.category?.trim() && params.category !== 'all') qs.set('category', params.category.trim());
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return this.request<{ words: BlockedWordRecord[]; categories: ModerationWordCategory[] }>(
+      this.adminApiBase,
+      `/v1/admin/moderation/blocked-words${suffix}`,
+      {},
+      this.staffToken
+    );
+  }
+
+  async addModerationBlockedWords(input: {
+    term?: string;
+    terms?: string[];
+    category?: ModerationWordCategory;
+    matchMode?: ModerationMatchMode;
+  }): Promise<{ added: BlockedWordRecord[]; skippedDuplicates: string[] }> {
+    return this.request<{ added: BlockedWordRecord[]; skippedDuplicates: string[] }>(
+      this.adminApiBase,
+      '/v1/admin/moderation/blocked-words',
+      { method: 'POST', body: JSON.stringify(input) },
+      this.staffToken
+    );
+  }
+
+  async updateModerationBlockedWord(
+    id: string,
+    input: {
+      term?: string;
+      category?: ModerationWordCategory;
+      matchMode?: ModerationMatchMode;
+      isActive?: boolean;
+    }
+  ): Promise<BlockedWordRecord> {
+    return this.request<BlockedWordRecord>(
+      this.adminApiBase,
+      `/v1/admin/moderation/blocked-words/${encodeURIComponent(id)}`,
+      { method: 'PATCH', body: JSON.stringify(input) },
+      this.staffToken
+    );
+  }
+
+  async deleteModerationBlockedWord(id: string): Promise<{ deleted: boolean; id: string }> {
+    return this.request<{ deleted: boolean; id: string }>(
+      this.adminApiBase,
+      `/v1/admin/moderation/blocked-words/${encodeURIComponent(id)}`,
+      { method: 'DELETE' },
+      this.staffToken
+    );
+  }
+
+  async testModerationText(text: string): Promise<ModerationCheckResult> {
+    return this.request<ModerationCheckResult>(
+      this.adminApiBase,
+      '/v1/admin/moderation/test-text',
+      { method: 'POST', body: JSON.stringify({ text }) },
       this.staffToken
     );
   }

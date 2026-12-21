@@ -639,3 +639,23 @@ CREATE INDEX IF NOT EXISTS idx_arena_entries_tourn ON arena_entries (tournament_
 CREATE INDEX IF NOT EXISTS idx_arena_replays_review ON arena_replays (platform_id, review_status, created_at);
 CREATE INDEX IF NOT EXISTS idx_arena_entries_platform_created ON arena_entries (platform_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_arena_replays_platform_created ON arena_replays (platform_id, created_at);
+
+CREATE TABLE IF NOT EXISTS moderation_meta (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS moderation_blocked_words (
+  id TEXT PRIMARY KEY,
+  term TEXT NOT NULL UNIQUE,
+  category TEXT NOT NULL DEFAULT 'custom',
+  match_mode TEXT NOT NULL DEFAULT 'contains' CHECK (match_mode IN ('contains', 'exact')),
+  is_active INTEGER NOT NULL DEFAULT 1,
+  created_by TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_moderation_blocked_words_active ON moderation_blocked_words (is_active, category);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_platform_users_platform_username_lower ON platform_users (platform_id, LOWER(username));

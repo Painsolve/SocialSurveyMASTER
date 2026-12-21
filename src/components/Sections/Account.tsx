@@ -116,7 +116,6 @@ function formatOptionLabel(options: Array<{ value: string; label: string }>, val
 
 export default function Account({ user, isActive = true, onUserUpdated, onNotify, previewLedger }: AccountProps) {
   const [editing, setEditing] = useState(false);
-  const [displayName, setDisplayName] = useState('');
   const [location, setLocation] = useState('');
 
   // Structured research demographics
@@ -138,7 +137,6 @@ export default function Account({ user, isActive = true, onUserUpdated, onNotify
   const [ledger, setLedger] = useState<LedgerEntry[]>([]);
 
   const serializeProfileFields = (fields: {
-    displayName: string;
     location: string;
     countryCode: string;
     postalPrefix: string;
@@ -165,7 +163,6 @@ export default function Account({ user, isActive = true, onUserUpdated, onNotify
     const d = u.demographics;
     const list = d?.interests && d.interests.length > 0 ? d.interests : u.hobbies;
     const nextFields = {
-      displayName: u.name || '',
       location: u.location || '',
       countryCode: d?.countryCode || '',
       postalPrefix: d?.postalPrefix || '',
@@ -180,7 +177,6 @@ export default function Account({ user, isActive = true, onUserUpdated, onNotify
       hasChildren: (d?.hasChildren === true ? 'true' : d?.hasChildren === false ? 'false' : '') as '' | 'true' | 'false',
       interestsText: (list || []).join(', '),
     };
-    setDisplayName(nextFields.displayName);
     setLocation(nextFields.location);
     setCountryCode(nextFields.countryCode);
     setPostalPrefix(nextFields.postalPrefix);
@@ -220,7 +216,6 @@ export default function Account({ user, isActive = true, onUserUpdated, onNotify
   const demo = user.demographics;
   const activeInterests = demo?.interests && demo.interests.length > 0 ? demo.interests : user.hobbies;
   const currentSnapshot = serializeProfileFields({
-    displayName,
     location,
     countryCode,
     postalPrefix,
@@ -263,7 +258,6 @@ export default function Account({ user, isActive = true, onUserUpdated, onNotify
         .filter(Boolean);
 
       const updated = await dataService.updateProfile({
-        displayName,
         location,
         demographics: {
           countryCode,
@@ -371,19 +365,11 @@ export default function Account({ user, isActive = true, onUserUpdated, onNotify
             <div className="glass-card p-3 sm:p-4 rounded-xl sm:rounded-2xl">
               <div className="flex items-center gap-2 mb-1.5">
                 <User size={14} className="text-gray-500" />
-                <span className="text-[0.6rem] text-gray-400 uppercase font-bold">Display Name</span>
+                <span className="text-[0.6rem] text-gray-400 uppercase font-bold">Username</span>
               </div>
-              {editing ? (
-                <input
-                  value={displayName}
-                  onChange={(e) => setDisplayName(e.target.value)}
-                  className="bg-black/40 border border-white/10 rounded-lg px-2.5 py-1.5 text-sm text-white w-full outline-none"
-                />
-              ) : (
-                <span className="text-[0.9rem] font-semibold text-white">
-                  {user.name} ({user.username})
-                </span>
-              )}
+              <span className="text-[0.9rem] font-semibold font-mono text-white">
+                @{user.username}
+              </span>
             </div>
 
             <div className="glass-card p-3 sm:p-4 rounded-xl sm:rounded-2xl">

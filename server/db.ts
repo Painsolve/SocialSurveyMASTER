@@ -7,6 +7,7 @@ import pg from 'pg';
 import type { PoolClient } from 'pg';
 import type { ConfigValues } from './types.ts';
 import { getDatabaseEngine } from './env.ts';
+import { DEFAULT_BLOCKED_WORDS } from './moderation.ts';
 
 // Match SQLite numeric types cleanly on PostgreSQL (int8 BIGINT / COUNT(*), numeric)
 pg.types.setTypeParser(20, (val: string) => Number(val));
@@ -972,6 +973,23 @@ const CORE_SCHEMA_SQL = `
     reviewed_at TEXT,
     created_at TEXT NOT NULL
   );
+
+  CREATE TABLE IF NOT EXISTS moderation_meta (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS moderation_blocked_words (
+    id TEXT PRIMARY KEY,
+    term TEXT NOT NULL UNIQUE,
+    category TEXT NOT NULL DEFAULT 'custom',
+    match_mode TEXT NOT NULL DEFAULT 'contains' CHECK (match_mode IN ('contains', 'exact')),
+    is_active INTEGER NOT NULL DEFAULT 1,
+    created_by TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
 `;
 
 const CORE_INDEX_SQL = `
@@ -996,6 +1014,7 @@ const CORE_INDEX_SQL = `
   CREATE INDEX IF NOT EXISTS idx_arena_replays_review ON arena_replays (platform_id, review_status, created_at);
   CREATE INDEX IF NOT EXISTS idx_arena_entries_platform_created ON arena_entries (platform_id, created_at);
   CREATE INDEX IF NOT EXISTS idx_arena_replays_platform_created ON arena_replays (platform_id, created_at);
+  CREATE INDEX IF NOT EXISTS idx_moderation_blocked_words_active ON moderation_blocked_words (is_active, category);
 `;
 
 async function ensureColumn(tableName: string, columnName: string, alterSql: string): Promise<void> {
@@ -1375,6 +1394,28 @@ async function seedDefaults(): Promise<void> {
       `)
       .run(crypto.randomUUID(), now);
   }
+
+  // One-time seed of starter moderation blocklist (never re-seeds after admin edits/deletions)
+  const modSeeded = await db
+    .prepare(`SELECT value FROM moderation_meta WHERE key = 'blocked_words_seeded_v1'`)
+    .get();
+  if (!modSeeded) {
+    const insertWord = db.prepare(`
+      INSERT INTO moderation_blocked_words (id, term, category, match_mode, is_active, created_by, created_at, updated_at)
+      VALUES (?, ?, ?, ?, 1, NULL, ?, ?)
+      ON CONFLICT (term) DO NOTHING
+    `);
+    for (const entry of DEFAULT_BLOCKED_WORDS) {
+      await insertWord.run(crypto.randomUUID(), entry.term, entry.category, entry.matchMode, now, now);
+    }
+    await db
+      .prepare(`
+        INSERT INTO moderation_meta (key, value, updated_at)
+        VALUES ('blocked_words_seeded_v1', '1', ?)
+        ON CONFLICT (key) DO NOTHING
+      `)
+      .run(now);
+  }
 }
 
 export async function initDatabase(): Promise<void> {
@@ -1447,6 +1488,16 @@ export async function initDatabase(): Promise<void> {
     await ensureColumn('platform_users', 'onboarding_completed', `onboarding_completed INTEGER NOT NULL DEFAULT 1`);
 
     await db.exec(CORE_INDEX_SQL);
+    try {
+      await db.exec(
+        `CREATE UNIQUE INDEX IF NOT EXISTS idx_platform_users_platform_username_lower ON platform_users (platform_id, LOWER(username));`
+      );
+    } catch (err) {
+      console.warn(
+        '[db] Could not create case-insensitive unique username index (duplicate usernames may already exist):',
+        err instanceof Error ? err.message : err
+      );
+    }
     await seedDefaults();
     initialized = true;
   })();

@@ -51,6 +51,7 @@ import PlatformFinanceStudio from './PlatformFinanceStudio';
 import NumericInput, { NumericScopeProvider, useNumericValidationScope } from './NumericInput';
 import AdminAnalyticsStudio from './AdminAnalyticsStudio';
 import PlatformSecurityPanel from './PlatformSecurityPanel';
+import ModerationPanel from './ModerationPanel';
 import ArenaStudio from './ArenaStudio';
 
 function formatRiskLabel(status?: string): string {
@@ -97,6 +98,7 @@ type AdminTabId =
   | 'levels'
   | 'users'
   | 'payouts'
+  | 'moderation'
   | 'gateway'
   | 'audit';
 
@@ -110,6 +112,7 @@ const ADMIN_TABS: Array<{ id: AdminTabId; label: string; description: string; ic
   { id: 'levels', label: 'Level Studio', description: 'XP curve, milestone pass levels, unlocks & rewards', icon: Award },
   { id: 'users', label: 'Users & Per-User Overrides', description: 'Accounts, risk telemetry, and ledger adjustments', icon: Users },
   { id: 'payouts', label: 'Payout Queue', description: 'Approve, pay, or reject cashout requests', icon: Wallet },
+  { id: 'moderation', label: 'Moderation', description: 'Maintenance mode, access gates, kill switch & word filter', icon: ShieldAlert },
   { id: 'gateway', label: 'Gateway & API Keys', description: 'HMAC gateway policy and platform API credentials', icon: KeyRound },
   { id: 'audit', label: 'Audit Logs', description: 'Immutable staff action history', icon: Layers },
 ];
@@ -2382,6 +2385,17 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
               </div>
             )}
           </div>
+        )}
+
+        {/* TAB: MODERATION */}
+        {tab === 'moderation' && (
+          <ModerationPanel
+            selectedPlatform={selectedPlatform}
+            platform={platforms.find((p) => p.id === selectedPlatform)}
+            canManageModeration={staff.role === 'super_admin'}
+            onRefreshPlatforms={loadWorkspace}
+            onNotify={onNotify}
+          />
         )}
 
         {/* TAB 5: GATEWAY & API KEYS */}

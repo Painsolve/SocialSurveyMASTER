@@ -290,6 +290,38 @@ export interface AdminPlatformMaintenanceState {
   downtimeSeconds?: number;
 }
 
+export type ModerationWordCategory =
+  | 'slur'
+  | 'hate'
+  | 'profanity'
+  | 'sexual'
+  | 'harassment'
+  | 'impersonation'
+  | 'custom';
+
+export type ModerationMatchMode = 'contains' | 'exact';
+
+export interface BlockedWordRecord {
+  id: string;
+  term: string;
+  category: ModerationWordCategory;
+  matchMode: ModerationMatchMode;
+  isActive: boolean;
+  createdBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ModerationCheckResult {
+  blocked: boolean;
+  match?: {
+    id: string;
+    term: string;
+    category: ModerationWordCategory;
+    matchMode: ModerationMatchMode;
+  };
+}
+
 export interface AdminPlatformInfo {
   id: string;
   name: string;

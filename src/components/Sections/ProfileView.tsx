@@ -161,12 +161,11 @@ export default function ProfileView({ user, onUserUpdated, onNotify, previewMile
 
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="text-lg sm:text-xl font-extrabold text-white truncate">{user.name}</h2>
+                <h2 className="text-lg sm:text-xl font-extrabold text-white truncate font-mono">@{user.username}</h2>
                 <span className="px-2 py-0.5 rounded-md bg-[#b500ff]/20 border border-[#b500ff]/40 text-[#e9b5ff] text-[0.65rem] font-extrabold uppercase tracking-wider">
                   {progress.tierTitle}
                 </span>
               </div>
-              <p className="text-xs text-gray-400 mt-0.5 font-mono">@{user.username}</p>
             </div>
           </div>
 

@@ -67,6 +67,7 @@ import {
   enforceActiveMaintenance,
   extractOptionalUserId,
 } from '../maintenance.ts';
+import { checkTextAgainstBlocklist, validateUsernameFormat } from '../moderation.ts';
 
 export const platformCoreRouter = Router();
 
@@ -146,7 +147,7 @@ async function buildUserResponse(platformId: string, userRow: Record<string, unk
   return {
     id: userId,
     platformId,
-    name: String(userRow.display_name),
+    name: String(userRow.username),
     username: String(userRow.username),
     email: String(userRow.email),
     location: String(userRow.location ?? ''),
@@ -207,29 +208,55 @@ platformCoreRouter.post(
   async (req: RequestWithContext, res, next) => {
     try {
       const platformId = req.platformId!;
-      const { email, password, username, displayName, referralCode, demographics: initialDemoInput } = req.body ?? {};
+      const { email, password, username, referralCode, demographics: initialDemoInput } = req.body ?? {};
 
       if (
         typeof email !== 'string' ||
         !email.includes('@') ||
         typeof password !== 'string' ||
-        password.length < 6 ||
-        typeof username !== 'string' ||
-        username.trim().length < 3
+        password.length < 6
       ) {
         return sendError(
           res,
           req,
           400,
           'INVALID_INPUT',
-          'Valid email, username (3+ chars), and password (6+ chars) are required.'
+          'Valid email and password (6+ chars) are required.'
         );
       }
 
+      const usernameCheck = validateUsernameFormat(username);
+      if ('code' in usernameCheck) {
+        return sendError(res, req, 400, usernameCheck.code, usernameCheck.message);
+      }
+
       const normalizedEmail = email.trim().toLowerCase();
-      const cleanUsername = username.trim();
-      const cleanDisplayName =
-        typeof displayName === 'string' && displayName.trim() ? displayName.trim() : cleanUsername;
+      const cleanUsername = usernameCheck.username;
+      const cleanDisplayName = cleanUsername;
+
+      const moderationCheck = await checkTextAgainstBlocklist(cleanUsername);
+      if (moderationCheck.blocked) {
+        return sendError(
+          res,
+          req,
+          400,
+          'USERNAME_NOT_ALLOWED',
+          'That username is not allowed. Please choose another.'
+        );
+      }
+
+      const existingUsername = await db
+        .prepare(`SELECT id FROM platform_users WHERE platform_id = ? AND LOWER(username) = LOWER(?)`)
+        .get(platformId, cleanUsername);
+      if (existingUsername) {
+        return sendError(
+          res,
+          req,
+          409,
+          'ACCOUNT_EXISTS',
+          'That username is already taken on this platform.'
+        );
+      }
 
       const telemetry = extractClientTelemetry(req);
       const baseDemo = defaultStructuredDemographics();
@@ -534,7 +561,7 @@ platformCoreRouter.patch('/v1/me', requireUserAuth, rateLimitPlatform('profile_u
   try {
     const platformId = req.platformId!;
     const userId = req.userClaims!.sub;
-    const { displayName, location, demographics } = req.body ?? {};
+    const { location, demographics } = req.body ?? {};
 
     const existing = (await db
       .prepare(`SELECT * FROM platform_users WHERE platform_id = ? AND id = ?`)
@@ -551,10 +578,9 @@ platformCoreRouter.patch('/v1/me', requireUserAuth, rateLimitPlatform('profile_u
 
     await db.prepare(`
       UPDATE platform_users
-      SET display_name = ?, location = ?, demographics = ?, profile_completeness_pct = ?
+      SET location = ?, demographics = ?, profile_completeness_pct = ?
       WHERE platform_id = ? AND id = ?
     `).run(
-      typeof displayName === 'string' && displayName.trim() ? displayName.trim() : String(existing.display_name),
       typeof location === 'string' ? location.trim() : String(existing.location ?? ''),
       JSON.stringify(merged.data),
       merged.completenessPct,
