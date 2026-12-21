@@ -6,6 +6,7 @@ import type {
   AdminOnboardingConfig,
   AdminPerk,
   AdminPlatformInfo,
+  AdminPlatformMaintenanceState,
   AdminPostbackLogResponse,
   AdminSystemEnvStatus,
   AdminThirdPartySurveysOverview,
@@ -41,6 +42,7 @@ import type {
   PlatformApiKeyInfo,
   PlatformFinanceSummary,
   PlatformLevelConfig,
+  PlatformMaintenanceStatus,
   PlatformRates,
   MilestonePassResponse,
   StaffProfile,
@@ -126,6 +128,7 @@ class DataService {
   }> | null = null;
   private staffToken: string | null = null;
   private onUserSessionInvalidated: ((code: string, message: string) => void) | null = null;
+  private onPlatformMaintenance: ((status: Partial<PlatformMaintenanceStatus> & { message: string }) => void) | null = null;
   private deviceFingerprint = computeLightweightDeviceDigest();
   private timezone =
     typeof Intl !== 'undefined' ? Intl.DateTimeFormat().resolvedOptions().timeZone || '' : '';
@@ -190,6 +193,12 @@ class DataService {
 
   setOnUserSessionInvalidated(cb: ((code: string, message: string) => void) | null) {
     this.onUserSessionInvalidated = cb;
+  }
+
+  setOnPlatformMaintenance(
+    cb: ((status: Partial<PlatformMaintenanceStatus> & { message: string }) => void) | null
+  ) {
+    this.onPlatformMaintenance = cb;
   }
 
   hasUserSession(): boolean {
@@ -356,6 +365,17 @@ class DataService {
         this.persistUserSession();
         this.onUserSessionInvalidated?.(errCode || 'UNAUTHORIZED', errMsg);
       }
+      if (errCode === 'PLATFORM_MAINTENANCE') {
+        const details = (json?.error?.details ?? {}) as Partial<PlatformMaintenanceStatus>;
+        this.onPlatformMaintenance?.({
+          phase: details.phase || 'active',
+          message: details.message ?? errMsg,
+          graceEndsAt: details.graceEndsAt ?? null,
+          activeAt: details.activeAt ?? null,
+          serverNow: details.serverNow,
+          bypassed: false,
+        });
+      }
       if (token && token === this.staffToken && res.status === 401) {
         this.staffToken = null;
         this.persistStaffSession();
@@ -366,6 +386,16 @@ class DataService {
   }
 
   // ==================== Platform User API (ss.api.domain) ====================
+
+  async getPlatformStatus(): Promise<PlatformMaintenanceStatus> {
+    return this.request<PlatformMaintenanceStatus>(
+      this.apiBase,
+      '/v1/platform/status',
+      {},
+      this.userToken,
+      'ss'
+    );
+  }
 
   async register(input: {
     email: string;
@@ -709,6 +739,35 @@ class DataService {
       this.adminApiBase,
       `/v1/admin/platforms/${platformId}/revoke-sessions`,
       { method: 'POST' },
+      this.staffToken
+    );
+  }
+
+  async getAdminPlatformMaintenance(platformId: string): Promise<AdminPlatformMaintenanceState> {
+    return this.request<AdminPlatformMaintenanceState>(
+      this.adminApiBase,
+      `/v1/admin/platforms/${encodeURIComponent(platformId)}/maintenance`,
+      {},
+      this.staffToken
+    );
+  }
+
+  async updateAdminPlatformMaintenance(
+    platformId: string,
+    input: {
+      enabled?: boolean;
+      activateNow?: boolean;
+      graceMinutes?: number;
+      message?: string | null;
+      addBypassUserId?: string;
+      removeBypassUserId?: string;
+      bypassUserIds?: string[];
+    }
+  ): Promise<AdminPlatformMaintenanceState> {
+    return this.request<AdminPlatformMaintenanceState>(
+      this.adminApiBase,
+      `/v1/admin/platforms/${encodeURIComponent(platformId)}/maintenance`,
+      { method: 'PATCH', body: JSON.stringify(input) },
       this.staffToken
     );
   }

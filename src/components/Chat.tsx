@@ -7,10 +7,11 @@ import type { ChatMessage, FeatureSettings } from '../types';
 interface ChatProps {
   isAuthenticated: boolean;
   settings?: FeatureSettings;
+  paused?: boolean;
   onNotify?: (message: string, type?: 'success' | 'info' | 'error') => void;
 }
 
-export default function Chat({ isAuthenticated, settings, onNotify }: ChatProps) {
+export default function Chat({ isAuthenticated, settings, paused = false, onNotify }: ChatProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [inputValue, setInputValue] = useState('');
@@ -20,13 +21,13 @@ export default function Chat({ isAuthenticated, settings, onNotify }: ChatProps)
   const isDisabled = settings?.type === 'disabled';
 
   useEffect(() => {
-    if (isDisabled || isHidden) {
+    if (isDisabled || isHidden || paused) {
       setIsOpen(false);
     }
-  }, [isDisabled, isHidden]);
+  }, [isDisabled, isHidden, paused]);
 
   useEffect(() => {
-    if (!isOpen || !isAuthenticated || isDisabled || isHidden) return;
+    if (!isOpen || !isAuthenticated || isDisabled || isHidden || paused) return;
     let active = true;
     const load = () => {
       dataService
@@ -42,7 +43,7 @@ export default function Chat({ isAuthenticated, settings, onNotify }: ChatProps)
       active = false;
       clearInterval(timer);
     };
-  }, [isOpen, isAuthenticated, isDisabled, isHidden]);
+  }, [isOpen, isAuthenticated, isDisabled, isHidden, paused]);
 
   useEffect(() => {
     if (scrollRef.current) {
@@ -50,7 +51,7 @@ export default function Chat({ isAuthenticated, settings, onNotify }: ChatProps)
     }
   }, [messages, isOpen]);
 
-  if (isHidden) return null;
+  if (isHidden || paused) return null;
 
   const handleTriggerClick = () => {
     if (isDisabled) {

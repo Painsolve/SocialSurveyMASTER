@@ -8,6 +8,7 @@ import { recordPlatformFinanceEvent } from '../finance.ts';
 import { verifyCpxSignature } from '../security.ts';
 import { evaluatePerkForUser, recordUserCheckin } from '../perks.ts';
 import { checkReferralOverlap, recordSecurityEventAndEvaluateRisk } from '../fraud.ts';
+import { enforceActiveMaintenance } from '../maintenance.ts';
 import {
   rateLimitPlatform,
   requirePlatformClient,
@@ -34,7 +35,9 @@ function platformGateUnlessCallback(req: RequestWithContext, res: any, next: any
   if (!req.path.startsWith('/v1/') || req.path === '/v1/callbacks/cpx') {
     return next();
   }
-  return requirePlatformClient(req, res, () => platformRpmLimiter(req, res, next));
+  return requirePlatformClient(req, res, () =>
+    platformRpmLimiter(req, res, () => enforceActiveMaintenance(req, res, next))
+  );
 }
 
 platformSSRouter.use(platformGateUnlessCallback);

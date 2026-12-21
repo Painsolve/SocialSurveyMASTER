@@ -373,6 +373,12 @@ const CORE_SCHEMA_SQL = `
     onboarding_enabled INTEGER NOT NULL DEFAULT 0,
     onboarding_survey_id TEXT,
     onboarding_funding_source TEXT NOT NULL DEFAULT 'perks_pool',
+    maintenance_enabled INTEGER NOT NULL DEFAULT 0,
+    maintenance_message TEXT,
+    maintenance_grace_minutes INTEGER NOT NULL DEFAULT 5,
+    maintenance_grace_ends_at TEXT,
+    maintenance_active_at TEXT,
+    maintenance_bypass_user_ids TEXT NOT NULL DEFAULT '[]',
     is_active INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL
   );
@@ -1430,6 +1436,12 @@ export async function initDatabase(): Promise<void> {
     await ensureColumn('platforms', 'allow_registration', `allow_registration INTEGER NOT NULL DEFAULT 1`);
     await ensureColumn('platforms', 'allow_login', `allow_login INTEGER NOT NULL DEFAULT 1`);
     await ensureColumn('platforms', 'sessions_revoked_at', `sessions_revoked_at TEXT`);
+    await ensureColumn('platforms', 'maintenance_enabled', `maintenance_enabled INTEGER NOT NULL DEFAULT 0`);
+    await ensureColumn('platforms', 'maintenance_message', `maintenance_message TEXT`);
+    await ensureColumn('platforms', 'maintenance_grace_minutes', `maintenance_grace_minutes INTEGER NOT NULL DEFAULT 5`);
+    await ensureColumn('platforms', 'maintenance_grace_ends_at', `maintenance_grace_ends_at TEXT`);
+    await ensureColumn('platforms', 'maintenance_active_at', `maintenance_active_at TEXT`);
+    await ensureColumn('platforms', 'maintenance_bypass_user_ids', `maintenance_bypass_user_ids TEXT NOT NULL DEFAULT '[]'`);
     await ensureColumn('internal_surveys', 'is_onboarding', `is_onboarding INTEGER NOT NULL DEFAULT 0`);
     await ensureColumn('internal_surveys', 'onboarding_profile_mapping_json', `onboarding_profile_mapping_json TEXT NOT NULL DEFAULT '{}'`);
     await ensureColumn('platform_users', 'onboarding_completed', `onboarding_completed INTEGER NOT NULL DEFAULT 1`);

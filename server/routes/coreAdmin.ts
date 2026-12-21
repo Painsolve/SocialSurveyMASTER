@@ -33,6 +33,11 @@ import {
 } from '../levels.ts';
 import { encryptPlatformSecret, hashPassword, signJwt, timingSafeSecretEquals, verifyPassword } from '../security.ts';
 import { validateAndNormalizePerkInput } from '../perks.ts';
+import {
+  computePlatformMaintenanceState,
+  parseBypassUserIds,
+  shiftArenaDeadlinesAfterMaintenance,
+} from '../maintenance.ts';
 import { parseDemographics, parseSurveyTargeting } from '../profiling.ts';
 import { getGlobalAnalyticsSnapshot, getPlatformAnalyticsSnapshot } from '../analytics.ts';
 import { applyStaffRiskAction, getUserRiskSummaryForAdmin } from '../fraud.ts';
@@ -503,6 +508,12 @@ coreAdminRouter.get('/v1/admin/platforms', requireStaffAuth(), async (req: Reque
         onboardingEnabled: Boolean(p.onboarding_enabled),
         onboardingSurveyId: p.onboarding_survey_id ? String(p.onboarding_survey_id) : null,
         onboardingFundingSource: String(p.onboarding_funding_source || 'perks_pool'),
+        maintenancePhase: computePlatformMaintenanceState(p).phase,
+        maintenanceEnabled: Number(p.maintenance_enabled ?? 0) !== 0,
+        maintenanceMessage: p.maintenance_message ? String(p.maintenance_message) : null,
+        maintenanceGraceMinutes: Number(p.maintenance_grace_minutes ?? 5),
+        maintenanceGraceEndsAt: p.maintenance_grace_ends_at ? String(p.maintenance_grace_ends_at) : null,
+        maintenanceActiveAt: p.maintenance_active_at ? String(p.maintenance_active_at) : null,
         createdAt: p.created_at,
       }))
     );
@@ -653,6 +664,228 @@ coreAdminRouter.patch(
         rateLimitRpm: nextRpm,
         allowRegistration: Boolean(nextAllowReg),
         allowLogin: Boolean(nextAllowLogin),
+      });
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+async function resolveBypassUsers(platformId: string, userIds: string[]) {
+  if (userIds.length === 0) return [];
+  const placeholders = userIds.map(() => '?').join(', ');
+  const rows = (await db
+    .prepare(
+      `SELECT id, username, display_name, email
+       FROM platform_users
+       WHERE platform_id = ? AND id IN (${placeholders})`
+    )
+    .all(platformId, ...userIds)) as Array<{
+    id: string;
+    username: string;
+    display_name: string;
+    email: string;
+  }>;
+  return rows.map((r) => ({
+    id: String(r.id),
+    username: String(r.username),
+    displayName: String(r.display_name || r.username),
+    email: String(r.email),
+  }));
+}
+
+coreAdminRouter.get(
+  '/v1/admin/platforms/:platformId/maintenance',
+  requireStaffAuth(undefined, 'platformId'),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId } = req.params;
+      const platform = (await db.prepare(`SELECT * FROM platforms WHERE id = ?`).get(platformId)) as
+        | Record<string, unknown>
+        | undefined;
+      if (!platform) {
+        return sendError(res, req, 404, 'PLATFORM_NOT_FOUND', 'Platform not found.');
+      }
+      const state = computePlatformMaintenanceState(platform);
+      const bypassUsers = await resolveBypassUsers(platformId, state.bypassUserIds);
+      return sendOk(res, req, {
+        platformId,
+        enabled: state.enabled,
+        phase: state.phase,
+        message: state.message,
+        graceMinutes: state.graceMinutes,
+        graceEndsAt: state.graceEndsAt,
+        activeAt: state.activeAt,
+        serverNow: state.serverNow,
+        bypassUsers,
+      });
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+coreAdminRouter.patch(
+  '/v1/admin/platforms/:platformId/maintenance',
+  requireStaffAuth(['super_admin'], 'platformId'),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId } = req.params;
+      const body = (req.body ?? {}) as {
+        enabled?: boolean;
+        activateNow?: boolean;
+        graceMinutes?: number;
+        message?: string | null;
+        addBypassUserId?: string;
+        removeBypassUserId?: string;
+        bypassUserIds?: string[];
+      };
+
+      const platform = (await db.prepare(`SELECT * FROM platforms WHERE id = ?`).get(platformId)) as
+        | Record<string, unknown>
+        | undefined;
+      if (!platform) {
+        return sendError(res, req, 404, 'PLATFORM_NOT_FOUND', 'Platform not found.');
+      }
+
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+      const prevState = computePlatformMaintenanceState(platform, null, nowMs);
+
+      let nextEnabled = prevState.enabled;
+      let nextGraceMinutes = prevState.graceMinutes;
+      let nextMessage = prevState.message;
+      let nextGraceEndsAt = prevState.graceEndsAt;
+      let nextActiveAt = prevState.activeAt;
+      let nextBypassIds = [...prevState.bypassUserIds];
+
+      if (body.graceMinutes !== undefined) {
+        const parsed = Math.trunc(Number(body.graceMinutes));
+        if (!Number.isFinite(parsed) || parsed < 0 || parsed > 60) {
+          return sendError(res, req, 400, 'INVALID_GRACE_MINUTES', 'Grace period must be between 0 and 60 minutes.');
+        }
+        nextGraceMinutes = parsed;
+      }
+
+      if (body.message !== undefined) {
+        if (body.message === null) {
+          nextMessage = null;
+        } else if (typeof body.message === 'string') {
+          const trimmed = body.message.trim().slice(0, 500);
+          nextMessage = trimmed || null;
+        } else {
+          return sendError(res, req, 400, 'INVALID_MESSAGE', 'Maintenance message must be a string or null.');
+        }
+      }
+
+      if (Array.isArray(body.bypassUserIds)) {
+        const cleanIds = Array.from(
+          new Set(body.bypassUserIds.filter((v): v is string => typeof v === 'string' && v.trim().length > 0))
+        );
+        const resolved = await resolveBypassUsers(platformId, cleanIds);
+        nextBypassIds = resolved.map((u) => u.id);
+      }
+
+      if (typeof body.addBypassUserId === 'string' && body.addBypassUserId.trim()) {
+        const targetId = body.addBypassUserId.trim();
+        const exists = (await db
+          .prepare(`SELECT id FROM platform_users WHERE platform_id = ? AND id = ?`)
+          .get(platformId, targetId)) as { id: string } | undefined;
+        if (!exists) {
+          return sendError(res, req, 404, 'USER_NOT_FOUND', 'User not found on this platform.');
+        }
+        if (!nextBypassIds.includes(exists.id)) {
+          nextBypassIds.push(exists.id);
+        }
+      }
+
+      if (typeof body.removeBypassUserId === 'string' && body.removeBypassUserId.trim()) {
+        const targetId = body.removeBypassUserId.trim();
+        nextBypassIds = nextBypassIds.filter((id) => id !== targetId);
+      }
+
+      let shiftedRoomsCount = 0;
+      let downtimeSeconds = 0;
+
+      if (body.activateNow === true) {
+        nextEnabled = true;
+        nextGraceEndsAt = nowIso;
+        nextActiveAt = prevState.phase === 'active' && prevState.activeAt ? prevState.activeAt : nowIso;
+      } else if (body.enabled === true && !prevState.enabled) {
+        nextEnabled = true;
+        const targetEndIso =
+          nextGraceMinutes > 0 ? new Date(nowMs + nextGraceMinutes * 60_000).toISOString() : nowIso;
+        nextGraceEndsAt = targetEndIso;
+        nextActiveAt = targetEndIso;
+      } else if (body.enabled === false && prevState.enabled) {
+        nextEnabled = false;
+        if (prevState.phase === 'active' && prevState.activeAt) {
+          const shiftRes = await shiftArenaDeadlinesAfterMaintenance(platformId, prevState.activeAt, nowIso);
+          shiftedRoomsCount = shiftRes.shiftedRoomsCount;
+          downtimeSeconds = shiftRes.downtimeSeconds;
+        }
+        nextGraceEndsAt = null;
+        nextActiveAt = null;
+      }
+
+      await db
+        .prepare(
+          `UPDATE platforms
+           SET maintenance_enabled = ?,
+               maintenance_message = ?,
+               maintenance_grace_minutes = ?,
+               maintenance_grace_ends_at = ?,
+               maintenance_active_at = ?,
+               maintenance_bypass_user_ids = ?
+           WHERE id = ?`
+        )
+        .run(
+          nextEnabled ? 1 : 0,
+          nextMessage,
+          nextGraceMinutes,
+          nextGraceEndsAt,
+          nextActiveAt,
+          JSON.stringify(nextBypassIds),
+          platformId
+        );
+
+      const updatedPlatform = (await db.prepare(`SELECT * FROM platforms WHERE id = ?`).get(platformId)) as Record<
+        string,
+        unknown
+      >;
+      const nextState = computePlatformMaintenanceState(updatedPlatform);
+      const bypassUsers = await resolveBypassUsers(platformId, parseBypassUserIds(updatedPlatform.maintenance_bypass_user_ids));
+
+      await writeAuditLog({
+        actorType: 'staff',
+        actorId: req.staffClaims!.sub,
+        platformId,
+        action: 'platform.maintenance.update',
+        targetType: 'platform',
+        targetId: platformId,
+        diff: {
+          prevPhase: prevState.phase,
+          nextPhase: nextState.phase,
+          graceMinutes: nextState.graceMinutes,
+          message: nextState.message,
+          bypassCount: nextBypassIds.length,
+          shiftedRoomsCount,
+          downtimeSeconds,
+        },
+      });
+
+      return sendOk(res, req, {
+        platformId,
+        enabled: nextState.enabled,
+        phase: nextState.phase,
+        message: nextState.message,
+        graceMinutes: nextState.graceMinutes,
+        graceEndsAt: nextState.graceEndsAt,
+        activeAt: nextState.activeAt,
+        serverNow: nextState.serverNow,
+        bypassUsers,
+        shiftedRoomsCount,
+        downtimeSeconds,
       });
     } catch (err) {
       return next(err);

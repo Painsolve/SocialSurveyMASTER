@@ -8,15 +8,20 @@ import {
   Lock,
   Plus,
   RefreshCw,
+  Search,
   Server,
   ShieldAlert,
   ShieldCheck,
   Trash2,
+  UserPlus,
   Users,
+  Wrench,
+  X,
 } from 'lucide-react';
 import { dataService } from '../../services/dataService';
 import type {
   AdminPlatformInfo,
+  AdminPlatformMaintenanceState,
   AdminSystemEnvStatus,
   PlatformAccessMode,
   PlatformApiKeyInfo,
@@ -69,6 +74,19 @@ export default function PlatformSecurityPanel({
   const [copiedSecret, setCopiedSecret] = useState(false);
   const [confirmRevokeId, setConfirmRevokeId] = useState<string | null>(null);
 
+  // Platform Maintenance state
+  const [maintenance, setMaintenance] = useState<AdminPlatformMaintenanceState | null>(null);
+  const [loadingMaint, setLoadingMaint] = useState(false);
+  const [savingMaint, setSavingMaint] = useState(false);
+  const [maintGraceMinutes, setMaintGraceMinutes] = useState(5);
+  const [maintMessage, setMaintMessage] = useState('');
+  const [maintTickNow, setMaintTickNow] = useState(() => Date.now());
+  const [bypassSearch, setBypassSearch] = useState('');
+  const [bypassCandidates, setBypassCandidates] = useState<
+    Array<{ id: string; username: string; displayName: string; email: string }>
+  >([]);
+  const [searchingBypass, setSearchingBypass] = useState(false);
+
   useEffect(() => {
     if (platform) {
       setAccessMode(platform.accessMode || 'browser_origin_fallback');
@@ -92,13 +110,108 @@ export default function PlatformSecurityPanel({
     }
   };
 
+  const loadMaintenance = async () => {
+    setLoadingMaint(true);
+    try {
+      const state = await dataService.getAdminPlatformMaintenance(selectedPlatform);
+      setMaintenance(state);
+      setMaintGraceMinutes(state.graceMinutes);
+      setMaintMessage(state.message || '');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Failed to load maintenance state.', 'error');
+    } finally {
+      setLoadingMaint(false);
+    }
+  };
+
   useEffect(() => {
     setNewlyCreatedSecret(null);
     setRotateKeyId('');
     setConfirmRevokeId(null);
     setConfirmRevokeSessions(false);
+    setBypassSearch('');
+    setBypassCandidates([]);
     loadKeys();
+    loadMaintenance();
   }, [selectedPlatform]);
+
+  useEffect(() => {
+    if (maintenance?.phase !== 'grace_period') return;
+    const timer = setInterval(() => setMaintTickNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [maintenance?.phase]);
+
+  const effectiveMaintPhase = (() => {
+    if (!maintenance?.enabled) return 'normal' as const;
+    const endMs = maintenance.graceEndsAt ? Date.parse(maintenance.graceEndsAt) : NaN;
+    if (Number.isFinite(endMs) && maintTickNow < endMs) return 'grace_period' as const;
+    return 'active' as const;
+  })();
+
+  const maintGraceRemainingSec = (() => {
+    if (effectiveMaintPhase !== 'grace_period' || !maintenance?.graceEndsAt) return 0;
+    return Math.max(0, Math.ceil((Date.parse(maintenance.graceEndsAt) - maintTickNow) / 1000));
+  })();
+
+  const formatDuration = (sec: number) => {
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return `${m}:${String(s).padStart(2, '0')}`;
+  };
+
+  const handleToggleMaintenance = async (
+    payload: Parameters<typeof dataService.updateAdminPlatformMaintenance>[1],
+    successMsg?: string
+  ) => {
+    if (!canManageSecurity) return;
+    setSavingMaint(true);
+    try {
+      const updated = await dataService.updateAdminPlatformMaintenance(selectedPlatform, payload);
+      setMaintenance(updated);
+      setMaintGraceMinutes(updated.graceMinutes);
+      setMaintMessage(updated.message || '');
+      await onRefreshPlatforms();
+      if (successMsg) {
+        const shiftSuffix =
+          updated.shiftedRoomsCount && updated.shiftedRoomsCount > 0
+            ? ` Extended ${updated.shiftedRoomsCount} unsettled Arena room${updated.shiftedRoomsCount === 1 ? '' : 's'} by ${formatDuration(updated.downtimeSeconds ?? 0)}.`
+            : '';
+        onNotify(`${successMsg}${shiftSuffix}`, 'success');
+      }
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Failed to update maintenance settings.', 'error');
+    } finally {
+      setSavingMaint(false);
+    }
+  };
+
+  const handleSearchBypassUsers = async () => {
+    const term = bypassSearch.trim();
+    if (!term) {
+      setBypassCandidates([]);
+      return;
+    }
+    setSearchingBypass(true);
+    try {
+      const rows = await dataService.getAdminUsers(selectedPlatform, term);
+      const existingIds = new Set((maintenance?.bypassUsers ?? []).map((u) => u.id));
+      setBypassCandidates(
+        rows
+          .filter((u: any) => !existingIds.has(String(u.id)))
+          .slice(0, 6)
+          .map((u: any) => ({
+            id: String(u.id),
+            username: String(u.username),
+            displayName: String(u.displayName || u.username),
+            email: String(u.email),
+          }))
+      );
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Failed to search users.', 'error');
+    } finally {
+      setSearchingBypass(false);
+    }
+  };
 
   const activeKeys = keys.filter((k) => k.status === 'active' || k.status === 'rotating');
   const hasActiveKey = activeKeys.length > 0;
@@ -348,6 +461,268 @@ export default function PlatformSecurityPanel({
           </div>
         </div>
       )}
+
+      {/* Platform Maintenance Mode Card */}
+      <div
+        className={`bg-[#0d0d14] border rounded-2xl p-5 space-y-5 ${
+          effectiveMaintPhase === 'active'
+            ? 'border-amber-500/50'
+            : effectiveMaintPhase === 'grace_period'
+              ? 'border-[#00d4ff]/40'
+              : 'border-white/10'
+        }`}
+      >
+        <div className="flex flex-wrap items-center justify-between border-b border-white/10 pb-3 gap-3">
+          <div className="flex items-center gap-2.5">
+            <Wrench
+              size={16}
+              className={
+                effectiveMaintPhase === 'active'
+                  ? 'text-amber-400'
+                  : effectiveMaintPhase === 'grace_period'
+                    ? 'text-[#00d4ff]'
+                    : 'text-gray-400'
+              }
+            />
+            <div>
+              <h4 className="text-xs font-extrabold uppercase tracking-wider text-white">
+                Platform Maintenance Mode ({selectedPlatform.toUpperCase()})
+              </h4>
+              <p className="text-[0.65rem] text-gray-400">
+                Grace countdown blocks new sign-ups, logins, payouts, and new Arena entries while active sessions wrap up. Sessions stay signed in, 3P callbacks stay open, and unsettled Arena timers extend by actual downtime on resume.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <span
+              className={`px-2.5 py-1 rounded-full text-[0.62rem] font-mono font-extrabold uppercase border ${
+                effectiveMaintPhase === 'active'
+                  ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                  : effectiveMaintPhase === 'grace_period'
+                    ? 'bg-[#00d4ff]/15 text-[#00d4ff] border-[#00d4ff]/40'
+                    : 'bg-[#00ff88]/10 text-[#00ff88] border-[#00ff88]/30'
+              }`}
+            >
+              {loadingMaint
+                ? 'Loading...'
+                : effectiveMaintPhase === 'active'
+                  ? 'Maintenance Active'
+                  : effectiveMaintPhase === 'grace_period'
+                    ? `Grace: ${formatDuration(maintGraceRemainingSec)} left`
+                    : 'Normal'}
+            </span>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          {/* Controls */}
+          <div className="space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-[140px_1fr] gap-3 items-start">
+              <div>
+                <label className="text-[0.6rem] uppercase font-bold text-gray-400 block mb-1.5">
+                  Grace Period (min)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={60}
+                  disabled={!canManageSecurity || savingMaint || Boolean(maintenance?.enabled)}
+                  value={maintGraceMinutes}
+                  onChange={(e) => setMaintGraceMinutes(Math.max(0, Math.min(60, Math.trunc(Number(e.target.value) || 0))))}
+                  className="w-full bg-black/50 border border-white/15 rounded-xl px-3 py-2 text-xs font-mono font-bold text-white outline-none disabled:opacity-60"
+                />
+                <p className="text-[0.6rem] text-gray-500 mt-1">0 = instant active</p>
+              </div>
+
+              <div>
+                <label className="text-[0.6rem] uppercase font-bold text-gray-400 block mb-1.5">
+                  Optional Message (Landing &amp; In-App)
+                </label>
+                <textarea
+                  rows={2}
+                  maxLength={500}
+                  disabled={!canManageSecurity || savingMaint}
+                  value={maintMessage}
+                  onChange={(e) => setMaintMessage(e.target.value)}
+                  placeholder="Optional custom message shown to users during grace and active maintenance..."
+                  className="w-full bg-black/50 border border-white/15 rounded-xl px-3 py-2 text-xs text-white outline-none resize-none placeholder:text-gray-600 disabled:opacity-60"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              {!maintenance?.enabled ? (
+                <button
+                  type="button"
+                  disabled={!canManageSecurity || savingMaint}
+                  onClick={() =>
+                    handleToggleMaintenance(
+                      { enabled: true, graceMinutes: maintGraceMinutes, message: maintMessage },
+                      maintGraceMinutes > 0
+                        ? `Maintenance grace countdown started (${maintGraceMinutes} min).`
+                        : 'Maintenance mode activated immediately.'
+                    )
+                  }
+                  className="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black text-xs font-extrabold uppercase tracking-wider transition-colors disabled:opacity-50"
+                >
+                  {savingMaint
+                    ? 'Starting...'
+                    : maintGraceMinutes > 0
+                      ? `Enable (${maintGraceMinutes}m Grace)`
+                      : 'Enable Immediately'}
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    disabled={!canManageSecurity || savingMaint}
+                    onClick={() =>
+                      handleToggleMaintenance({ enabled: false }, 'Maintenance ended — platform is live again.')
+                    }
+                    className="px-4 py-2.5 rounded-xl bg-[#00ff88] hover:bg-[#00ff88]/90 text-black text-xs font-extrabold uppercase tracking-wider transition-colors disabled:opacity-50"
+                  >
+                    {savingMaint ? 'Restoring...' : 'End Maintenance Now'}
+                  </button>
+                  {effectiveMaintPhase === 'grace_period' && (
+                    <button
+                      type="button"
+                      disabled={!canManageSecurity || savingMaint}
+                      onClick={() =>
+                        handleToggleMaintenance(
+                          { activateNow: true, message: maintMessage },
+                          'Grace skipped — maintenance is now active.'
+                        )
+                      }
+                      className="px-3.5 py-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 text-xs font-extrabold uppercase tracking-wider transition-colors disabled:opacity-50"
+                    >
+                      Activate Immediately
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={!canManageSecurity || savingMaint}
+                    onClick={() =>
+                      handleToggleMaintenance({ message: maintMessage }, 'Maintenance message updated.')
+                    }
+                    className="px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white text-xs font-bold uppercase tracking-wider transition-colors disabled:opacity-50"
+                  >
+                    Update Message
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+
+          {/* Bypass Users Picker (kept inside Maintenance card per design) */}
+          <div className="bg-black/35 border border-white/10 rounded-xl p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[0.65rem] font-extrabold uppercase tracking-wider text-white flex items-center gap-1.5">
+                <ShieldCheck size={14} className="text-[#00d4ff]" /> Maintenance Bypass Users
+              </span>
+              <span className="text-[0.6rem] font-mono tabular-nums text-gray-400">
+                {maintenance?.bypassUsers.length ?? 0} allowed
+              </span>
+            </div>
+            <p className="text-[0.65rem] text-gray-400">
+              Approved testers and QA accounts can sign in and use {selectedPlatform.toUpperCase()} normally while maintenance is active.
+            </p>
+
+            {canManageSecurity && (
+              <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-1 min-w-0 bg-black/50 border border-white/15 rounded-xl px-3 py-2">
+                  <Search size={13} className="text-gray-500 shrink-0" />
+                  <input
+                    type="text"
+                    value={bypassSearch}
+                    onChange={(e) => setBypassSearch(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        void handleSearchBypassUsers();
+                      }
+                    }}
+                    placeholder="Search username or email..."
+                    className="bg-transparent text-xs text-white w-full outline-none placeholder:text-gray-600"
+                  />
+                </div>
+                <button
+                  type="button"
+                  disabled={searchingBypass || !bypassSearch.trim()}
+                  onClick={() => void handleSearchBypassUsers()}
+                  className="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-bold uppercase text-white shrink-0 disabled:opacity-40"
+                >
+                  {searchingBypass ? '...' : 'Find'}
+                </button>
+              </div>
+            )}
+
+            {bypassCandidates.length > 0 && (
+              <div className="space-y-1.5 max-h-36 overflow-y-auto border-t border-white/10 pt-2">
+                {bypassCandidates.map((cand) => (
+                  <div
+                    key={cand.id}
+                    className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white/5 border border-white/10"
+                  >
+                    <div className="min-w-0">
+                      <span className="text-xs font-bold text-white block truncate">{cand.username}</span>
+                      <span className="text-[0.62rem] text-gray-400 block truncate">{cand.email}</span>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={savingMaint}
+                      onClick={async () => {
+                        await handleToggleMaintenance(
+                          { addBypassUserId: cand.id },
+                          `${cand.username} added to maintenance bypass.`
+                        );
+                        setBypassCandidates((prev) => prev.filter((c) => c.id !== cand.id));
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-[#00d4ff]/20 hover:bg-[#00d4ff]/30 border border-[#00d4ff]/40 text-[#00d4ff] text-[0.62rem] font-extrabold uppercase flex items-center gap-1 shrink-0"
+                    >
+                      <UserPlus size={11} /> Add
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="space-y-1.5 max-h-40 overflow-y-auto">
+              {(maintenance?.bypassUsers ?? []).length === 0 ? (
+                <p className="text-[0.65rem] text-gray-500 italic">No bypass users configured.</p>
+              ) : (
+                maintenance!.bypassUsers.map((bu) => (
+                  <div
+                    key={bu.id}
+                    className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[#00d4ff]/10 border border-[#00d4ff]/25"
+                  >
+                    <div className="min-w-0">
+                      <span className="text-xs font-bold text-white block truncate">{bu.username}</span>
+                      <span className="text-[0.62rem] text-gray-400 block truncate">{bu.email}</span>
+                    </div>
+                    {canManageSecurity && (
+                      <button
+                        type="button"
+                        disabled={savingMaint}
+                        onClick={() =>
+                          handleToggleMaintenance(
+                            { removeBypassUserId: bu.id },
+                            `${bu.username} removed from maintenance bypass.`
+                          )
+                        }
+                        aria-label={`Remove ${bu.username} from bypass list`}
+                        className="p-1.5 rounded-lg text-gray-400 hover:text-red-300 hover:bg-red-500/15 transition-colors shrink-0"
+                      >
+                        <X size={13} />
+                      </button>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
 
       {/* Access Controls & Emergency Killswitch Card */}
       <div className="bg-[#0d0d14] border border-white/10 rounded-2xl p-5 space-y-4">
