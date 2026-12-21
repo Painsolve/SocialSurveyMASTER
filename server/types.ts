@@ -1263,6 +1263,16 @@ export interface ArenaLeaderboardRow {
   submittedAt: string | null;
 }
 
+export interface ArenaLeaderboardRoomMeta {
+  id: string;
+  status: ArenaTournamentStatus;
+  modeFormat?: ArenaModeFormat;
+  registrationClosesAt: string | null;
+  submissionDeadlineAt: string | null;
+  countdownStartsAt: string | null;
+  settledAt: string | null;
+}
+
 export interface ArenaSessionStateResponse {
   entry: ArenaEntryRecord;
   tournament: ArenaTournament;

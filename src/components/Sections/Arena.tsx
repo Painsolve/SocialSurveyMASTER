@@ -6,6 +6,7 @@ import {
   Award,
   ChevronDown,
   CheckCircle2,
+  Clock,
   Cpu,
   FileText,
   Grid3X3,
@@ -28,6 +29,7 @@ import {
   type ArenaEngineType,
   type ArenaEntryTier,
   type ArenaGame,
+  type ArenaLeaderboardRoomMeta,
   type ArenaLeaderboardRow,
   type ArenaLegalDoc,
   type ArenaMode,
@@ -130,6 +132,73 @@ function buildFallbackTerms(
   };
 }
 
+function formatRoomCountdownBadge(
+  roomMeta: ArenaLeaderboardRoomMeta | null | undefined,
+  nowMs: number
+): { label: string; className: string; title: string } | null {
+  if (!roomMeta) return null;
+  if (roomMeta.status === 'settled') {
+    return {
+      label: 'Settled',
+      className: 'bg-[#00ff88]/10 border-[#00ff88]/30 text-[#00ff88]',
+      title: 'Room settled',
+    };
+  }
+  if (roomMeta.status === 'cancelled_refunded') {
+    return {
+      label: 'Expired',
+      className: 'bg-white/5 border-white/15 text-gray-400',
+      title: 'Room expired and refunded',
+    };
+  }
+
+  const expiryIso = roomMeta.submissionDeadlineAt || roomMeta.registrationClosesAt;
+  const expiryMs = expiryIso ? Date.parse(expiryIso) : NaN;
+  if (!Number.isFinite(expiryMs)) {
+    if (roomMeta.status === 'settling' || roomMeta.status === 'flagged_hold') {
+      return {
+        label: roomMeta.status === 'flagged_hold' ? 'In Review' : 'Settling',
+        className: 'bg-amber-500/10 border-amber-500/30 text-amber-300',
+        title: 'Awaiting final settlement',
+      };
+    }
+    return null;
+  }
+
+  const remainingMs = expiryMs - nowMs;
+  if (remainingMs <= 0) {
+    return {
+      label: roomMeta.status === 'flagged_hold' ? 'In Review' : 'Closing',
+      className: 'bg-amber-500/10 border-amber-500/30 text-amber-300',
+      title: 'Room window ended; awaiting final settlement',
+    };
+  }
+
+  const totalSec = Math.ceil(remainingMs / 1000);
+  const days = Math.floor(totalSec / 86400);
+  const hours = Math.floor((totalSec % 86400) / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  const secs = totalSec % 60;
+
+  let formatted: string;
+  if (days > 0) {
+    formatted = `${days}d ${String(hours).padStart(2, '0')}h ${String(mins).padStart(2, '0')}m`;
+  } else if (hours > 0) {
+    formatted = `${hours}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  } else {
+    formatted = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  }
+
+  const isUrgent = remainingMs <= 15 * 60 * 1000;
+  return {
+    label: formatted,
+    className: isUrgent
+      ? 'bg-amber-500/10 border-amber-500/30 text-amber-300'
+      : 'bg-[#00d4ff]/10 border-[#00d4ff]/25 text-[#00d4ff]',
+    title: `Room expires ${new Date(expiryMs).toLocaleString()}`,
+  };
+}
+
 export default function Arena({
   onNotify,
   displaySettings,
@@ -175,15 +244,27 @@ export default function Arena({
     isOpen: boolean;
     tournamentTitle: string;
     modeFormat?: ArenaModeFormat;
+    roomMeta?: ArenaLeaderboardRoomMeta | null;
     rows: ArenaLeaderboardRow[];
     loading: boolean;
   }>({
     isOpen: false,
     tournamentTitle: '',
     modeFormat: undefined,
+    roomMeta: null,
     rows: [],
     loading: false,
   });
+  const [standingsNowMs, setStandingsNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    if (!standingsModal.isOpen) return;
+    setStandingsNowMs(Date.now());
+    const timer = window.setInterval(() => {
+      setStandingsNowMs(Date.now());
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [standingsModal.isOpen]);
 
   // Legal Docs Reader modal state
   const [isLegalOpen, setIsLegalOpen] = useState(false);
@@ -413,10 +494,37 @@ export default function Arena({
     modeFormat?: ArenaModeFormat
   ) => {
     if (previewData) return;
-    setStandingsModal({ isOpen: true, tournamentTitle, modeFormat, rows: [], loading: true });
+    const knownRoom = overview?.tournaments?.find((t) => t.id === tournamentId);
+    const initialRoomMeta: ArenaLeaderboardRoomMeta | null = knownRoom
+      ? {
+          id: knownRoom.id,
+          status: knownRoom.status,
+          modeFormat: knownRoom.modeFormat ?? modeFormat,
+          registrationClosesAt: knownRoom.registrationClosesAt,
+          submissionDeadlineAt: knownRoom.submissionDeadlineAt,
+          countdownStartsAt: knownRoom.countdownStartsAt,
+          settledAt: knownRoom.settledAt,
+        }
+      : null;
+    setStandingsNowMs(Date.now());
+    setStandingsModal({
+      isOpen: true,
+      tournamentTitle,
+      modeFormat,
+      roomMeta: initialRoomMeta,
+      rows: [],
+      loading: true,
+    });
     try {
       const res = await dataService.getArenaTournamentLeaderboard(tournamentId);
-      setStandingsModal({ isOpen: true, tournamentTitle, modeFormat, rows: res.leaderboard, loading: false });
+      setStandingsModal({
+        isOpen: true,
+        tournamentTitle,
+        modeFormat: res.tournament?.modeFormat ?? modeFormat,
+        roomMeta: res.tournament ?? initialRoomMeta,
+        rows: res.leaderboard,
+        loading: false,
+      });
     } catch (err) {
       setStandingsModal((prev) => ({ ...prev, loading: false }));
       onNotify(err instanceof Error ? err.message : 'Could not load leaderboard.', 'error');
@@ -1566,6 +1674,7 @@ export default function Arena({
               const isLobbyModal =
                 standingsModal.modeFormat === 'lobby_fixed' ||
                 standingsModal.modeFormat === 'lobby_flexible';
+              const roomTimerPill = formatRoomCountdownBadge(standingsModal.roomMeta, standingsNowMs);
               return (
                 <div className="fixed inset-0 z-[4620] h-[100dvh] w-screen flex items-center justify-center p-2 sm:p-4 bg-black/80 backdrop-blur-md">
                   <motion.div
@@ -1574,36 +1683,47 @@ export default function Arena({
                     exit={{ opacity: 0, scale: 0.96 }}
                     className="w-full max-w-2xl max-h-[90dvh] flex flex-col rounded-2xl sm:rounded-[24px] bg-[#0f071a] border border-[#00d4ff]/35 shadow-2xl overflow-hidden"
                   >
-                    <div className="shrink-0 px-3.5 sm:px-5 py-3 sm:py-4 border-b border-white/10 flex items-center justify-between gap-3 sm:gap-4">
-                      <div className="min-w-0">
+                    <div className="shrink-0 px-3.5 sm:px-5 py-3 sm:py-4 border-b border-white/10 flex items-center justify-between gap-2.5 sm:gap-4">
+                      <div className="min-w-0 flex-1">
                         <span className="text-[0.6rem] uppercase font-extrabold tracking-widest text-[#00d4ff] block">
                           {isDuelModal
                             ? '1v1 Head-to-Head Matchup'
                             : isEliminationModal
-                              ? 'Elimination Bracket Leaderboard'
+                              ? 'Elimination Leaderboard'
                               : isLobbyModal
                                 ? 'Lobby Leaderboard'
-                                : 'Live Bracket Leaderboard'}
+                                : 'Leaderboard'}
                         </span>
                         <h3 className="text-base font-extrabold text-white truncate">{standingsModal.tournamentTitle}</h3>
                       </div>
-                      <button
-                        type="button"
-                        aria-label="Close leaderboard modal"
-                        onClick={() => setStandingsModal((prev) => ({ ...prev, isOpen: false }))}
-                        className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-white/5 hover:bg-white/10 text-gray-400 hover:text-white shrink-0"
-                      >
-                        <X size={16} />
-                      </button>
+                      <div className="flex items-center gap-2 shrink-0">
+                        {roomTimerPill && (
+                          <span
+                            className={`h-8 px-2.5 rounded-lg border text-[0.68rem] font-bold tabular-nums inline-flex items-center gap-1.5 whitespace-nowrap ${roomTimerPill.className}`}
+                            title={roomTimerPill.title}
+                          >
+                            <Clock size={12} className="shrink-0" />
+                            <span>{roomTimerPill.label}</span>
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          aria-label="Close leaderboard modal"
+                          onClick={() => setStandingsModal((prev) => ({ ...prev, isOpen: false }))}
+                          className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-white/5 hover:bg-white/10 text-gray-400 hover:text-white shrink-0"
+                        >
+                          <X size={16} />
+                        </button>
+                      </div>
                     </div>
                     <div className="flex-1 min-h-0 p-3 sm:p-5 overflow-y-auto space-y-2 text-xs">
                       {standingsModal.loading ? (
                         <p className="text-gray-400 text-center py-8">
-                          {isDuelModal ? 'Loading 1v1 matchup...' : 'Loading bracket leaderboard...'}
+                          {isDuelModal ? 'Loading 1v1 matchup...' : 'Loading leaderboard...'}
                         </p>
                       ) : standingsModal.rows.length === 0 ? (
                         <p className="text-gray-400 text-center py-8">
-                          {isDuelModal ? 'No players in this 1v1 duel yet.' : 'No entries recorded in this bracket yet.'}
+                          {isDuelModal ? 'No players in this 1v1 duel yet.' : 'No entries recorded in this room yet.'}
                         </p>
                       ) : isDuelModal ? (
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3">

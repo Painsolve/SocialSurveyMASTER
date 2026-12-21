@@ -42,7 +42,7 @@ import {
   checkpointArenaEntrySession,
   enterArenaTierOrOpenRoom,
   enterArenaTournamentCore,
-  getTournamentLeaderboard,
+  getTournamentLeaderboardWithMeta,
   getTournamentTermsForUser,
   getArenaHallOfFame,
   getUserArenaOverview,
@@ -1393,12 +1393,12 @@ platformCoreRouter.get(
     const { tournamentId } = req.params;
 
     try {
-      const leaderboard = await getTournamentLeaderboard({
+      const { leaderboard, tournament } = await getTournamentLeaderboardWithMeta({
         platformId,
         tournamentId,
         currentUserId: userId,
       });
-      return sendOk(res, req, { leaderboard });
+      return sendOk(res, req, { leaderboard, tournament });
     } catch (err) {
       if (err instanceof ArenaCoreError) {
         return sendError(res, req, err.status, err.code, err.message);

@@ -1473,8 +1473,10 @@ class DataService {
     }
   }
 
-  async getArenaTournamentLeaderboard(tournamentId: string): Promise<{ leaderboard: ArenaLeaderboardRow[] }> {
-    return this.request<{ leaderboard: ArenaLeaderboardRow[] }>(
+  async getArenaTournamentLeaderboard(
+    tournamentId: string
+  ): Promise<{ leaderboard: ArenaLeaderboardRow[]; tournament?: import('../types').ArenaLeaderboardRoomMeta }> {
+    return this.request<{ leaderboard: ArenaLeaderboardRow[]; tournament?: import('../types').ArenaLeaderboardRoomMeta }>(
       this.apiBase,
       `/v1/arena/tournaments/${encodeURIComponent(tournamentId)}/leaderboard`,
       {},
