@@ -1698,3 +1698,63 @@ export interface AdminPostbackLogResponse {
   statuses: string[];
 }
 
+export type AlphaFeedbackQuestionType =
+  | 'short_text'
+  | 'long_text'
+  | 'single_choice'
+  | 'multi_choice'
+  | 'rating'
+  | 'scale'
+  | 'yes_no';
+
+export interface AlphaFeedbackQuestion {
+  id: string;
+  label: string;
+  description?: string;
+  type: AlphaFeedbackQuestionType;
+  required?: boolean;
+  placeholder?: string;
+  options?: string[];
+  min?: number;
+  max?: number;
+  minLabel?: string;
+  maxLabel?: string;
+  maxLength?: number;
+}
+
+export interface AlphaFeedbackFormDefinition {
+  enabled: boolean;
+  title: string;
+  subtitle: string;
+  intro: string;
+  submitLabel: string;
+  thankYouTitle: string;
+  thankYouMessage: string;
+  questions: AlphaFeedbackQuestion[];
+}
+
+export type AlphaFeedbackAnswerValue = string | string[] | number | boolean | null;
+
+export interface AlphaFeedbackStatusResponse {
+  form: AlphaFeedbackFormDefinition;
+  submitted: boolean;
+  submittedAt: string | null;
+}
+
+export interface AlphaFeedbackSubmissionRecord {
+  id: string;
+  platformId: string;
+  userId: string;
+  username: string;
+  email: string;
+  answers: Record<string, AlphaFeedbackAnswerValue>;
+  questionsSnapshot: AlphaFeedbackQuestion[];
+  appVersion: string;
+  createdAt: string;
+}
+
+export interface AdminAlphaFeedbackResponse {
+  form: AlphaFeedbackFormDefinition;
+  submissions: AlphaFeedbackSubmissionRecord[];
+  total: number;
+}

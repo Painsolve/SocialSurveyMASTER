@@ -68,6 +68,11 @@ import {
   extractOptionalUserId,
 } from '../maintenance.ts';
 import { checkTextAgainstBlocklist, validateUsernameFormat } from '../moderation.ts';
+import {
+  AlphaFeedbackError,
+  getUserAlphaFeedbackStatus,
+  submitAlphaFeedback,
+} from '../alphaFeedback.ts';
 
 export const platformCoreRouter = Router();
 
@@ -1399,3 +1404,41 @@ platformCoreRouter.get(
     }
   }
 );
+
+// Temporary Alpha Feedback (one-time per signed-in user)
+platformCoreRouter.get('/v1/alpha-feedback', requireUserAuth, async (req: RequestWithContext, res, next) => {
+  try {
+    const status = await getUserAlphaFeedbackStatus(req.platformId!, req.userClaims!.sub);
+    return sendOk(res, req, status);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+platformCoreRouter.post(
+  '/v1/alpha-feedback',
+  requireUserAuth,
+  rateLimitPlatform('alpha_feedback_submit', 10),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const answers =
+        req.body?.answers && typeof req.body.answers === 'object' && !Array.isArray(req.body.answers)
+          ? (req.body.answers as Record<string, unknown>)
+          : {};
+      const appVersion = typeof req.body?.appVersion === 'string' ? req.body.appVersion : '';
+      const result = await submitAlphaFeedback({
+        platformId: req.platformId!,
+        userId: req.userClaims!.sub,
+        answers,
+        appVersion,
+      });
+      return sendOk(res, req, { submitted: true, ...result }, 201);
+    } catch (err) {
+      if (err instanceof AlphaFeedbackError) {
+        return sendError(res, req, err.status, err.code, err.message);
+      }
+      return next(err);
+    }
+  }
+);
+

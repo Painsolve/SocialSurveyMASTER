@@ -990,6 +990,17 @@ const CORE_SCHEMA_SQL = `
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   );
+
+  CREATE TABLE IF NOT EXISTS alpha_feedback_submissions (
+    id TEXT PRIMARY KEY,
+    platform_id TEXT NOT NULL REFERENCES platforms(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
+    answers_json TEXT NOT NULL DEFAULT '{}',
+    questions_snapshot_json TEXT NOT NULL DEFAULT '[]',
+    app_version TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    UNIQUE (platform_id, user_id)
+  );
 `;
 
 const CORE_INDEX_SQL = `
@@ -1015,6 +1026,7 @@ const CORE_INDEX_SQL = `
   CREATE INDEX IF NOT EXISTS idx_arena_entries_platform_created ON arena_entries (platform_id, created_at);
   CREATE INDEX IF NOT EXISTS idx_arena_replays_platform_created ON arena_replays (platform_id, created_at);
   CREATE INDEX IF NOT EXISTS idx_moderation_blocked_words_active ON moderation_blocked_words (is_active, category);
+  CREATE INDEX IF NOT EXISTS idx_alpha_feedback_platform_time ON alpha_feedback_submissions (platform_id, created_at);
 `;
 
 async function ensureColumn(tableName: string, columnName: string, alterSql: string): Promise<void> {

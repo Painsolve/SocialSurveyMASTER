@@ -14,6 +14,7 @@ import {
   KeyRound,
   Landmark,
   Layers,
+  MessageSquareText,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -52,6 +53,7 @@ import NumericInput, { NumericScopeProvider, useNumericValidationScope } from '.
 import AdminAnalyticsStudio from './AdminAnalyticsStudio';
 import PlatformSecurityPanel from './PlatformSecurityPanel';
 import ModerationPanel from './ModerationPanel';
+import AlphaFeedbackPanel from './AlphaFeedbackPanel';
 import ArenaStudio from './ArenaStudio';
 
 function formatRiskLabel(status?: string): string {
@@ -99,6 +101,7 @@ type AdminTabId =
   | 'users'
   | 'payouts'
   | 'moderation'
+  | 'alpha_feedback'
   | 'gateway'
   | 'audit';
 
@@ -113,6 +116,7 @@ const ADMIN_TABS: Array<{ id: AdminTabId; label: string; description: string; ic
   { id: 'users', label: 'Users & Per-User Overrides', description: 'Accounts, risk telemetry, and ledger adjustments', icon: Users },
   { id: 'payouts', label: 'Payout Queue', description: 'Approve, pay, or reject cashout requests', icon: Wallet },
   { id: 'moderation', label: 'Moderation', description: 'Maintenance mode, access gates, kill switch & word filter', icon: ShieldAlert },
+  { id: 'alpha_feedback', label: 'Alpha Feedback', description: 'Temporary 1-time alpha tester responses & bulk export', icon: MessageSquareText },
   { id: 'gateway', label: 'Gateway & API Keys', description: 'HMAC gateway policy and platform API credentials', icon: KeyRound },
   { id: 'audit', label: 'Audit Logs', description: 'Immutable staff action history', icon: Layers },
 ];
@@ -2394,6 +2398,15 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
             platform={platforms.find((p) => p.id === selectedPlatform)}
             canManageModeration={staff.role === 'super_admin'}
             onRefreshPlatforms={loadWorkspace}
+            onNotify={onNotify}
+          />
+        )}
+
+        {/* TAB: TEMPORARY ALPHA FEEDBACK */}
+        {tab === 'alpha_feedback' && (
+          <AlphaFeedbackPanel
+            selectedPlatform={selectedPlatform}
+            canDelete={staff.role === 'super_admin'}
             onNotify={onNotify}
           />
         )}

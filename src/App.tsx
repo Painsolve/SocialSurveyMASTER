@@ -18,6 +18,7 @@ import Social from './components/Sections/Social';
 import Incentives from './components/Sections/Incentives';
 import MeSection, { MeSubTabId } from './components/Sections/MeSection';
 import Chat from './components/Chat';
+import AlphaFeedbackWidget from './components/AlphaFeedbackWidget';
 import SurveyModal from './components/SurveyModal';
 import InternalSurveyModal from './components/InternalSurveyModal';
 import PayoutModal from './components/PayoutModal';
@@ -851,6 +852,12 @@ export default function App() {
                 onNotify={showNotification}
               />
             )}
+
+            <AlphaFeedbackWidget
+              userId={user.id}
+              paused={isMaintBlockingUser}
+              onNotify={showNotification}
+            />
           </>
         )}
 

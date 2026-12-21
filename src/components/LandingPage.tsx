@@ -18,30 +18,45 @@ export default function LandingPage({
   const isMaintGrace = maintenance?.phase === 'grace_period';
   const isMaintActive = maintenance?.phase === 'active';
   const isMaintOn = isMaintGrace || isMaintActive;
+  const pMark = <strong className="font-extrabold text-[#b500ff]">P</strong>;
+
   const highlights = [
     {
       icon: Zap,
       color: '#eb008b',
-      title: 'High-Paying Verified Surveys',
-      description: 'Earn real currency and XP from top-tier research panels with automated reward boosts and level milestones.',
+      title: 'Verified Surveys',
+      description: (
+        <>
+          Earn {pMark} from top-tier research panels with additional reward boosts and level milestones.
+        </>
+      ),
     },
     {
       icon: Trophy,
       color: '#00d4ff',
-      title: 'Compete & Win Guaranteed Prizes',
-      description: 'Enter fixed-fee skill competitions across puzzle, memory, spatial logic, and tactical duels with transparent guaranteed prizes.',
+      title: 'Compete & Win',
+      description: (
+        <>
+          Enter skill competitions across different game types with transparent guaranteed {pMark} prizes.
+        </>
+      ),
     },
     {
       icon: Users,
       color: '#b500ff',
-      title: 'Community & Social Comms',
-      description: 'Connect with other earners in real-time chat, climb the global leaderboard, and share referral commissions.',
+      title: 'Community & Social',
+      description:
+        'Connect with other earners in real-time chats, climb the leaderboard, and earn referral commissions.',
     },
     {
       icon: Wallet,
       color: '#00ff88',
-      title: 'Fast & Secure Withdrawals',
-      description: 'Cash out seamlessly via PayPal, Bank Transfer, or USDT with transparent ledger tracking.',
+      title: 'Secure Redemption',
+      description: (
+        <>
+          Seamlessly cash out your earned {pMark} via PayPal or choose a gift-card.
+        </>
+      ),
     },
   ];
 
@@ -86,11 +101,11 @@ export default function LandingPage({
           </div>
 
           <h1 className="text-3xl sm:text-5xl font-black uppercase tracking-tight leading-[1.08] text-white">
-            Turn Surveys Into Skill Challenges &amp; <span className="text-[#eb008b]">Guaranteed Prizes</span>
+            Surveys, Rewards, Arena Games &amp; <span className="text-[#eb008b]">Guaranteed Prizes</span>
           </h1>
 
           <p className="text-sm sm:text-base text-gray-300 leading-relaxed max-w-xl mx-auto">
-            SocialSurveys goes beyond standard rewards. Earn currency from verified surveys, <strong className="text-white">enter deterministic skill competitions in the Challenge Arena</strong>, and connect with the community.
+            <strong className="font-bold text-white">SocialSurveys</strong> goes beyond standard rewards. Earn {pMark} from verified surveys, play deterministic <strong className="font-bold text-white">skill competitions</strong>, and connect with the community.
           </p>
 
           <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
@@ -125,7 +140,7 @@ export default function LandingPage({
               <ShieldCheck size={13} className="text-[#00d4ff]" /> Fair Skill Competitions
             </span>
             <span className="flex items-center gap-1.5">
-              <Users size={13} className="text-[#eb008b]" /> Community Chat &amp; Social
+              <Users size={13} className="text-[#eb008b]" /> Community &amp; Social
             </span>
           </div>
         </div>
@@ -172,7 +187,7 @@ export default function LandingPage({
             </span>
             <h3 className="text-sm font-extrabold uppercase text-white">Create Your Profile</h3>
             <p className="text-xs text-gray-400">
-              Sign up in seconds to unlock your personal survey feed and Arena access.
+              Sign up in seconds and complete your profile to unlock your personal survey feed.
             </p>
           </div>
           <div className="space-y-2">
@@ -181,7 +196,7 @@ export default function LandingPage({
             </span>
             <h3 className="text-sm font-extrabold uppercase text-white">Compete &amp; Earn</h3>
             <p className="text-xs text-gray-400">
-              Enter skill competitions in the Challenge Arena, complete live partner surveys, and claim daily perks.
+              Complete surveys, finish missions, compete in the Arena &amp; reach milestones to maximise your earnings.
             </p>
           </div>
           <div className="space-y-2">
@@ -190,7 +205,7 @@ export default function LandingPage({
             </span>
             <h3 className="text-sm font-extrabold uppercase text-white">Withdraw Your Balance</h3>
             <p className="text-xs text-gray-400">
-              Once you hit the threshold, cash out your earnings instantly via PayPal, Bank, or Crypto.
+              Once you earned enough, cash out your {pMark}. So what you waiting for?
             </p>
           </div>
         </div>

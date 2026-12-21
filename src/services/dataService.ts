@@ -10,6 +10,9 @@ import type {
   AdminPostbackLogResponse,
   AdminSystemEnvStatus,
   AdminThirdPartySurveysOverview,
+  AdminAlphaFeedbackResponse,
+  AlphaFeedbackAnswerValue,
+  AlphaFeedbackStatusResponse,
   AnalyticsTimeframe,
   ArenaEntryRecord,
   ArenaEntryTier,
@@ -1732,8 +1735,51 @@ class DataService {
       this.staffToken
     );
   }
+
+  // Temporary Alpha Feedback (one-time per signed-in user)
+  async getAlphaFeedbackStatus(): Promise<AlphaFeedbackStatusResponse> {
+    return this.request<AlphaFeedbackStatusResponse>(
+      this.apiBase,
+      '/v1/alpha-feedback',
+      { method: 'GET' },
+      this.userToken,
+      'ss'
+    );
+  }
+
+  async submitAlphaFeedback(payload: {
+    answers: Record<string, AlphaFeedbackAnswerValue>;
+    appVersion?: string;
+  }): Promise<{ submitted: boolean; id: string; submittedAt: string }> {
+    return this.request<{ submitted: boolean; id: string; submittedAt: string }>(
+      this.apiBase,
+      '/v1/alpha-feedback',
+      { method: 'POST', body: JSON.stringify(payload) },
+      this.userToken,
+      'ss'
+    );
+  }
+
+  async getAdminAlphaFeedback(platformId: string): Promise<AdminAlphaFeedbackResponse> {
+    return this.request<AdminAlphaFeedbackResponse>(
+      this.adminApiBase,
+      `/v1/admin/${encodeURIComponent(platformId)}/alpha-feedback`,
+      { method: 'GET' },
+      this.staffToken
+    );
+  }
+
+  async deleteAdminAlphaFeedback(
+    platformId: string,
+    submissionId: string
+  ): Promise<{ deleted: boolean; id: string }> {
+    return this.request<{ deleted: boolean; id: string }>(
+      this.adminApiBase,
+      `/v1/admin/${encodeURIComponent(platformId)}/alpha-feedback/${encodeURIComponent(submissionId)}`,
+      { method: 'DELETE' },
+      this.staffToken
+    );
+  }
 }
 
 export const dataService = new DataService();
-
-

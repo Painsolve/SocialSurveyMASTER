@@ -659,3 +659,17 @@ CREATE TABLE IF NOT EXISTS moderation_blocked_words (
 
 CREATE INDEX IF NOT EXISTS idx_moderation_blocked_words_active ON moderation_blocked_words (is_active, category);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_platform_users_platform_username_lower ON platform_users (platform_id, LOWER(username));
+
+CREATE TABLE IF NOT EXISTS alpha_feedback_submissions (
+  id TEXT PRIMARY KEY,
+  platform_id TEXT NOT NULL REFERENCES platforms(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
+  answers_json TEXT NOT NULL DEFAULT '{}',
+  questions_snapshot_json TEXT NOT NULL DEFAULT '[]',
+  app_version TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  UNIQUE (platform_id, user_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_alpha_feedback_platform_time ON alpha_feedback_submissions (platform_id, created_at);
+

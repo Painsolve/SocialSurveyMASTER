@@ -48,6 +48,7 @@ import {
   type ModerationMatchMode,
   type ModerationWordCategory,
 } from '../moderation.ts';
+import { deleteAdminAlphaFeedback, listAdminAlphaFeedback } from '../alphaFeedback.ts';
 import { parseDemographics, parseSurveyTargeting } from '../profiling.ts';
 import { getGlobalAnalyticsSnapshot, getPlatformAnalyticsSnapshot } from '../analytics.ts';
 import { applyStaffRiskAction, getUserRiskSummaryForAdmin } from '../fraud.ts';
@@ -3797,6 +3798,44 @@ coreAdminRouter.get(
   }
 );
 
+// Temporary Alpha Feedback Viewer & Export
+coreAdminRouter.get(
+  '/v1/admin/:platformId/alpha-feedback',
+  requireStaffAuth(undefined, 'platformId'),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId } = req.params;
+      const data = await listAdminAlphaFeedback(platformId);
+      return sendOk(res, req, data);
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
 
+coreAdminRouter.delete(
+  '/v1/admin/:platformId/alpha-feedback/:submissionId',
+  requireStaffAuth(['super_admin'], 'platformId'),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId, submissionId } = req.params;
+      const deleted = await deleteAdminAlphaFeedback(platformId, submissionId);
+      if (!deleted) {
+        return sendError(res, req, 404, 'SUBMISSION_NOT_FOUND', 'Alpha feedback submission not found.');
+      }
 
+      await writeAuditLog({
+        actorType: 'staff',
+        actorId: req.staffClaims!.sub,
+        platformId,
+        action: 'alpha_feedback.delete',
+        targetType: 'alpha_feedback_submission',
+        targetId: submissionId,
+      });
 
+      return sendOk(res, req, { deleted: true, id: submissionId });
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
