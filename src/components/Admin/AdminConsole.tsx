@@ -27,6 +27,7 @@ import {
   X,
 } from 'lucide-react';
 import { ApiError, dataService } from '../../services/dataService';
+import { APP_VERSION } from '../../version';
 import type {
   AdminPerk,
   AdminPlatformInfo,
@@ -887,6 +888,9 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
                     {envStatus.mirrorStatus.state === 'synced_from_test' ? ' · Test Mirror' : ''}
                   </span>
                 )}
+                <span className="px-1.5 py-0.5 rounded border border-white/15 bg-white/5 font-mono text-[0.55rem] font-extrabold text-gray-300 tracking-wide">
+                  {APP_VERSION}
+                </span>
               </div>
               <h1 className="text-base sm:text-lg font-extrabold uppercase tracking-wider truncate">
                 Core &amp; Platform Admin Console

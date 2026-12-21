@@ -70,7 +70,14 @@ When a platform is configured with `accessMode: "strict_gateway"` (or whenever a
   ```
 
 ### Rate Limiting
-Protected routes enforce an in-memory sliding-window rate limiter keyed by `(platformId, bucket, ipHash)` and return `429 RATE_LIMITED` (`{ retryAfterSeconds: 60 }`) when exceeded.
+Protected routes enforce an in-memory sliding-window rate limiter keyed by `(platformId, bucket, ipHash)` (or `(bucket, ipHash)` on non-platform staff endpoints via `rateLimitByIp`) and return `429 RATE_LIMITED` (`{ retryAfterSeconds: 60 }`) when exceeded. All platform routes enforce a global `platform_rpm` cap equal to `platforms.rate_limit_rpm`, and per-route caps are clamped to `Math.min(routeLimit, platform.rate_limit_rpm)`.
+
+### Platform Maintenance Mode (`server/maintenance.ts`)
+Each platform independently computes its phase dynamically from UTC timestamps (`normal` → `grace_period` → `active`):
+- **`grace_period`** (`enabled = 1`, `now < graceEndsAt`): Blocks `/v1/auth/register`, standard `/v1/auth/login`, `POST /v1/payouts`, new Arena room entries (`POST /v1/arena/*/enter`), and starting unstarted `held` Arena entries (`POST /v1/arena/entries/:entryId/start`) with `503 PLATFORM_MAINTENANCE` (`details: { phase, message, graceEndsAt, activeAt, serverNow }`). Existing logged-in users can finish in-progress submissions and already-`playing` Arena runs.
+- **`active`** (`enabled = 1`, `now >= graceEndsAt`): Blocks platform user API routes with `503 PLATFORM_MAINTENANCE` **without clearing user tokens**. Exempt routes stay open: `GET /v1/platform/status`, `POST /v1/auth/refresh`, `POST /v1/auth/logout`, `POST /v1/auth/login` (credentials checked first so bypass status is never leaked), and `/v1/callbacks/*`.
+- **Bypass Users**: Platform-specific `maintenance_bypass_user_ids` bypass both `grace_period` and `active` blocks so approved QA/testers can sign in and test normally.
+- **Arena Downtime Extension**: Automatic Arena room settlement (`sweepExpiredArenaTournaments`) pauses during `active` maintenance. Disabling maintenance immediately restores access and shifts `countdown_starts_at`, `registration_closes_at`, and `submission_deadline_at` forward by exact active downtime for unsettled rooms (`open`, `countdown`, `in_progress`, `flagged_hold`).
 
 ---
 
@@ -80,8 +87,8 @@ Protected routes enforce an in-memory sliding-window rate limiter keyed by `(pla
 | :--- | :--- | :--- | :--- |
 | `GET` | `/v1/health` | Public (`core`) | Returns `{ status: "ok", db: "connected", platformsRegistered, uptimeSec }`. |
 | `GET` | `/v1/staff/bootstrap-status` | Public (`admin`) | Returns `{ needsBootstrap, requiresPasscode }` for initial super-admin setup. |
-| `POST` | `/v1/staff/bootstrap` | Public (`admin`, once) | Creates first `super_admin` if none exist. Checks `ADMIN_BOOTSTRAP_PASSCODE` when set. |
-| `POST` | `/v1/staff/auth/login` | Public (`admin`) | Authenticates staff via `{ email, password }`; returns `{ token, staff }`. |
+| `POST` | `/v1/staff/bootstrap` | Public (`admin`, once, IP `5/m`) | Creates first `super_admin` if none exist. Checks `ADMIN_BOOTSTRAP_PASSCODE` when set. |
+| `POST` | `/v1/staff/auth/login` | Public (`admin`, IP `15/m`) | Authenticates staff via `{ email, password }`; returns `{ token, staff }`. |
 | `GET` | `/v1/staff/me` | Staff Bearer | Returns current staff claims (`sub`, `email`, `role`, `assignedPlatforms`). |
 | `GET` | `/v1/admin/staff` | `super_admin` | Lists all staff accounts and assigned platforms. |
 | `POST` | `/v1/admin/staff` | `super_admin` | Creates a new staff user (`super_admin`, `platform_admin`, `maintainer`, or `support`). |
@@ -92,14 +99,15 @@ Protected routes enforce an in-memory sliding-window rate limiter keyed by `(pla
 
 All endpoints below require Platform Client context (`requirePlatformClient`) and strict `platformId` tenant isolation.
 
-### 4.1 User Authentication & Profile
+### 4.1 Platform Status, User Authentication & Profile
 | Method | Path | Auth / Limits | Request / Notes |
 | :--- | :--- | :--- | :--- |
-| `POST` | `/v1/auth/register` | Rate limit `12/m`, Turnstile | Body: `{ email, username, password, displayName?, referralCode?, demographics?, turnstileToken? }`. Creates user, evaluates risk telemetry, issues access JWT (`accessToken`) + 14-day `refreshToken`. |
-| `POST` | `/v1/auth/login` | Rate limit `25/m`, Turnstile | Body: `{ email, password, turnstileToken? }`. Records security event, check-in, and issues `{ user, accessToken, refreshToken }`. |
-| `POST` | `/v1/auth/refresh` | Rate limit `30/m` | Body: `{ refreshToken }`. Rotates/validates refresh token and issues new `{ accessToken, refreshToken }`. Frontend client uses single-flight retry on `401` before session invalidation. |
-| `POST` | `/v1/auth/logout` | User Bearer | Body: `{ refreshToken? }`. Revokes matching user session refresh token and clears in-memory session tokens. |
-| `GET` | `/v1/me` | User Bearer | Returns full hydrated `UserProfile` (resolved feature display settings, rates, boost schedule, level/XP progression, and profile completeness). |
+| `GET` | `/v1/platform/status` | Public (optional User Bearer) | Exempt from active maintenance block. Returns `{ phase: "normal" \| "grace_period" \| "active", message, graceEndsAt, activeAt, serverNow, bypassed }`. |
+| `POST` | `/v1/auth/register` | Rate limit `12/m`, Turnstile, Maintenance Guard | Body: `{ email, username, password, displayName?, referralCode?, demographics?, turnstileToken? }`. Blocked by `allowRegistration: false` (`403 REGISTRATION_DISABLED`) or maintenance (`503 PLATFORM_MAINTENANCE`). Creates user, evaluates risk telemetry, issues access JWT (`accessToken`) + 14-day `refreshToken`. |
+| `POST` | `/v1/auth/login` | Rate limit `25/m`, Turnstile | Body: `{ email, password, turnstileToken? }`. Blocked by `allowLogin: false` (`403 LOGIN_DISABLED`) or maintenance for non-bypass users (`503 PLATFORM_MAINTENANCE`, checked after credential verification). Records security event, check-in, and issues `{ user, accessToken, refreshToken }`. |
+| `POST` | `/v1/auth/refresh` | Rate limit `30/m` | Exempt from active maintenance block so logged-in sessions remain valid. Body: `{ refreshToken }`. Rotates/validates refresh token and issues new `{ accessToken, refreshToken }`. Blocked when `allowLogin: false` (`403 LOGIN_DISABLED`). Frontend client uses single-flight retry on `401` before session invalidation. |
+| `POST` | `/v1/auth/logout` | User Bearer | Exempt from active maintenance block. Body: `{ refreshToken? }`. Revokes matching user session refresh token and clears in-memory session tokens. |
+| `GET` | `/v1/me` | User Bearer | Returns full hydrated `UserProfile` (resolved feature display settings, rates, boost schedule, level/XP progression, onboarding flags, and profile completeness). |
 | `PATCH` | `/v1/me` | User Bearer, `30/m` | Updates `{ displayName?, location?, demographics? }`, recalculates `profileCompletenessPct`, evaluates profile-completion perks, and returns updated `UserProfile`. |
 
 ### 4.2 Ledger, Analytics, Levels & Payouts
@@ -108,9 +116,9 @@ All endpoints below require Platform Client context (`requirePlatformClient`) an
 | `GET` | `/v1/ledger` | User Bearer | Returns last `50` user ledger transactions (`tx_type`, `amount`, `xp_delta`, `balance_after`, `metadata`, `created_at`). |
 | `GET` | `/v1/analytics` | User Bearer | Optional `?range=7d\|30d\|90d\|all` (alias `days`). Returns user survey funnel, earnings by source, engagement/streak metrics, `dailySeries`, and `arena` (`ArenaAnalyticsSlot`: `status`, `matchesPlayed`, `settledMatches`, `wins`, `losses`, `draws`, `winRatePct`, `totalWageredP`, `totalPayoutP`, `netP`, `totalXpWon`, `avgRank`, `bestRank`, `avgScore`, `bestScore`, `byFormat`, `tileBlitz` telemetry, and `dailySeries`). |
 | `GET` | `/v1/levels` | User Bearer | Returns level curve configuration, Milestone Pass levels, user XP progress, unlocks, and claimable rewards. |
-| `POST` | `/v1/levels/:levelNumber/claim` | User Bearer | Body: `{ rewardId }`. Atomically claims a `manual_claim` level reward (currency or XP) with idempotency key protection and finance ledger sync. |
+| `POST` | `/v1/levels/:levelNumber/claim` | User Bearer, `20/m` | Body: `{ rewardId }`. Atomically claims a `manual_claim` level reward (currency or XP) with idempotency key protection and finance ledger sync. |
 | `GET` | `/v1/payouts` | User Bearer | Lists the current user's payout requests (`pending`, `approved`, `paid`, `rejected`). |
-| `POST` | `/v1/payouts` | User Bearer, `10/m`, Turnstile | Body: `{ method: "paypal" \| "bank" \| "crypto", destination, amount, turnstileToken? }`. Enforces `feature.payouts` gate (`403 PAYOUTS_UNAVAILABLE` when `disabled`/`hidden`, including during onboarding lock), validates minimums (with level payout-min discount), checks payout holds, atomically debits `payout_hold`, and queues payout. |
+| `POST` | `/v1/payouts` | User Bearer, `10/m`, Turnstile, Maintenance Guard | Body: `{ method: "paypal" \| "bank" \| "crypto", destination, amount, turnstileToken? }`. Blocked during maintenance grace/active for non-bypass users (`503 PLATFORM_MAINTENANCE`). Enforces `feature.payouts` gate (`403 PAYOUTS_UNAVAILABLE` when `disabled`/`hidden`, including during onboarding lock), validates minimums (with level payout-min discount), checks payout holds, atomically debits `payout_hold`, and queues payout. |
 
 ### 4.3 Internal Surveys (User Flow)
 | Method | Path | Auth / Limits | Request / Notes |
@@ -118,21 +126,21 @@ All endpoints below require Platform Client context (`requirePlatformClient`) an
 | `GET` | `/v1/internal-surveys` | User Bearer | Returns active eligible internal surveys filtered by platform/user targeting and prior completions. |
 | `GET` | `/v1/internal-surveys/:surveyId` | User Bearer | Returns full survey definition, ordered questions, screenout/quality metadata, and resume state. |
 | `POST` | `/v1/surveys/internal/:surveyId/check-step` | User Bearer, `60/m` | Body: `{ stepIndex, answers }`. Evaluates real-time screener/qualifier logic per step without final submission; supports partial screenout awards. |
-| `POST` | `/v1/surveys/internal/:surveyId/submit` | User Bearer, `20/m` | Body: `{ answers, elapsedMs?, screenoutAtStep? }`. Validates quality checks & quotas, credits reward + XP (or screenout compensation), fires auto-level rewards & finance ledger entries. |
+| `POST` | `/v1/surveys/internal/:surveyId/submit` | User Bearer, `20/m` | Body: `{ answers, elapsedMs?, screenoutAtStep? }`. Validates quality checks & quotas, credits reward + XP (or screenout compensation), fires auto-level rewards & finance ledger entries. Allowed during `grace_period` so active submissions finish cleanly. |
 
 ### 4.4 Challenge Arena (User Hub & Server-Authoritative Gameplay)
 | Method | Path | Auth / Limits | Request / Notes |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/v1/arena/overview` | User Bearer | Finalizes any expired `playing` entries first; returns `pPerGbp`, games, modes (including `modeFormat` and `targetScore`), tiers, joinable tournaments, user entries, legal docs, pending consents, and enriched `stats` (`matchesEntered`, `totalPrizesWonP`, `activeHeldEntriesP`, `winRatePct`, `totalXpWon`, `totalEntryFeesP`, `netP`, `bestScore`, `moveAccuracyPct`). |
 | `GET` | `/v1/arena/hall-of-fame` | User Bearer | Returns top-50 Arena Hall of Fame (`currencySymbol`, `entries`, `userRank`) ordered by `total_prizes_won_p DESC, total_xp_won DESC, wins DESC, best_score DESC`. Each entry includes `rank`, `userId`, `username`, `level`, `matchesPlayed`, `wins`, `winRatePct`, `totalPrizesWonP`, `totalXpWon`, `bestScore`, `bestMultiplier`, and `isUser`. |
-| `POST` | `/v1/arena/legal-accept` | User Bearer | Body: `{ docIds: string[] }`. Records versioned acceptance timestamps for Arena terms & game rules. |
+| `POST` | `/v1/arena/legal-accept` | User Bearer, `20/m` | Body: `{ docIds: string[] }`. Records versioned acceptance timestamps for Arena terms & game rules. |
 | `GET` | `/v1/arena/tournaments/:tournamentId/terms` | User Bearer | Returns ASA CAP Code `significantTerms` (itemized fee split, fixed P/XP prizes, milestones, refund policy, tie-breakers, `modeFormat`, `targetScore`, consent status) for a specific room. |
 | `GET` | `/v1/arena/tiers/:tierId/terms` | User Bearer | Same `significantTerms` preview for an entry tier (used when `autoSpawnEnabled` creates rooms on entry). |
-| `POST` | `/v1/arena/tournaments/:tournamentId/enter` | User Bearer, `20/m` | Body: `{ acceptedDocIds?: string[], idempotencyKey? }`. Validates governance pause, legal consent, daily/bracket caps, and balance; atomically holds fee in `arena_held` and creates entry. |
-| `POST` | `/v1/arena/tiers/:tierId/enter` | User Bearer, `20/m` | Body: `{ acceptedDocIds?: string[], idempotencyKey? }`. Joins an existing eligible room or auto-spawns a fresh room for the tier. |
-| `POST` | `/v1/arena/entries/:entryId/start` | User Bearer, `30/m` | Body: `{ clientEngineVersion? }`. Transitions entry `held -> playing`, verifies engine version parity, and issues deterministic seed, board config, server start/deadline timestamps, `modeFormat`, and `targetScore`. |
-| `POST` | `/v1/arena/entries/:entryId/checkpoint` | User Bearer, `120/m` | Body: `{ moves, clientEngineVersion? }`. Persists move log checkpoints during active play so disconnects/expired rooms retain achieved score. |
-| `POST` | `/v1/arena/entries/:entryId/submit` | User Bearer, `40/m` | Body: `{ moves?, clientReportedScore?, finishReason?: "completed" \| "leave_early" \| "disconnect" \| "timeout", clientEngineVersion? }`. Re-simulates moves deterministically on server, runs anti-cheat/interval checks, auto-settles immediately when `earlyCapBehavior === "settle_immediately"` or `solo_pve_ladder` (checking `targetScore`), awards independent `prizeAwardedP` and `xpAwarded`, and returns `{ entry, replay, leaderboard, tournamentSettled }`. |
+| `POST` | `/v1/arena/tournaments/:tournamentId/enter` | User Bearer, `20/m`, Maintenance Guard | Body: `{ acceptedDocIds?: string[], idempotencyKey? }`. Blocked during maintenance grace/active for non-bypass users (`503 PLATFORM_MAINTENANCE`). Validates governance pause, legal consent, daily/bracket caps, and balance; atomically holds fee in `arena_held` and creates entry. |
+| `POST` | `/v1/arena/tiers/:tierId/enter` | User Bearer, `20/m`, Maintenance Guard | Body: `{ acceptedDocIds?: string[], idempotencyKey? }`. Blocked during maintenance grace/active for non-bypass users (`503 PLATFORM_MAINTENANCE`). Joins an existing eligible room or auto-spawns a fresh room for the tier. |
+| `POST` | `/v1/arena/entries/:entryId/start` | User Bearer, `30/m` | Body: `{ clientEngineVersion? }`. Transitions entry `held -> playing`, verifies engine version parity, and issues deterministic seed, board config, server start/deadline timestamps, `modeFormat`, and `targetScore`. During maintenance `grace_period`, **unstarted (`held`)** entries are blocked (`503 PLATFORM_MAINTENANCE`) while already-`playing` entries can resume and finish. |
+| `POST` | `/v1/arena/entries/:entryId/checkpoint` | User Bearer, `120/m` | Body: `{ moves, clientEngineVersion? }`. Persists move log checkpoints during active play so disconnects/expired rooms retain achieved score. Allowed during `grace_period`. |
+| `POST` | `/v1/arena/entries/:entryId/submit` | User Bearer, `40/m` | Body: `{ moves?, clientReportedScore?, finishReason?: "completed" \| "leave_early" \| "disconnect" \| "timeout", clientEngineVersion? }`. Re-simulates moves deterministically on server, runs anti-cheat/interval checks, auto-settles immediately when `earlyCapBehavior === "settle_immediately"` or `solo_pve_ladder` (checking `targetScore`), awards independent `prizeAwardedP` and `xpAwarded`, and returns `{ entry, replay, leaderboard, tournamentSettled }`. Allowed during `grace_period`. |
 | `GET` | `/v1/arena/tournaments/:tournamentId/leaderboard` | User Bearer | Returns ranked tournament entries (`rank`, `entryId`, `userId`, `username`, `attemptNumber`, `status`, `score`, `peakMultiplier`, `elapsedMs`, `prizeAwardedP`, `xpAwarded`, `isCurrentUser`, `submittedAt`). |
 
 ---
@@ -143,27 +151,30 @@ Guarded by `requirePlatformContext` + `requireSS` (`platformId === "ss"`):
 
 | Method | Path | Auth / Limits | Description |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/v1/surveys` | User Bearer | Returns catalog surveys with user boost multiplier applied and profile targeting match metadata. |
-| `POST` | `/v1/surveys/:surveyId/complete` | User Bearer, `20/m` | Credits internal/catalog survey reward + XP, checks referral overlap & commission, triggers perk/level evaluations. |
+| `GET` | `/v1/surveys` | User Bearer | **Disabled (legacy simulated catalog):** Always returns `[]`. |
+| `POST` | `/v1/surveys/:surveyId/complete` | User Bearer | **Disabled:** Always returns `410 SIMULATED_SURVEYS_DISABLED`. |
 | `GET` | `/v1/perks` | User Bearer | Returns active gifts, polls, missions, and daily/streak perks with user progress/claim status. Supports cross-loop Survey ↔ Arena criteria (`total_earned`, `surveys_completed`, `survey_screenouts`, `perks_claimed`, `referrals_count`, `membership_days`, `user_level`, `chat_messages`, `profile_completeness`, plus 12 Arena metrics: `arena_matches_played`, `arena_matches_settled`, `arena_unique_formats`, `arena_wins`, `arena_podium_finishes`, `arena_prizes_won_p`, `arena_xp_won`, `arena_best_score`, `arena_peak_multiplier`, `arena_max_chain`, `arena_tiles_cleared`, `arena_move_accuracy_pct`) with `since_perk_start` / `lifetime` scopes and optional `requireCleanReplay` Fair Play Lock. Arena-linked missions also appear in the Arena tab's collapsible **Arena Challenges** card when both `section.arena` and `section.incentives` are enabled. |
-| `POST` | `/v1/perks/:perkId/claim` | User Bearer, `30/m` | Body: `{ value? }`. Claims a perk or records a poll vote, crediting currency + XP and recording finance pool deltas (exclusively from the `perks` pot). |
+| `POST` | `/v1/perks/:perkId/claim` | User Bearer, `25/m` | Body: `{ optionValue? }`. Claims a perk or records a poll vote (no Turnstile required), crediting currency + XP and recording finance pool deltas (exclusively from the `perks` pot). |
 | `GET` | `/v1/leaderboard` | User Bearer | Returns SocialSurveys global user XP/earnings leaderboard with current user rank. |
-| `GET` | `/v1/chat` | User Bearer | Returns recent global/chat room messages. |
-| `POST` | `/v1/chat` | User Bearer, `30/m` | Body: `{ body, room? }`. Enforces minimum chat level gate, rate limits, and posts sanitized message. |
-| `GET` | `/v1/callbacks/cpx` | CPX HMAC (`hash` / `secure_hash`) | Public S2S callback for CPX Research completions (`status=1` → `third_party_revenue`), screenouts (`type`/`event`/`status=screenout`, `status=3`, or `is_screenout=1` → `third_party_screenout`, supporting user credit, platform-only receivable, split, or zero-value log), and chargeback reversals (`status=2` → `third_party_reversal` + `survey_reversal`, capped at available balance with shortfall absorbed from `reserve`). Awards configurable flat XP via 4-tier Master → Provider inheritance (`global master` → `global provider override` → `platform master override` → `platform provider override`). Resolves platform share from explicit platform/gross params, `amount_usd` × `CPX_USD_TO_LOCAL_RATE`, or equal 50/50 fallback; verifies `CPX_POSTBACK_SECRET` MD5 signature before deduplication. |
+| `GET` | `/v1/chat` | User Bearer | Returns the last `50` non-deleted messages from the `global` chat room (oldest → newest). |
+| `POST` | `/v1/chat` | User Bearer, `20/m` | Body: `{ body }` (`1–280` chars, room hardcoded to `global`). Enforces `feature.chat` display gate (`403 FEATURE_DISABLED`), rate limit, and posts sanitized message. |
+| `GET` | `/v1/callbacks/cpx` | CPX HMAC (`hash` / `secure_hash`) | Public S2S callback (exempt from active maintenance blocking) for CPX Research completions (`status=1` → `third_party_revenue`), screenouts (`type`/`event`/`status=screenout`, `status=3`, or `is_screenout=1` → `third_party_screenout`, supporting user credit, platform-only receivable, split, or zero-value log), and chargeback reversals (`status=2` → `third_party_reversal` + `survey_reversal`, capped at available balance with shortfall absorbed from `reserve`). Awards configurable flat XP via 4-tier Master → Provider inheritance (`global master` → `global provider override` → `platform master override` → `platform provider override`). Resolves platform share from explicit platform/gross params, `amount_usd` × `CPX_USD_TO_LOCAL_RATE`, or equal 50/50 fallback; verifies `CPX_POSTBACK_SECRET` MD5 signature before deduplication. |
 
 ---
 
 ## 6. Core Admin & Studio APIs (`/v1/admin/*` — `coreAdminRouter`)
 
-Requires Staff Bearer JWT (`requireStaffAuth`) with RBAC roles (`super_admin`, `platform_admin`, `maintainer`, `support`) and assigned-platform enforcement.
+Requires Staff Bearer JWT (`requireStaffAuth`) with RBAC roles (`super_admin`, `platform_admin`, `maintainer`, `support`) and assigned-platform enforcement. Admin routes are never blocked by platform maintenance mode.
 
-### 6.1 Platforms, Gateway Keys & Global/Tenant Configs
+### 6.1 Platforms, Security, Maintenance, Gateway Keys & Configs
 | Method | Path | Min Role | Description |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/v1/admin/platforms` | Any Staff | Lists assigned platforms with active key counts and security mode. |
+| `GET` | `/v1/admin/platforms` | Any Staff | Lists assigned platforms with active key counts, access flags (`allowRegistration`, `allowLogin`, `sessionsRevokedAt`), onboarding flags, and maintenance summary (`maintenancePhase`, `maintenanceEnabled`, `maintenanceMessage`, `maintenanceGraceMinutes`, `maintenanceGraceEndsAt`, `maintenanceActiveAt`). |
 | `POST` | `/v1/admin/platforms` | `super_admin` | Registers a new platform tenant and initializes treasury, level config, and Arena defaults. |
-| `PATCH` | `/v1/admin/platforms/:platformId/security` | `super_admin` | Updates `{ accessMode, requireTurnstile, rateLimitRpm }`. Enforces at least one active key before enabling `strict_gateway`. |
+| `PATCH` | `/v1/admin/platforms/:platformId/security` | `super_admin` | Updates `{ accessMode?, requireTurnstile?, rateLimitRpm?, allowRegistration?, allowLogin? }`. Enforces at least one active key before enabling `strict_gateway`. |
+| `GET` | `/v1/admin/platforms/:platformId/maintenance` | Any Staff | Returns full maintenance state (`enabled`, `phase`, `message`, `graceMinutes`, `graceEndsAt`, `activeAt`, `serverNow`) and resolved `bypassUsers`. |
+| `PATCH` | `/v1/admin/platforms/:platformId/maintenance` | `super_admin` | Body: `{ enabled?, activateNow?, graceMinutes? (0–60), message?, addBypassUserId?, removeBypassUserId?, bypassUserIds? }`. Enabling starts the grace countdown (`0` = instant active). Turning off is instant and shifts unsettled Arena room deadlines by exact active downtime, returning `shiftedRoomsCount` & `downtimeSeconds`. |
+| `POST` | `/v1/admin/platforms/:platformId/revoke-sessions` | `super_admin` | Emergency session killswitch: updates `sessions_revoked_at` and revokes all active `user_sessions` refresh tokens for the platform. Returns `{ platformId, sessionsRevokedAt, revokedSessionCount, message }`. |
 | `GET` | `/v1/admin/platforms/:platformId/api-keys` | `super_admin` | Lists platform gateway API keys (prefix, label, status, expiry, last used). |
 | `POST` | `/v1/admin/platforms/:platformId/api-keys` | `super_admin` | Generates a new HMAC gateway secret (`sk_live_...` shown once in response) encrypted at rest. |
 | `DELETE` | `/v1/admin/platforms/:platformId/api-keys/:keyId` | `super_admin` | Revokes a platform gateway API key. |
@@ -173,10 +184,10 @@ Requires Staff Bearer JWT (`requireStaffAuth`) with RBAC roles (`super_admin`, `
 | `PUT` | `/v1/admin/configs/:platformId` | `maintainer`+ | Sets platform-specific `features` and/or `rates` overrides. |
 | `DELETE` | `/v1/admin/configs/:platformId/:key` | `maintainer`+ | Resets a platform config key back to Global Sync. |
 
-### 6.2 Users, Risk/Fraud Telemetry, Perks, Levels, Surveys & Payouts
+### 6.2 Users, Risk/Fraud Telemetry, Perks, Levels, Surveys, Onboarding & Payouts
 | Method | Path | Min Role | Description |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/v1/admin/:platformId/users` | Any Staff | Searches/lists users with balance, level, override flags, and risk summary. |
+| `GET` | `/v1/admin/:platformId/users` | Any Staff | Case-insensitive PostgreSQL-safe search/list (`?q=`) returning users with balance, level, override flags, and risk summary (max `100`). |
 | `GET` | `/v1/admin/:platformId/users/:userId` | Any Staff | Returns user detail, resolved config, security events, risk signals, and recent ledger entries. |
 | `PATCH` | `/v1/admin/:platformId/users/:userId/risk` | `maintainer`+ | Applies staff risk actions (`clear_hold`, `watchlist`, `block`, `unblock`, `payout_hold`, `resolve_signals`). |
 | `PUT` | `/v1/admin/:platformId/users/:userId/overrides` | `maintainer`+ | Saves per-user feature/display/rate overrides. |
@@ -187,8 +198,11 @@ Requires Staff Bearer JWT (`requireStaffAuth`) with RBAC roles (`super_admin`, `
 | `GET` / `PUT` | `/v1/admin/:platformId/levels` | Any Staff (`GET`) / `maintainer`+ | Reads or saves XP curve parameters and level definitions (rewards, unlocks, rate bonuses). |
 | `GET` | `/v1/admin/:platformId/payouts` | Any Staff | Lists platform payout queue filtered by status. |
 | `PATCH` | `/v1/admin/:platformId/payouts/:payoutId` | `platform_admin`+ | Transitions payout (`approve`, `pay`, `reject`); `reject` automatically refunds held amount back to user wallet. |
-| `GET` / `POST` / `PATCH` / `DELETE` | `/v1/admin/:platformId/surveys(/:surveyId)` | Any Staff (`GET`) / `maintainer`+ | Full CRUD for catalog/featured surveys and targeting rules. |
+| `GET` / `POST` / `PATCH` / `DELETE` | `/v1/admin/:platformId/surveys(/:surveyId)` | Any Staff (`GET`) / `maintainer`+ | **Disabled (legacy simulated catalog):** `GET` returns `[]`; `POST`/`PATCH`/`DELETE` return `410 SIMULATED_SURVEYS_DISABLED`. |
 | `GET` / `POST` / `PATCH` / `DELETE` | `/v1/admin/:platformId/internal-surveys(/:surveyId)` | Any Staff (`GET`) / `maintainer`+ | Full CRUD for Internal Survey Studio; includes `GET .../responses` and `POST .../seed-samples` (`super_admin`). |
+| `GET` | `/v1/admin/:platformId/onboarding` | Any Staff | Returns `{ onboardingEnabled, onboardingSurveyId, onboardingFundingSource, onboardingSurvey }` for the platform. |
+| `PATCH` | `/v1/admin/:platformId/onboarding` | `maintainer`+ | Updates mandatory onboarding survey configuration (`onboardingEnabled`, `onboardingSurveyId`, `onboardingFundingSource`: `perks_pool \| surveys_pool \| reserve_pool \| master_balance`). |
+| `POST` | `/v1/admin/:platformId/onboarding/seed-default` | `maintainer`+ | Seeds a default onboarding survey and enables mandatory onboarding for the platform. |
 
 ### 6.3 Finance, Analytics & Audit Logs
 | Method | Path | Min Role | Description |
@@ -244,9 +258,16 @@ Environment configuration (`server/env.ts`) and startup Test-DB hydration (`serv
 | `GET` `/v1/admin/system/env-status` | Staff Bearer (`admin`) | Returns active `appEnv`, `devSeedsEnabled`, `mirrorExportAllowed`, `databaseEngine`, `mirrorConfig` (`configured`, `targetHost`, `hasSecret`), and `mirrorStatus` (`state`, `sourceHost`, `lastAttemptAt`, `tablesSynced`, `rowsSynced`, `note`). |
 | `POST` `/v1/system/arena-sweep` | Core Scope + `X-Sweep-Secret` | Scheduled Arena sweep hook for scale-to-zero hosting (e.g. Cloud Scheduler). Body: `{ platformId?: string }` (omit or `"all"` for all active platforms). Fails closed with `503 SWEEP_SECRET_NOT_CONFIGURED` if `ARENA_SWEEP_SECRET` is `< 16` chars, and `403 INVALID_SWEEP_SECRET` on constant-time mismatch. |
 | `ARENA_SWEEP_SECRET` | `>= 16` char Shared Secret | Authenticates `X-Sweep-Secret` on `POST /v1/system/arena-sweep`. |
-| `JWT_SECRET` | `>= 16` char Persistent Secret | Required in `test`/`live` so server restarts preserve sessions and decryption of stored `platform_api_keys` (warns on startup if unset outside `local`). |
+| `JWT_SECRET` | `>= 16` char Persistent Secret | **Fatal startup requirement in `APP_ENV=live`** (`assertProductionSecurityConfig()`). Required in `test`/`live` so restarts preserve sessions and decryption of stored `platform_api_keys`. |
+| `DATABASE_URL` | PostgreSQL Connection String | Production PostgreSQL (e.g. Neon) connection string; leave blank locally to use embedded SQLite. |
+| `ADMIN_BOOTSTRAP_PASSCODE` | Optional Server Secret | Gates first-run `POST /v1/staff/bootstrap` super-admin creation. |
+| `ADMIN_APP_URL` | Optional Origin | Additional Admin UI origin added to the strict `live` CORS allowlist. |
+| `PLATFORM_KEY_MASTER_SECRET` | Server Secret | Encrypts platform gateway HMAC secrets at rest (derives from `JWT_SECRET` if unset). |
+| `IP_HASH_SALT` | Server Secret | Salt for HMAC hashing user IP telemetry for fraud clustering (derives from `JWT_SECRET` if unset). |
+| `TURNSTILE_SECRET_KEY` / `VITE_TURNSTILE_SITE_KEY` | Optional Cloudflare Turnstile | Server secret and public site key for bot verification on Auth and Payout forms. |
 | `CPX_POSTBACK_SECRET` | Shared Secret | Shared secret from CPX Research dashboard used to verify MD5 `hash`/`secure_hash` on `GET /v1/callbacks/cpx`. |
 | `CPX_USD_TO_LOCAL_RATE` | Optional Numeric Config | Optional points-per-1-USD conversion rate so `GET /v1/callbacks/cpx` calculates exact platform share from `amount_usd`. |
 | `SERVE_STATIC` | API Container Flag | Set to `false` on standalone API-only deployments (`ci-deploy.yml`) so Express serves strictly `/v1/*`; defaults to `true` in `Dockerfile` so full-stack Cloud Run deploys serve the built SPA. |
-| `VITE_APP_TARGET` | Frontend Build Flag | `all` (default in AI Studio/local) \| `user` (locks out & lazy-excludes Admin UI, hides Staff Portal link) \| `admin` (boots straight into `AdminConsole` at `/` with Back/Exit hidden). |
+| `VITE_APP_TARGET` | Frontend Build Flag | `all` (default in AI Studio/local) \| `landing` (marketing shell only) \| `user` (locks out & lazy-excludes Admin UI, hides Staff Portal link) \| `admin` (boots straight into `AdminConsole` at `/` with Back/Exit hidden). |
+| `VITE_APP_URL` / `VITE_HIDE_ADMIN_LINK` | Frontend Build Flags | Destination app URL for standalone `landing` builds; set `VITE_HIDE_ADMIN_LINK=true` to hide the footer Staff Portal link on public user builds. |
 

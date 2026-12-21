@@ -8,6 +8,7 @@ import { createPortal } from 'react-dom';
 import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import { ApiError, dataService, UserProfile } from './services/dataService';
 import { RESPONSES } from './constants';
+import { APP_VERSION } from './version';
 import { Perk, type InternalSurveySubmitResult, type InternalSurveySummary, type PlatformMaintenanceStatus } from './types';
 import Header from './components/Header';
 import BottomNav from './components/BottomNav';
@@ -71,6 +72,20 @@ const LANDING_APP_ORIGIN = (() => {
     return `https://app.${baseDomain}`;
   }
   return 'https://app.socialsurvey.co.uk';
+})();
+const LANDING_SITE_URL = (() => {
+  if (!IS_USER_ONLY) return '/';
+  if (typeof window !== 'undefined') {
+    const host = window.location.hostname.toLowerCase();
+    const baseDomain = 'socialsurvey.co.uk';
+    if (host === `app-test.${baseDomain}` || host.startsWith('app-test.')) {
+      return `https://test.${baseDomain}`;
+    }
+    if (host === `app.${baseDomain}` || host.startsWith('app.')) {
+      return `https://${baseDomain}`;
+    }
+  }
+  return IS_TEST_DEPLOYMENT ? 'https://test.socialsurvey.co.uk' : 'https://socialsurvey.co.uk';
 })();
 
 export default function App() {
@@ -268,7 +283,7 @@ export default function App() {
   };
 
   const refreshMaintenanceStatus = async (manual = false) => {
-    if (IS_ADMIN_ONLY || isAdminView) return;
+    if (IS_ADMIN_ONLY || isAdminView || IS_LANDING_ONLY) return;
     if (manual) setCheckingMaintenance(true);
     try {
       const next = await dataService.getPlatformStatus();
@@ -282,7 +297,7 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (IS_ADMIN_ONLY || isAdminView) return;
+    if (IS_ADMIN_ONLY || isAdminView || IS_LANDING_ONLY) return;
     dataService.setOnPlatformMaintenance((incoming) => {
       setMaintenanceStatus((prev) => ({
         phase: incoming.phase || 'active',
@@ -298,7 +313,7 @@ export default function App() {
   }, [isAdminView]);
 
   useEffect(() => {
-    if (IS_ADMIN_ONLY || isAdminView) return;
+    if (IS_ADMIN_ONLY || isAdminView || IS_LANDING_ONLY) return;
     void refreshMaintenanceStatus();
     const timer = setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
@@ -613,6 +628,17 @@ export default function App() {
           onAuthClick={() => openAuth('login')}
           onRegisterClick={() => openAuth('register')}
           onLogoutClick={handleLogout}
+          onLogoClick={
+            user && !isMaintBlockingUser
+              ? () => {
+                  const mainSection = effectiveSections.includes('surveys')
+                    ? 'surveys'
+                    : (effectiveSections[0] ?? 'surveys');
+                  navigateToSection(mainSection);
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }
+              : undefined
+          }
         />
 
         {IS_LANDING_ONLY ? (
@@ -976,10 +1002,10 @@ export default function App() {
           )}
 
         <footer className="mt-12 mb-6 text-[0.7rem] text-gray-500 flex items-center gap-2">
-          <span>V2.0 Core API</span>
+          <span className="font-mono">{APP_VERSION}</span>
           <span className="text-gray-700">|</span>
-          <a href="/" className="hover:text-white transition-colors">
-            &copy; 2026 Painsolve
+          <a href={LANDING_SITE_URL} className="hover:text-white transition-colors">
+            &copy; 2026 SocialSurveys
           </a>
           {!HIDE_ADMIN_LINK && (
             <>

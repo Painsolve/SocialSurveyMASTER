@@ -15,6 +15,7 @@ interface HeaderProps {
   onAuthClick?: () => void;
   onRegisterClick?: () => void;
   onLogoutClick?: () => void;
+  onLogoClick?: () => void;
 }
 
 export default function Header({
@@ -30,6 +31,7 @@ export default function Header({
   onAuthClick,
   onRegisterClick,
   onLogoutClick,
+  onLogoClick,
 }: HeaderProps) {
   const canOpenPayouts = !hidePayoutTrigger && Boolean(onBalanceClick);
 
@@ -41,15 +43,29 @@ export default function Header({
           : 'w-full px-2.5 sm:px-0 sm:w-[92%] max-w-[1100px] flex justify-between items-center py-3 sm:py-5 gap-3'
       }
     >
-      <div
-        className={`font-extrabold uppercase shrink-0 ${
-          centerNav
-            ? 'text-base md:text-sm lg:text-base xl:text-lg tracking-[2px] md:tracking-[1.5px] xl:tracking-[2px] md:justify-self-start'
-            : 'text-base sm:text-lg tracking-[2px]'
-        }`}
-      >
-        SOCIAL<span className="text-[#eb008b]">SURVEYS</span>
-      </div>
+      {isAuthenticated && onLogoClick ? (
+        <button
+          type="button"
+          onClick={onLogoClick}
+          className={`font-extrabold uppercase shrink-0 text-left hover:opacity-85 transition-opacity cursor-pointer ${
+            centerNav
+              ? 'text-base md:text-sm lg:text-base xl:text-lg tracking-[2px] md:tracking-[1.5px] xl:tracking-[2px] md:justify-self-start'
+              : 'text-base sm:text-lg tracking-[2px]'
+          }`}
+        >
+          SOCIAL<span className="text-[#eb008b]">SURVEYS</span>
+        </button>
+      ) : (
+        <div
+          className={`font-extrabold uppercase shrink-0 ${
+            centerNav
+              ? 'text-base md:text-sm lg:text-base xl:text-lg tracking-[2px] md:tracking-[1.5px] xl:tracking-[2px] md:justify-self-start'
+              : 'text-base sm:text-lg tracking-[2px]'
+          }`}
+        >
+          SOCIAL<span className="text-[#eb008b]">SURVEYS</span>
+        </div>
+      )}
 
       {centerNav && (
         <div className="contents md:flex md:justify-center md:justify-self-center md:min-w-0">
