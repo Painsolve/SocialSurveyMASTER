@@ -1,6 +1,6 @@
 # Deployment Guide — 1 Repo, 2 Branches, 8 Targets
 
-> **App Version:** `v0.1.0.22` · **Last Audited:** `2026-12-22`
+> **App Version:** `v0.1.0.23` · **Last Audited:** `2026-12-22`
 
 One source of truth (edited in AI Studio, synced to GitHub) automatically powers **Test** and **Live**, each split into 4 independent deployments (**8 targets total**):
 
@@ -48,7 +48,7 @@ Set `min-instances = 0` and request-based billing in `europe-west1` (Tier 1 regi
 | `ADMIN_APP_URL` | optional | `live-admin-ui` origin |
 | `DATABASE_URL` | Test PostgreSQL URL | Live PostgreSQL URL *(required)* |
 
-> **Important:** PostgreSQL is selected automatically whenever `DATABASE_URL` is set (schema in `server/schema.pg.sql` + safe startup migrations). Embedded SQLite (`.data/core_api.db`) is strictly a local/fallback database when `DATABASE_URL` is blank. Because `assertProductionSecurityConfig()` currently enforces `JWT_SECRET` in `APP_ENV=live` but does **not** yet reject a blank `DATABASE_URL`, confirm `DATABASE_URL` is explicitly set in every Cloud Run service before deploying.
+> **Important:** PostgreSQL is selected automatically whenever `DATABASE_URL` is set (schema in `server/schema.pg.sql` + safe startup migrations). Embedded SQLite (`.data/core_api.db`) is strictly a local/test fallback when `DATABASE_URL` is blank. In `APP_ENV=live`, both `assertProductionSecurityConfig()` (startup) and `getSqliteDb()` (runtime) fail fast if `DATABASE_URL` is missing, so live deployments can never silently fall back to SQLite.
 >
 > **Account Seeding Note:** Automatic `1000 P` starter balance grants on user registration are disabled across all environments (`local`, `test`, and `live`). `ALLOW_DEV_SEEDS` only governs dev treasury prefills in non-`live` environments.
 

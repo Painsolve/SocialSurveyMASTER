@@ -78,6 +78,11 @@ function createPostgresPool(): pg.Pool {
 }
 
 function getSqliteDb(): DatabaseSync {
+  if (process.env.APP_ENV?.trim().toLowerCase() === 'live') {
+    throw new Error(
+      'DATABASE_URL is required when APP_ENV=live. Embedded SQLite is strictly disabled in live mode.'
+    );
+  }
   if (sqliteDb) return sqliteDb;
   const DATA_DIR = path.resolve(process.cwd(), '.data');
   if (!fs.existsSync(DATA_DIR)) {

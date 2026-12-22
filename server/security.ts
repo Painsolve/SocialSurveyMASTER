@@ -15,10 +15,17 @@ const JWT_SIGNING_SECRET = hasConfiguredJwtSecret
 
 export function assertProductionSecurityConfig(): void {
   const appEnv = process.env.APP_ENV?.trim().toLowerCase() || 'local';
-  if (appEnv === 'live' && !hasConfiguredJwtSecret) {
-    throw new Error(
-      'JWT_SECRET (>= 16 chars) is required when APP_ENV=live so sessions and encrypted platform secrets persist across restarts.'
-    );
+  if (appEnv === 'live') {
+    if (!hasConfiguredJwtSecret) {
+      throw new Error(
+        'JWT_SECRET (>= 16 chars) is required when APP_ENV=live so sessions and encrypted platform secrets persist across restarts.'
+      );
+    }
+    if (!process.env.DATABASE_URL?.trim()) {
+      throw new Error(
+        'DATABASE_URL is required when APP_ENV=live. Refusing to fall back to embedded SQLite in live mode.'
+      );
+    }
   }
 }
 

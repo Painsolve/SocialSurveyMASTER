@@ -1,6 +1,6 @@
 # Platform & Core API Documentation
 
-> **App Version:** `v0.1.0.22` · **Last Audited:** `2026-12-22`
+> **App Version:** `v0.1.0.23` · **Last Audited:** `2026-12-22`
 
 Complete reference for the multi-tenant Core API, Platform User/Gameplay endpoints, SocialSurveys (`ss`) routes, Server-to-Server callbacks, and Staff Admin Studio APIs.
 
@@ -286,7 +286,7 @@ Environment configuration (`server/env.ts`) and startup Test-DB hydration (`serv
 | `POST` `/v1/system/arena-sweep` | Core Scope + `X-Sweep-Secret` | Scheduled Arena sweep hook for scale-to-zero hosting (e.g. Cloud Scheduler). Body: `{ platformId?: string }` (omit or `"all"` for all active platforms). Fails closed with `503 SWEEP_SECRET_NOT_CONFIGURED` if `ARENA_SWEEP_SECRET` is `< 16` chars, and `403 INVALID_SWEEP_SECRET` on constant-time mismatch. |
 | `ARENA_SWEEP_SECRET` | `>= 16` char Shared Secret | Authenticates `X-Sweep-Secret` on `POST /v1/system/arena-sweep`. |
 | `JWT_SECRET` | `>= 16` char Persistent Secret | **Fatal startup requirement in `APP_ENV=live`** (`assertProductionSecurityConfig()`). Required in `test`/`live` so restarts preserve sessions and decryption of stored `platform_api_keys`. |
-| `DATABASE_URL` | PostgreSQL Connection String | PostgreSQL connection string (active on `test` and required on `live`); leave blank only in local dev to use embedded SQLite (`.data/core_api.db`). Transactions use `BEGIN`/`COMMIT`/`ROLLBACK` with nested `SAVEPOINT`s on PostgreSQL and serialized `BEGIN IMMEDIATE` on SQLite. *Note:* `assertProductionSecurityConfig()` does not yet throw if `DATABASE_URL` is omitted in `APP_ENV=live` — ensure `DATABASE_URL` is explicitly configured in Cloud Run. |
+| `DATABASE_URL` | PostgreSQL Connection String | **Fatal startup requirement in `APP_ENV=live`** (`assertProductionSecurityConfig()` and `getSqliteDb()`). Active on `test` and required on `live`; leave blank only in local dev to use embedded SQLite (`.data/core_api.db`). Transactions use `BEGIN`/`COMMIT`/`ROLLBACK` with nested `SAVEPOINT`s on PostgreSQL and serialized `BEGIN IMMEDIATE` on SQLite. |
 | `ADMIN_BOOTSTRAP_PASSCODE` | Optional Server Secret | Gates first-run `POST /v1/staff/bootstrap` super-admin creation. |
 | `ADMIN_APP_URL` | Optional Origin | Additional Admin UI origin added to the strict `live` CORS allowlist. |
 | `PLATFORM_KEY_MASTER_SECRET` | Server Secret | Encrypts platform gateway HMAC secrets at rest (derives from `JWT_SECRET` if unset). |
