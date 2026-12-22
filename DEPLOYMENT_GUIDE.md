@@ -1,5 +1,7 @@
 # Deployment Guide — 1 Repo, 2 Branches, 8 Targets
 
+> **App Version:** `v0.1.0.22` · **Last Audited:** `2026-12-22`
+
 One source of truth (edited in AI Studio, synced to GitHub) automatically powers **Test** and **Live**, each split into 4 independent deployments (**8 targets total**):
 
 | Target | `main` branch (`APP_ENV=test`) | `live` branch (`APP_ENV=live`) | Hosting |
@@ -34,7 +36,7 @@ Set `min-instances = 0` and request-based billing in `europe-west1` (Tier 1 regi
 | :--- | :--- | :--- |
 | `APP_ENV` | `test` | `live` |
 | `SERVE_STATIC` | `false` | `false` |
-| `ALLOW_DEV_SEEDS` | `false` *(or `true`)* | ignored (always off) |
+| `ALLOW_DEV_SEEDS` | `false` *(treasury prefills only)* | ignored (always off) |
 | `JWT_SECRET` | unique `>= 16` char secret | unique `>= 16` char secret |
 | `PLATFORM_KEY_MASTER_SECRET` | unique secret | unique secret |
 | `IP_HASH_SALT` | unique secret | unique secret |
@@ -44,9 +46,11 @@ Set `min-instances = 0` and request-based billing in `europe-west1` (Tier 1 regi
 | `ADMIN_BOOTSTRAP_PASSCODE` | optional | recommended |
 | `APP_URL` | `test-user-ui` origin | `live-user-ui` origin (or comma-separated origins) |
 | `ADMIN_APP_URL` | optional | `live-admin-ui` origin |
-| `DATABASE_URL` | Test PostgreSQL URL | Live PostgreSQL URL |
+| `DATABASE_URL` | Test PostgreSQL URL | Live PostgreSQL URL *(required)* |
 
-> **Important:** PostgreSQL is selected automatically whenever `DATABASE_URL` is set (schema in `server/schema.pg.sql` + safe startup migrations). Embedded SQLite (`.data/core_api.db`) is only used locally when `DATABASE_URL` is blank.
+> **Important:** PostgreSQL is selected automatically whenever `DATABASE_URL` is set (schema in `server/schema.pg.sql` + safe startup migrations). Embedded SQLite (`.data/core_api.db`) is strictly a local/fallback database when `DATABASE_URL` is blank. Because `assertProductionSecurityConfig()` currently enforces `JWT_SECRET` in `APP_ENV=live` but does **not** yet reject a blank `DATABASE_URL`, confirm `DATABASE_URL` is explicitly set in every Cloud Run service before deploying.
+>
+> **Account Seeding Note:** Automatic `1000 P` starter balance grants on user registration are disabled across all environments (`local`, `test`, and `live`). `ALLOW_DEV_SEEDS` only governs dev treasury prefills in non-`live` environments.
 
 ### Landing UI (`test-landing-ui` and `live-landing-ui`)
 Static host building `npm run build` → `dist/` (pure static, **zero API calls** and no `VITE_API_BASE_URL` needed, so it can move between static hosts freely):
@@ -96,7 +100,7 @@ MIRROR_SYNC_SECRET=<same value as test-api>
 
 ## 5. Activating GitHub Actions Auto-Deploy
 
-`.github/workflows/ci-deploy.yml` runs `lint` + both split UI builds immediately on every push/PR to `main` or `live`.
+`.github/workflows/ci-deploy.yml` runs `npm run lint` plus all three split UI builds (`user`, `landing`, `admin`) in `verify` on every push/PR to `main` or `live`. When `DEPLOY_ENABLED=true`, push runs trigger `deploy-api`, `deploy-user-ui`, and `deploy-admin-ui` (connect `landing-ui` directly to your static host or add a matching deploy job if needed).
 
 To turn on the deploy jobs once GCP & your static hosts are created:
 1. In GitHub **Settings → Environments**, create **`test`** and **`live`**.
