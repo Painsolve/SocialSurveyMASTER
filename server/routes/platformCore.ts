@@ -2,12 +2,13 @@ import crypto from 'node:crypto';
 import { Router, type NextFunction, type Response } from 'express';
 import { db } from '../db.ts';
 import { resolveConfigForUser } from '../configResolver.ts';
-import { executeAtomicLedgerMutation, grantDevStarterBalance } from '../ledger.ts';
+import { executeAtomicLedgerMutation } from '../ledger.ts';
 import { recordPlatformFinanceEvent } from '../finance.ts';
 import { getUserAnalyticsSnapshot } from '../analytics.ts';
 import {
   buildMilestonePassForUser,
   computeLevelStateForXp,
+  countClaimableLevelRewards,
   ensurePlatformLevelConfig,
   getPlatformLevelDefinitions,
   recordLevelRewardClaim,
@@ -41,7 +42,7 @@ import {
   checkpointArenaEntrySession,
   enterArenaTierOrOpenRoom,
   enterArenaTournamentCore,
-  getTournamentLeaderboard,
+  getTournamentLeaderboardWithMeta,
   getTournamentTermsForUser,
   getArenaHallOfFame,
   getUserArenaOverview,
@@ -67,6 +68,12 @@ import {
   enforceActiveMaintenance,
   extractOptionalUserId,
 } from '../maintenance.ts';
+import { checkTextAgainstBlocklist, validateUsernameFormat } from '../moderation.ts';
+import {
+  AlphaFeedbackError,
+  getUserAlphaFeedbackStatus,
+  submitAlphaFeedback,
+} from '../alphaFeedback.ts';
 
 export const platformCoreRouter = Router();
 
@@ -126,6 +133,9 @@ async function buildUserResponse(platformId: string, userRow: Record<string, unk
   const onboardingCompleted = onboardingActive ? Boolean(userRow.onboarding_completed ?? 1) : true;
   const onboardingRequired = onboardingActive && !onboardingCompleted;
   const onboardingSurveyId = onboardingActive ? (platRow?.onboarding_survey_id ?? null) : null;
+  const claimableLevelRewardsCount = onboardingRequired
+    ? 0
+    : await countClaimableLevelRewards(platformId, userId, effectiveLevel);
 
   const displaySettings = onboardingRequired
     ? {
@@ -146,7 +156,7 @@ async function buildUserResponse(platformId: string, userRow: Record<string, unk
   return {
     id: userId,
     platformId,
-    name: String(userRow.display_name),
+    name: String(userRow.username),
     username: String(userRow.username),
     email: String(userRow.email),
     location: String(userRow.location ?? ''),
@@ -154,6 +164,7 @@ async function buildUserResponse(platformId: string, userRow: Record<string, unk
     xp,
     level: effectiveLevel,
     levelProgress,
+    claimableLevelRewardsCount,
     income: demographics.income || 'Prefer not to say',
     hobbies: demographics.hobbies,
     demographics,
@@ -207,29 +218,55 @@ platformCoreRouter.post(
   async (req: RequestWithContext, res, next) => {
     try {
       const platformId = req.platformId!;
-      const { email, password, username, displayName, referralCode, demographics: initialDemoInput } = req.body ?? {};
+      const { email, password, username, referralCode, demographics: initialDemoInput } = req.body ?? {};
 
       if (
         typeof email !== 'string' ||
         !email.includes('@') ||
         typeof password !== 'string' ||
-        password.length < 6 ||
-        typeof username !== 'string' ||
-        username.trim().length < 3
+        password.length < 6
       ) {
         return sendError(
           res,
           req,
           400,
           'INVALID_INPUT',
-          'Valid email, username (3+ chars), and password (6+ chars) are required.'
+          'Valid email and password (6+ chars) are required.'
         );
       }
 
+      const usernameCheck = validateUsernameFormat(username);
+      if ('code' in usernameCheck) {
+        return sendError(res, req, 400, usernameCheck.code, usernameCheck.message);
+      }
+
       const normalizedEmail = email.trim().toLowerCase();
-      const cleanUsername = username.trim();
-      const cleanDisplayName =
-        typeof displayName === 'string' && displayName.trim() ? displayName.trim() : cleanUsername;
+      const cleanUsername = usernameCheck.username;
+      const cleanDisplayName = cleanUsername;
+
+      const moderationCheck = await checkTextAgainstBlocklist(cleanUsername);
+      if (moderationCheck.blocked) {
+        return sendError(
+          res,
+          req,
+          400,
+          'USERNAME_NOT_ALLOWED',
+          'That username is not allowed. Please choose another.'
+        );
+      }
+
+      const existingUsername = await db
+        .prepare(`SELECT id FROM platform_users WHERE platform_id = ? AND LOWER(username) = LOWER(?)`)
+        .get(platformId, cleanUsername);
+      if (existingUsername) {
+        return sendError(
+          res,
+          req,
+          409,
+          'ACCOUNT_EXISTS',
+          'That username is already taken on this platform.'
+        );
+      }
 
       const telemetry = extractClientTelemetry(req);
       const baseDemo = defaultStructuredDemographics();
@@ -301,8 +338,6 @@ platformCoreRouter.post(
       } catch {
         return sendError(res, req, 409, 'ACCOUNT_EXISTS', 'An account with this email or username already exists on this platform.');
       }
-
-      // await grantDevStarterBalance(platformId, userId);
 
       const refreshToken = crypto.randomBytes(32).toString('hex');
       const expiresAt = new Date(Date.now() + 1000 * 60 * 60 * 24 * 14).toISOString();
@@ -534,7 +569,7 @@ platformCoreRouter.patch('/v1/me', requireUserAuth, rateLimitPlatform('profile_u
   try {
     const platformId = req.platformId!;
     const userId = req.userClaims!.sub;
-    const { displayName, location, demographics } = req.body ?? {};
+    const { location, demographics } = req.body ?? {};
 
     const existing = (await db
       .prepare(`SELECT * FROM platform_users WHERE platform_id = ? AND id = ?`)
@@ -551,10 +586,9 @@ platformCoreRouter.patch('/v1/me', requireUserAuth, rateLimitPlatform('profile_u
 
     await db.prepare(`
       UPDATE platform_users
-      SET display_name = ?, location = ?, demographics = ?, profile_completeness_pct = ?
+      SET location = ?, demographics = ?, profile_completeness_pct = ?
       WHERE platform_id = ? AND id = ?
     `).run(
-      typeof displayName === 'string' && displayName.trim() ? displayName.trim() : String(existing.display_name),
       typeof location === 'string' ? location.trim() : String(existing.location ?? ''),
       JSON.stringify(merged.data),
       merged.completenessPct,
@@ -1359,12 +1393,12 @@ platformCoreRouter.get(
     const { tournamentId } = req.params;
 
     try {
-      const leaderboard = await getTournamentLeaderboard({
+      const { leaderboard, tournament } = await getTournamentLeaderboardWithMeta({
         platformId,
         tournamentId,
         currentUserId: userId,
       });
-      return sendOk(res, req, { leaderboard });
+      return sendOk(res, req, { leaderboard, tournament });
     } catch (err) {
       if (err instanceof ArenaCoreError) {
         return sendError(res, req, err.status, err.code, err.message);
@@ -1373,3 +1407,41 @@ platformCoreRouter.get(
     }
   }
 );
+
+// Temporary Alpha Feedback (one-time per signed-in user)
+platformCoreRouter.get('/v1/alpha-feedback', requireUserAuth, async (req: RequestWithContext, res, next) => {
+  try {
+    const status = await getUserAlphaFeedbackStatus(req.platformId!, req.userClaims!.sub);
+    return sendOk(res, req, status);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+platformCoreRouter.post(
+  '/v1/alpha-feedback',
+  requireUserAuth,
+  rateLimitPlatform('alpha_feedback_submit', 10),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const answers =
+        req.body?.answers && typeof req.body.answers === 'object' && !Array.isArray(req.body.answers)
+          ? (req.body.answers as Record<string, unknown>)
+          : {};
+      const appVersion = typeof req.body?.appVersion === 'string' ? req.body.appVersion : '';
+      const result = await submitAlphaFeedback({
+        platformId: req.platformId!,
+        userId: req.userClaims!.sub,
+        answers,
+        appVersion,
+      });
+      return sendOk(res, req, { submitted: true, ...result }, 201);
+    } catch (err) {
+      if (err instanceof AlphaFeedbackError) {
+        return sendError(res, req, err.status, err.code, err.message);
+      }
+      return next(err);
+    }
+  }
+);
+

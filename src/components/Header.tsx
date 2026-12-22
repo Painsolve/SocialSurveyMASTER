@@ -104,7 +104,7 @@ export default function Header({
                   {payoutsDisabled && <Lock size={10} className="text-amber-400 shrink-0" />}
                 </span>
                 <span
-                  className={`font-mono font-extrabold tabular-nums block leading-tight ${
+                  className={`font-extrabold tabular-nums block leading-tight ${
                     centerNav ? 'text-base md:text-sm xl:text-base' : 'text-base sm:text-lg'
                   }`}
                 >
@@ -125,7 +125,7 @@ export default function Header({
                   {username} · LVL {level}
                 </span>
                 <span
-                  className={`font-mono font-extrabold tabular-nums block leading-tight ${
+                  className={`font-extrabold tabular-nums block leading-tight ${
                     centerNav ? 'text-base md:text-sm xl:text-base' : 'text-base sm:text-lg'
                   }`}
                 >

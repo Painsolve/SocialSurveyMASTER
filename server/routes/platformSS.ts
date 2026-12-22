@@ -139,7 +139,7 @@ platformSSRouter.get('/v1/perks', requirePlatformContext, requireSS, requireUser
       .all(userId, platformId, now, now)) as Array<Record<string, unknown>>;
 
     const evaluated = await Promise.all(definitions.map((p) => evaluatePerkForUser(platformId, user, p)));
-    return sendOk(res, req, evaluated);
+    return sendOk(res, req, evaluated.filter((p) => p.meetsEligibility));
   } catch (err) {
     return next(err);
   }

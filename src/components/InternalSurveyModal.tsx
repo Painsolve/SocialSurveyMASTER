@@ -10,7 +10,6 @@ import {
   Filter,
   RefreshCw,
   ShieldAlert,
-  ShieldCheck,
   X,
 } from 'lucide-react';
 import { ApiError, dataService } from '../services/dataService';
@@ -199,15 +198,9 @@ export default function InternalSurveyModal({
         className="fixed inset-0 z-[4700] h-[100dvh] w-screen bg-[#05010a] flex flex-col overflow-hidden"
       >
         {/* Full-screen Survey Header */}
-        <div className="shrink-0 bg-[#0d0517] border-b border-white/10 px-4 py-3 flex justify-between items-center gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="bg-[#eb008b]/20 p-2 rounded-lg text-[#eb008b] border border-[#eb008b]/30 shrink-0">
-              <ShieldCheck size={18} />
-            </div>
-            <div className="min-w-0">
-              <h3 className="text-white font-bold text-sm uppercase tracking-wider truncate">Secure Survey Session</h3>
-              <p className="text-[0.6rem] text-gray-500 uppercase truncate">Do not refresh or close this window</p>
-            </div>
+        <div className="shrink-0 bg-[#0d0517] border-b border-white/10 px-3.5 py-2 flex justify-between items-center gap-3">
+          <div className="min-w-0">
+            <p className="text-[0.65rem] text-gray-400 uppercase font-medium tracking-wide">Do not refresh or close this window</p>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
@@ -215,15 +208,15 @@ export default function InternalSurveyModal({
               type="button"
               onClick={handleCloseRequest}
               aria-label="Close survey"
-              className="min-w-[40px] min-h-[40px] flex items-center justify-center glass-card hover:bg-white/10 text-white rounded-xl transition-colors"
+              className="w-8 h-8 flex items-center justify-center glass-card hover:bg-white/10 text-white rounded-lg transition-colors"
             >
-              <X size={20} />
+              <X size={16} />
             </button>
           </div>
         </div>
 
         {/* Interactive Survey Canvas */}
-        <div className="flex-1 min-h-0 relative bg-[#0a0a0a] overflow-y-auto flex items-center justify-center p-4 sm:p-8">
+        <div className="flex-1 min-h-0 relative bg-[#0a0a0a] overflow-y-auto flex flex-col items-center p-4 sm:p-8">
           {confirmExitOpen && (
             <div className="fixed inset-0 z-[4710] bg-black/80 flex items-center justify-center p-4">
               <div className="w-full max-w-sm bg-[#120822] border border-amber-500/40 rounded-2xl p-5 space-y-3 text-center">
@@ -255,14 +248,14 @@ export default function InternalSurveyModal({
             </div>
           )}
             {loading && (
-              <div className="flex flex-col items-center justify-center py-12">
+              <div className="my-auto flex flex-col items-center justify-center py-12">
                 <RefreshCw size={40} className="text-[#eb008b] animate-spin mb-4" />
                 <p className="text-[#eb008b] font-bold uppercase tracking-widest text-xs">Loading Survey...</p>
               </div>
             )}
 
             {!loading && loadError && (
-              <div className="w-full max-w-md glass-card rounded-2xl p-6 border border-white/10 text-center space-y-4">
+              <div className="my-auto w-full max-w-md glass-card rounded-2xl p-6 border border-white/10 text-center space-y-4">
                 <AlertTriangle size={32} className="mx-auto text-red-400" />
                 <p className="text-sm text-gray-200 font-semibold">{loadError}</p>
                 <button
@@ -276,7 +269,7 @@ export default function InternalSurveyModal({
             )}
 
             {!loading && !loadError && result && (
-              <div className="w-full max-w-lg glass-card rounded-3xl p-8 border border-white/10 text-center space-y-5">
+              <div className="my-auto w-full max-w-lg glass-card rounded-3xl p-8 border border-white/10 text-center space-y-5">
                 {result.outcome === 'completed' ? (
                   <div className="w-16 h-16 mx-auto rounded-2xl bg-[#00ff88]/15 border border-[#00ff88]/40 flex items-center justify-center text-[#00ff88]">
                     <CheckCircle2 size={32} />
@@ -343,23 +336,7 @@ export default function InternalSurveyModal({
             )}
 
             {!loading && !loadError && !result && detail && activeQuestion && (
-              <div className="w-full max-w-2xl glass-card rounded-3xl p-6 sm:p-8 border border-white/10 space-y-6">
-                <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-white/10">
-                  <div className="min-w-0">
-                    <h4 className="text-base sm:text-lg font-extrabold text-white truncate">{detail.title}</h4>
-                    {detail.description && currentStep === 0 && (
-                      <p className="text-xs text-gray-400 mt-1">{detail.description}</p>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0 text-xs font-extrabold tabular-nums">
-                    <span className="px-2.5 py-1 rounded-lg bg-[#00ff88]/15 border border-[#00ff88]/30 text-[#00ff88]">
-                      P{detail.rewardP}
-                    </span>
-                    <span className="px-2.5 py-1 rounded-lg bg-[#00d4ff]/15 border border-[#00d4ff]/30 text-[#00d4ff]">
-                      {detail.rewardXp}XP
-                    </span>
-                  </div>
-                </div>
+              <div className="my-auto w-full max-w-2xl glass-card rounded-3xl p-6 sm:p-8 border border-white/10 space-y-6">
 
                 {/* Progress Bar */}
                 <div className="space-y-2">
@@ -477,12 +454,6 @@ export default function InternalSurveyModal({
             )}
         </div>
 
-        {/* Full-screen Survey Footer */}
-        <div className="shrink-0 bg-[#0d0517] p-2.5 text-center border-t border-white/10">
-          <p className="text-[0.6rem] text-gray-500 uppercase tracking-widest">
-            SocialSurveys Verification Active • Intercepting Redirects
-          </p>
-        </div>
       </motion.div>
     </AnimatePresence>,
     document.body

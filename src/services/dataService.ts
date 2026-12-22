@@ -10,6 +10,9 @@ import type {
   AdminPostbackLogResponse,
   AdminSystemEnvStatus,
   AdminThirdPartySurveysOverview,
+  AdminAlphaFeedbackResponse,
+  AlphaFeedbackAnswerValue,
+  AlphaFeedbackStatusResponse,
   AnalyticsTimeframe,
   ArenaEntryRecord,
   ArenaEntryTier,
@@ -44,6 +47,10 @@ import type {
   PlatformLevelConfig,
   PlatformMaintenanceStatus,
   PlatformRates,
+  BlockedWordRecord,
+  ModerationCheckResult,
+  ModerationMatchMode,
+  ModerationWordCategory,
   MilestonePassResponse,
   StaffProfile,
   StructuredDemographics,
@@ -401,7 +408,6 @@ class DataService {
     email: string;
     password: string;
     username: string;
-    displayName?: string;
     referralCode?: string;
     turnstileToken?: string;
   }): Promise<{ accessToken: string; refreshToken: string; user: UserProfile }> {
@@ -471,7 +477,6 @@ class DataService {
   }
 
   async updateProfile(input: {
-    displayName?: string;
     location?: string;
     demographics?: Partial<StructuredDemographics>;
   }): Promise<UserProfile> {
@@ -768,6 +773,71 @@ class DataService {
       this.adminApiBase,
       `/v1/admin/platforms/${encodeURIComponent(platformId)}/maintenance`,
       { method: 'PATCH', body: JSON.stringify(input) },
+      this.staffToken
+    );
+  }
+
+  async getModerationBlockedWords(params?: {
+    search?: string;
+    category?: string;
+  }): Promise<{ words: BlockedWordRecord[]; categories: ModerationWordCategory[] }> {
+    const qs = new URLSearchParams();
+    if (params?.search?.trim()) qs.set('search', params.search.trim());
+    if (params?.category?.trim() && params.category !== 'all') qs.set('category', params.category.trim());
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return this.request<{ words: BlockedWordRecord[]; categories: ModerationWordCategory[] }>(
+      this.adminApiBase,
+      `/v1/admin/moderation/blocked-words${suffix}`,
+      {},
+      this.staffToken
+    );
+  }
+
+  async addModerationBlockedWords(input: {
+    term?: string;
+    terms?: string[];
+    category?: ModerationWordCategory;
+    matchMode?: ModerationMatchMode;
+  }): Promise<{ added: BlockedWordRecord[]; skippedDuplicates: string[] }> {
+    return this.request<{ added: BlockedWordRecord[]; skippedDuplicates: string[] }>(
+      this.adminApiBase,
+      '/v1/admin/moderation/blocked-words',
+      { method: 'POST', body: JSON.stringify(input) },
+      this.staffToken
+    );
+  }
+
+  async updateModerationBlockedWord(
+    id: string,
+    input: {
+      term?: string;
+      category?: ModerationWordCategory;
+      matchMode?: ModerationMatchMode;
+      isActive?: boolean;
+    }
+  ): Promise<BlockedWordRecord> {
+    return this.request<BlockedWordRecord>(
+      this.adminApiBase,
+      `/v1/admin/moderation/blocked-words/${encodeURIComponent(id)}`,
+      { method: 'PATCH', body: JSON.stringify(input) },
+      this.staffToken
+    );
+  }
+
+  async deleteModerationBlockedWord(id: string): Promise<{ deleted: boolean; id: string }> {
+    return this.request<{ deleted: boolean; id: string }>(
+      this.adminApiBase,
+      `/v1/admin/moderation/blocked-words/${encodeURIComponent(id)}`,
+      { method: 'DELETE' },
+      this.staffToken
+    );
+  }
+
+  async testModerationText(text: string): Promise<ModerationCheckResult> {
+    return this.request<ModerationCheckResult>(
+      this.adminApiBase,
+      '/v1/admin/moderation/test-text',
+      { method: 'POST', body: JSON.stringify({ text }) },
       this.staffToken
     );
   }
@@ -1403,8 +1473,10 @@ class DataService {
     }
   }
 
-  async getArenaTournamentLeaderboard(tournamentId: string): Promise<{ leaderboard: ArenaLeaderboardRow[] }> {
-    return this.request<{ leaderboard: ArenaLeaderboardRow[] }>(
+  async getArenaTournamentLeaderboard(
+    tournamentId: string
+  ): Promise<{ leaderboard: ArenaLeaderboardRow[]; tournament?: import('../types').ArenaLeaderboardRoomMeta }> {
+    return this.request<{ leaderboard: ArenaLeaderboardRow[]; tournament?: import('../types').ArenaLeaderboardRoomMeta }>(
       this.apiBase,
       `/v1/arena/tournaments/${encodeURIComponent(tournamentId)}/leaderboard`,
       {},
@@ -1665,8 +1737,51 @@ class DataService {
       this.staffToken
     );
   }
+
+  // Temporary Alpha Feedback (one-time per signed-in user)
+  async getAlphaFeedbackStatus(): Promise<AlphaFeedbackStatusResponse> {
+    return this.request<AlphaFeedbackStatusResponse>(
+      this.apiBase,
+      '/v1/alpha-feedback',
+      { method: 'GET' },
+      this.userToken,
+      'ss'
+    );
+  }
+
+  async submitAlphaFeedback(payload: {
+    answers: Record<string, AlphaFeedbackAnswerValue>;
+    appVersion?: string;
+  }): Promise<{ submitted: boolean; id: string; submittedAt: string }> {
+    return this.request<{ submitted: boolean; id: string; submittedAt: string }>(
+      this.apiBase,
+      '/v1/alpha-feedback',
+      { method: 'POST', body: JSON.stringify(payload) },
+      this.userToken,
+      'ss'
+    );
+  }
+
+  async getAdminAlphaFeedback(platformId: string): Promise<AdminAlphaFeedbackResponse> {
+    return this.request<AdminAlphaFeedbackResponse>(
+      this.adminApiBase,
+      `/v1/admin/${encodeURIComponent(platformId)}/alpha-feedback`,
+      { method: 'GET' },
+      this.staffToken
+    );
+  }
+
+  async deleteAdminAlphaFeedback(
+    platformId: string,
+    submissionId: string
+  ): Promise<{ deleted: boolean; id: string }> {
+    return this.request<{ deleted: boolean; id: string }>(
+      this.adminApiBase,
+      `/v1/admin/${encodeURIComponent(platformId)}/alpha-feedback/${encodeURIComponent(submissionId)}`,
+      { method: 'DELETE' },
+      this.staffToken
+    );
+  }
 }
 
 export const dataService = new DataService();
-
-

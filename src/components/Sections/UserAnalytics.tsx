@@ -262,43 +262,43 @@ export default function UserAnalytics({ user, previewAnalytics }: UserAnalyticsP
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 pt-3 border-t border-white/10">
             <div className="space-y-1">
               <span className="text-[0.65rem] uppercase tracking-wider text-gray-400 block">Lifetime Earned</span>
-              <span className="text-xl font-extrabold font-mono tabular-nums text-[#00ff88] block">
+              <span className="text-xl font-extrabold tabular-nums text-[#00ff88] block">
                 {formatP(summary.lifetimeEarnedP, sym)}
               </span>
-              <span className="text-[0.65rem] text-gray-400 font-mono tabular-nums block">
+              <span className="text-[0.65rem] text-gray-400 tabular-nums block">
                 Period: {formatP(adjustedPeriodEarnedP, sym)} &middot; +{summary.periodXp.toLocaleString()} XP
               </span>
             </div>
 
             <div className="space-y-1">
               <span className="text-[0.65rem] uppercase tracking-wider text-gray-400 block">Surveys Successful</span>
-              <span className="text-xl font-extrabold font-mono tabular-nums text-white block">
+              <span className="text-xl font-extrabold tabular-nums text-white block">
                 {combinedSurveys.completed.toLocaleString()}
                 <span className="text-xs text-gray-400 font-normal ml-1.5">
                   / {combinedSurveys.attempts.toLocaleString()} attempts
                 </span>
               </span>
-              <span className="text-[0.65rem] text-[#00d4ff] font-mono tabular-nums block">
+              <span className="text-[0.65rem] text-[#00d4ff] tabular-nums block">
                 {combinedSurveys.completionRatePct}% completion rate
               </span>
             </div>
 
             <div className="space-y-1">
               <span className="text-[0.65rem] uppercase tracking-wider text-gray-400 block">Screened Out</span>
-              <span className="text-xl font-extrabold font-mono tabular-nums text-amber-300 block">
+              <span className="text-xl font-extrabold tabular-nums text-amber-300 block">
                 {combinedSurveys.screenedOut.toLocaleString()}
               </span>
-              <span className="text-[0.65rem] text-gray-400 font-mono tabular-nums block">
+              <span className="text-[0.65rem] text-gray-400 tabular-nums block">
                 {combinedSurveys.screenOutRatePct}% screen-out &middot; {combinedSurveys.failedQuality} quality fail
               </span>
             </div>
 
             <div className="space-y-1">
               <span className="text-[0.65rem] uppercase tracking-wider text-gray-400 block">Balance &amp; Cashouts</span>
-              <span className="text-xl font-extrabold font-mono tabular-nums text-[#eb008b] block">
+              <span className="text-xl font-extrabold tabular-nums text-[#eb008b] block">
                 {formatP(summary.currentBalanceP, sym)}
               </span>
-              <span className="text-[0.65rem] text-gray-400 font-mono tabular-nums block">
+              <span className="text-[0.65rem] text-gray-400 tabular-nums block">
                 Paid {formatP(summary.totalWithdrawnP, sym)} &middot; Pending {formatP(summary.pendingPayoutP, sym)}
               </span>
             </div>
@@ -307,23 +307,23 @@ export default function UserAnalytics({ user, previewAnalytics }: UserAnalyticsP
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 pt-3 border-t border-white/10">
             <div className="space-y-1">
               <span className="text-[0.65rem] uppercase tracking-wider text-gray-400 block">Matches Played</span>
-              <span className="text-xl font-extrabold font-mono tabular-nums text-white block">
+              <span className="text-xl font-extrabold tabular-nums text-white block">
                 {arena.matchesPlayed.toLocaleString()}
                 <span className="text-xs text-gray-400 font-normal ml-1.5">
                   / {(arena.settledMatches ?? 0).toLocaleString()} settled
                 </span>
               </span>
-              <span className="text-[0.65rem] text-gray-400 font-mono tabular-nums block">
+              <span className="text-[0.65rem] text-gray-400 tabular-nums block">
                 {(arena.entriesRefunded ?? 0).toLocaleString()} refunded
               </span>
             </div>
 
             <div className="space-y-1">
               <span className="text-[0.65rem] uppercase tracking-wider text-gray-400 block">Win Rate &amp; Rank</span>
-              <span className="text-xl font-extrabold font-mono tabular-nums text-[#00d4ff] block">
+              <span className="text-xl font-extrabold tabular-nums text-[#00d4ff] block">
                 {arena.winRatePct ?? 0}%
               </span>
-              <span className="text-[0.65rem] text-gray-400 font-mono tabular-nums block">
+              <span className="text-[0.65rem] text-gray-400 tabular-nums block">
                 Best #{arena.bestRank ?? '—'} &middot; Avg #{arena.avgRank ?? '—'}
               </span>
             </div>
@@ -331,23 +331,23 @@ export default function UserAnalytics({ user, previewAnalytics }: UserAnalyticsP
             <div className="space-y-1">
               <span className="text-[0.65rem] uppercase tracking-wider text-gray-400 block">Net P (Won / Spent)</span>
               <span
-                className={`text-xl font-extrabold font-mono tabular-nums block ${
+                className={`text-xl font-extrabold tabular-nums block ${
                   arena.netP >= 0 ? 'text-[#00ff88]' : 'text-red-400'
                 }`}
               >
                 {formatP(arena.netP, sym)}
               </span>
-              <span className="text-[0.65rem] text-gray-400 font-mono tabular-nums block">
+              <span className="text-[0.65rem] text-gray-400 tabular-nums block">
                 {formatP(arena.totalPayoutP, sym)} / {formatP(arena.totalWageredP, sym)}
               </span>
             </div>
 
             <div className="space-y-1">
               <span className="text-[0.65rem] uppercase tracking-wider text-gray-400 block">XP &amp; Best Score</span>
-              <span className="text-xl font-extrabold font-mono tabular-nums text-[#eb008b] block">
+              <span className="text-xl font-extrabold tabular-nums text-[#eb008b] block">
                 +{(arena.totalXpWon ?? 0).toLocaleString()} XP
               </span>
-              <span className="text-[0.65rem] text-gray-400 font-mono tabular-nums block">
+              <span className="text-[0.65rem] text-gray-400 tabular-nums block">
                 Best Score: {arena.bestScore !== null && arena.bestScore !== undefined ? arena.bestScore.toLocaleString() : '—'}
               </span>
             </div>
@@ -369,7 +369,7 @@ export default function UserAnalytics({ user, previewAnalytics }: UserAnalyticsP
               Total attempts, completions, screen-outs, and quality checks.
             </p>
           </div>
-          <span className="text-xs font-mono tabular-nums text-gray-300">
+          <span className="text-xs tabular-nums text-gray-300">
             Avg / Successful: <strong className="text-[#00ff88]">{formatP(combinedAvgEarnedPerSurveyP, sym)}</strong>
           </span>
         </div>
@@ -399,7 +399,7 @@ export default function UserAnalytics({ user, previewAnalytics }: UserAnalyticsP
               <div className="w-full h-full bg-white/10" />
             )}
           </div>
-          <div className="flex flex-wrap items-center gap-4 text-[0.7rem] text-gray-300 font-mono tabular-nums">
+          <div className="flex flex-wrap items-center gap-4 text-[0.7rem] text-gray-300 tabular-nums">
             <span className="inline-flex items-center gap-1.5">
               <span className="w-2 h-2 rounded-full bg-[#00ff88]" />
               Successful: {combinedSurveys.completed} ({combinedSurveys.completionRatePct}%)
@@ -428,7 +428,7 @@ export default function UserAnalytics({ user, previewAnalytics }: UserAnalyticsP
                 <th className="py-2 pl-2 text-right">Earned</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-white/5 font-mono tabular-nums">
+            <tbody className="divide-y divide-white/5 tabular-nums">
               {channelRows.map((row) => (
                 <tr key={row.key} className="hover:bg-white/[0.03] transition-colors">
                   <td className="py-2.5 pr-3 font-sans">
@@ -460,14 +460,14 @@ export default function UserAnalytics({ user, previewAnalytics }: UserAnalyticsP
             </p>
           </div>
           {activeHoverPoint ? (
-            <div className="text-xs font-mono tabular-nums text-gray-200">
+            <div className="text-xs tabular-nums text-gray-200">
               <strong className="text-white">{activeHoverPoint.date}</strong> &middot;{' '}
               <span className="text-[#00ff88]">{activeHoverPoint.surveysCompleted} ok</span> &middot;{' '}
               <span className="text-amber-300">{activeHoverPoint.screenedOut} screenout</span> &middot;{' '}
               <span className="text-[#00d4ff]">{formatP(activeHoverPoint.earnedP, sym)}</span>
             </div>
           ) : (
-            <div className="text-[0.7rem] text-gray-400 font-mono tabular-nums">
+            <div className="text-[0.7rem] text-gray-400 tabular-nums">
               Showing {chartMeta.series.length} days
             </div>
           )}
@@ -507,7 +507,7 @@ export default function UserAnalytics({ user, previewAnalytics }: UserAnalyticsP
             );
           })}
         </div>
-        <div className="flex justify-between text-[0.65rem] font-mono tabular-nums text-gray-500">
+        <div className="flex justify-between text-[0.65rem] tabular-nums text-gray-500">
           <span>{chartMeta.series[0]?.date ?? ''}</span>
           <span>{chartMeta.series[chartMeta.series.length - 1]?.date ?? ''}</span>
         </div>
@@ -523,7 +523,7 @@ export default function UserAnalytics({ user, previewAnalytics }: UserAnalyticsP
             {earningSources.map((item) => (
               <div key={item.label} className="py-2 flex items-center justify-between gap-2">
                 <span className="text-gray-300">{item.label}</span>
-                <span className={`font-mono tabular-nums font-bold ${item.tone}`}>
+                <span className={`tabular-nums font-bold ${item.tone}`}>
                   {formatP(item.amount, sym)}
                 </span>
               </div>
@@ -539,31 +539,31 @@ export default function UserAnalytics({ user, previewAnalytics }: UserAnalyticsP
             <div className="grid grid-cols-2 gap-y-3 gap-x-4 text-xs pt-1 border-t border-white/10">
               <div>
                 <span className="text-gray-400 block text-[0.65rem] uppercase">Current Streak</span>
-                <span className="font-mono tabular-nums font-bold text-white text-sm">
+                <span className="tabular-nums font-bold text-white text-sm">
                   {engagement.currentStreakDays}d
                 </span>
-                <span className="text-gray-500 text-[0.65rem] ml-1.5 font-mono tabular-nums">
+                <span className="text-gray-500 text-[0.65rem] ml-1.5 tabular-nums">
                   (Best {engagement.longestStreakDays}d)
                 </span>
               </div>
               <div>
                 <span className="text-gray-400 block text-[0.65rem] uppercase">Active Check-In Days</span>
-                <span className="font-mono tabular-nums font-bold text-white text-sm">
+                <span className="tabular-nums font-bold text-white text-sm">
                   {engagement.activeCheckinDays}
                 </span>
               </div>
               <div>
                 <span className="text-gray-400 block text-[0.65rem] uppercase">Perks &amp; Referrals</span>
-                <span className="font-mono tabular-nums font-bold text-[#00ff88] text-sm">
+                <span className="tabular-nums font-bold text-[#00ff88] text-sm">
                   {engagement.perksClaimed} perks
                 </span>
-                <span className="text-gray-500 text-[0.65rem] ml-1.5 font-mono tabular-nums">
+                <span className="text-gray-500 text-[0.65rem] ml-1.5 tabular-nums">
                   &middot; {engagement.referralsCount} refs
                 </span>
               </div>
               <div>
                 <span className="text-gray-400 block text-[0.65rem] uppercase">Profile Match Score</span>
-                <span className="font-mono tabular-nums font-bold text-[#00d4ff] text-sm">
+                <span className="tabular-nums font-bold text-[#00d4ff] text-sm">
                   {engagement.profileCompletenessPct}%
                 </span>
               </div>
@@ -584,7 +584,7 @@ export default function UserAnalytics({ user, previewAnalytics }: UserAnalyticsP
               </button>
             </div>
             {arena.matchesPlayed > 0 ? (
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-white/10 text-xs font-mono tabular-nums">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-white/10 text-xs tabular-nums">
                 <div>
                   <span className="text-[0.65rem] text-gray-400 uppercase block font-sans">Matches</span>
                   <strong className="text-white">{arena.matchesPlayed}</strong>
@@ -639,14 +639,14 @@ export default function UserAnalytics({ user, previewAnalytics }: UserAnalyticsP
                     </p>
                   </div>
                   {activeArenaHover ? (
-                    <div className="text-xs font-mono tabular-nums text-gray-200">
+                    <div className="text-xs tabular-nums text-gray-200">
                       <strong className="text-white">{activeArenaHover.date}</strong> &middot;{' '}
                       <span className="text-[#b500ff]">{activeArenaHover.entries} played</span> &middot;{' '}
                       <span className="text-[#00ff88]">{formatP(activeArenaHover.wonP, sym)}</span> &middot;{' '}
                       <span className="text-[#eb008b]">+{activeArenaHover.xpWon} XP</span>
                     </div>
                   ) : (
-                    <div className="text-[0.7rem] text-gray-400 font-mono tabular-nums">
+                    <div className="text-[0.7rem] text-gray-400 tabular-nums">
                       Showing {arenaChartMeta.series.length} days
                     </div>
                   )}
@@ -683,7 +683,7 @@ export default function UserAnalytics({ user, previewAnalytics }: UserAnalyticsP
                     );
                   })}
                 </div>
-                <div className="flex justify-between text-[0.65rem] font-mono tabular-nums text-gray-500">
+                <div className="flex justify-between text-[0.65rem] tabular-nums text-gray-500">
                   <span>{arenaChartMeta.series[0]?.date ?? ''}</span>
                   <span>{arenaChartMeta.series[arenaChartMeta.series.length - 1]?.date ?? ''}</span>
                 </div>
@@ -708,7 +708,7 @@ export default function UserAnalytics({ user, previewAnalytics }: UserAnalyticsP
                           <th className="py-2 pl-2 text-right">XP</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-white/5 font-mono tabular-nums">
+                      <tbody className="divide-y divide-white/5 tabular-nums">
                         {(arena.byFormat ?? []).map((row) => (
                           <tr key={row.format} className="hover:bg-white/[0.03]">
                             <td className="py-2.5 pr-3 font-sans font-semibold text-white">{row.label}</td>
@@ -742,13 +742,13 @@ export default function UserAnalytics({ user, previewAnalytics }: UserAnalyticsP
                         Verified scores, speed multipliers, chain clears, and move efficiency.
                       </p>
                     </div>
-                    <span className="text-[0.65rem] font-mono tabular-nums text-gray-400">
+                    <span className="text-[0.65rem] tabular-nums text-gray-400">
                       {arena.tileBlitz.runsAnalyzed} runs &middot; {arena.tileBlitz.completedRuns} finished &middot;{' '}
                       {arena.tileBlitz.earlyExits} early exits
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3 text-xs font-mono tabular-nums">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3 text-xs tabular-nums">
                     <div className="rounded-xl bg-black/30 border border-white/10 p-2.5 sm:p-3">
                       <span className="text-[0.6rem] uppercase font-sans text-gray-400 block">Best / Avg Score</span>
                       <strong className="text-white text-sm">
@@ -796,7 +796,7 @@ export default function UserAnalytics({ user, previewAnalytics }: UserAnalyticsP
                             <th className="py-1.5 pl-2 text-right">Accuracy</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-white/5 font-mono tabular-nums">
+                        <tbody className="divide-y divide-white/5 tabular-nums">
                           {arena.tileBlitz.byControlMode.map((cm) => (
                             <tr key={cm.mode} className="hover:bg-white/[0.03]">
                               <td className="py-1.5 pr-3 font-sans font-semibold text-white uppercase">{cm.mode}</td>

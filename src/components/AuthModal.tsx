@@ -1,6 +1,6 @@
 import { type FormEvent, useEffect, useState } from 'react';
 import { motion } from 'motion/react';
-import { Lock, Mail, User, Sparkles, Wrench, X } from 'lucide-react';
+import { Lock, Mail, User, Wrench, X } from 'lucide-react';
 import { dataService, UserProfile } from '../services/dataService';
 import type { PlatformMaintenanceStatus } from '../types';
 import TurnstileWidget from './TurnstileWidget';
@@ -30,7 +30,6 @@ export default function AuthModal({
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [username, setUsername] = useState('');
-  const [displayName, setDisplayName] = useState('');
   const [referralCode, setReferralCode] = useState('');
   const [turnstileToken, setTurnstileToken] = useState('');
   const [turnstileResetSignal, setTurnstileResetSignal] = useState(0);
@@ -53,9 +52,16 @@ export default function AuthModal({
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (mode === 'register' && password !== confirmPassword) {
-      setError('Passwords do not match.');
-      return;
+    if (mode === 'register') {
+      const trimmedUsername = username.trim();
+      if (!/^[A-Za-z0-9_]{4,30}$/.test(trimmedUsername)) {
+        setError('Username must be 4–30 characters using only letters, numbers, and underscores (_).');
+        return;
+      }
+      if (password !== confirmPassword) {
+        setError('Passwords do not match.');
+        return;
+      }
     }
     setLoading(true);
     try {
@@ -65,8 +71,7 @@ export default function AuthModal({
           : await dataService.register({
               email,
               password,
-              username,
-              displayName,
+              username: username.trim(),
               referralCode,
               ...(turnstileToken ? { turnstileToken } : {}),
             });
@@ -99,15 +104,9 @@ export default function AuthModal({
         )}
 
         <div className="mb-5 pr-10">
-          <span className="text-[0.6rem] font-extrabold uppercase tracking-widest text-[#00d4ff] flex items-center gap-1.5 mb-1">
-            <Sparkles size={12} /> SocialSurveys Platform Access
-          </span>
           <h2 className="text-xl font-extrabold uppercase tracking-wider text-white">
             {mode === 'login' ? 'Sign In' : 'Create Account'}
           </h2>
-          <p className="text-xs text-gray-400 mt-1">
-            Accounts are isolated to SocialSurveys and backed by the live API ledger.
-          </p>
         </div>
 
         {isMaintOn && (
@@ -181,35 +180,29 @@ export default function AuthModal({
                   <input
                     type="text"
                     required
-                    minLength={3}
+                    minLength={4}
+                    maxLength={30}
+                    pattern="[A-Za-z0-9_]{4,30}"
+                    title="4–30 characters: letters, numbers, and underscores only (no spaces)."
                     value={username}
-                    onChange={(e) => setUsername(e.target.value)}
-                    placeholder="SurveyPro99"
+                    onChange={(e) => setUsername(e.target.value.replace(/\s+/g, ''))}
+                    placeholder="Survey_Pro99"
                     className="bg-transparent text-sm text-white w-full outline-none placeholder:text-gray-600"
                   />
                 </div>
+                <p className="text-[0.6rem] text-gray-500 mt-1">
+                  4–30 chars · letters, numbers &amp; underscores (_) only · no spaces
+                </p>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="text-[0.6rem] uppercase font-bold text-gray-400 block mb-1">Display Name</label>
-                  <input
-                    type="text"
-                    value={displayName}
-                    onChange={(e) => setDisplayName(e.target.value)}
-                    placeholder="Optional"
-                    className="bg-black/40 border border-white/10 rounded-xl px-3 py-2.5 text-sm text-white w-full outline-none placeholder:text-gray-600"
-                  />
-                </div>
-                <div>
-                  <label className="text-[0.6rem] uppercase font-bold text-gray-400 block mb-1">Referral Code</label>
-                  <input
-                    type="text"
-                    value={referralCode}
-                    onChange={(e) => setReferralCode(e.target.value)}
-                    placeholder="Optional"
-                    className="bg-black/40 border border-white/10 rounded-xl px-3 py-2.5 text-sm text-white w-full outline-none placeholder:text-gray-600 uppercase"
-                  />
-                </div>
+              <div>
+                <label className="text-[0.6rem] uppercase font-bold text-gray-400 block mb-1">Referral Code</label>
+                <input
+                  type="text"
+                  value={referralCode}
+                  onChange={(e) => setReferralCode(e.target.value)}
+                  placeholder="Optional"
+                  className="bg-black/40 border border-white/10 rounded-xl px-3 py-2.5 text-sm text-white w-full outline-none placeholder:text-gray-600 uppercase"
+                />
               </div>
             </>
           )}

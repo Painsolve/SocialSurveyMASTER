@@ -291,13 +291,5 @@ export async function applyDevSeedPrefillsOnStartup(): Promise<void> {
   for (const p of platforms) {
     await ensureDevTreasuryPrefill(p.id);
   }
-
-  const users = (await db.prepare(`SELECT id, platform_id FROM platform_users`).all()) as Array<{
-    id: string;
-    platform_id: string;
-  }>;
-  for (const u of users) {
-    await grantDevStarterBalance(u.platform_id, u.id);
-  }
 }
 

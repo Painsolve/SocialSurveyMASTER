@@ -22,6 +22,7 @@ import type {
   ArenaExpiredPlayingPolicy,
   ArenaGame,
   ArenaGovernanceSettings,
+  ArenaLeaderboardRoomMeta,
   ArenaLeaderboardRow,
   ArenaLegalDoc,
   ArenaLegalDocType,
@@ -1047,11 +1048,23 @@ export async function buildSignificantTerms(params: {
     ? `100% automatic full refund (${currencySymbol}${tier.entryFeeP} including platform service fee) if a verified technical fault occurs. Solo runs settle immediately on submission (no under-minimum cancellation); reward unlocks upon clearing${targetScore > 0 ? ` the ${targetScore.toLocaleString()} pts target score` : ' the run'}.`
     : isDuel
       ? mode.underMinimumPolicy === 'sponsor_and_settle'
-        ? `If no 1v1 challenger joins before the deadline, the room settles with fixed prizes sponsored from the Arena pool (no under-minimum cancellation). Verified technical faults still receive a 100% full refund (${currencySymbol}${tier.entryFeeP}).`
+        ? `No under-minimum cancellation: if no 1v1 challenger joins before the deadline, the match settles with ${baseTotal > 0 ? 'guaranteed fixed prizes' : 'fixed rewards'}. Verified technical faults still receive a 100% full refund (${currencySymbol}${tier.entryFeeP}).`
         : `100% automatic full refund (${currencySymbol}${tier.entryFeeP} including platform service fee) returned immediately if a 1v1 challenger does not join before the deadline or if a verified technical fault occurs.`
       : mode.underMinimumPolicy === 'auto_refund_cancel'
         ? `100% automatic full refund (${currencySymbol}${tier.entryFeeP} including platform service fee) returned immediately to your balance if minimum ${mode.minEntrants} entrants is not reached or if a verified technical fault occurs.`
-        : `No under-minimum cancellation: guaranteed fixed prizes settle from the Arena pool if fewer than ${mode.minEntrants} entrants join before the deadline; verified technical faults still receive a 100% full refund (${currencySymbol}${tier.entryFeeP}).`;
+        : `No under-minimum cancellation: ${baseTotal > 0 ? 'guaranteed fixed prizes still settle' : 'fixed rewards still settle'} even if fewer than ${mode.minEntrants} entrants join before the deadline; verified technical faults still receive a 100% full refund (${currencySymbol}${tier.entryFeeP}).`;
+
+  const resolvedGameRules: Record<string, unknown> =
+    game.engineType === 'tile_blitz'
+      ? {
+          ...normalizeTileBlitzRules(game.defaultRules, mode.ruleOverrides),
+          ...(targetScore > 0 ? { targetScore } : {}),
+        }
+      : {
+          ...(game.defaultRules ?? {}),
+          ...(mode.ruleOverrides ?? {}),
+          ...(targetScore > 0 ? { targetScore } : {}),
+        };
 
   return {
     gameTitle: game.title,
@@ -1081,9 +1094,11 @@ export async function buildSignificantTerms(params: {
         : 'Deterministic tie-breaker criteria locked for this competition.'),
     disconnectPolicyText:
       mode.disconnectPolicySummary || 'Deterministic disconnect & timeout rules apply.',
+    engineType: game.engineType,
     engineVersion: game.engineVersion,
     maxEntriesPerUserBracket: mode.maxEntriesPerUserBracket,
     ...(targetScore > 0 ? { targetScore } : {}),
+    gameRules: resolvedGameRules,
     requiredLegalDocs: requiredDocs,
     needsConsent,
   };
@@ -2020,7 +2035,16 @@ export async function getTournamentTermsForUser(params: {
     .prepare(`SELECT * FROM arena_games WHERE platform_id = ? AND id = ?`)
     .get(platformId, mode.gameId)) as Record<string, unknown> | undefined;
   if (!gameRow) throw new ArenaCoreError(404, 'GAME_NOT_FOUND', 'Arena game not found.');
-  const game = mapGameRow(gameRow);
+  let game = mapGameRow(gameRow);
+  if (tournament && tournament.entrantsCount > 0 && tournament.snapshotConfig?.game) {
+    const sg = tournament.snapshotConfig.game as Record<string, unknown>;
+    if (sg.defaultRules && typeof sg.defaultRules === 'object' && !Array.isArray(sg.defaultRules)) {
+      game = {
+        ...game,
+        defaultRules: sg.defaultRules as Record<string, unknown>,
+      };
+    }
+  }
 
   const tier = mapTierRow(tierRow, mode, await getCurrentArenaPoolBalance(platformId));
   const terms = await buildSignificantTerms({
@@ -3603,15 +3627,32 @@ function sanitizeMovesArray(rawMoves: unknown): TileBlitzMove[] {
   return clean;
 }
 
-export async function getTournamentLeaderboard(params: {
+export async function getTournamentLeaderboardWithMeta(params: {
   platformId: string;
   tournamentId: string;
   currentUserId?: string | null;
-}): Promise<ArenaLeaderboardRow[]> {
+}): Promise<{ leaderboard: ArenaLeaderboardRow[]; tournament: ArenaLeaderboardRoomMeta }> {
   const { platformId, tournamentId, currentUserId } = params;
   const tRow = (await db
-    .prepare(`SELECT snapshot_config_json, status FROM arena_tournaments WHERE platform_id = ? AND id = ?`)
-    .get(platformId, tournamentId)) as { snapshot_config_json: string; status: string } | undefined;
+    .prepare(`
+      SELECT t.id, t.snapshot_config_json, t.status, t.registration_closes_at, t.submission_deadline_at,
+             t.countdown_starts_at, t.settled_at, m.format AS mode_format
+      FROM arena_tournaments t
+      LEFT JOIN arena_modes m ON m.id = t.mode_id
+      WHERE t.platform_id = ? AND t.id = ?
+    `)
+    .get(platformId, tournamentId)) as
+    | {
+        id: string;
+        snapshot_config_json: string;
+        status: string;
+        registration_closes_at: string | null;
+        submission_deadline_at: string | null;
+        countdown_starts_at: string | null;
+        settled_at: string | null;
+        mode_format: string | null;
+      }
+    | undefined;
 
   if (!tRow) {
     throw new ArenaCoreError(404, 'TOURNAMENT_NOT_FOUND', 'Competition room not found.');
@@ -3619,7 +3660,10 @@ export async function getTournamentLeaderboard(params: {
 
   const snap = safeParseJson<Record<string, unknown>>(tRow.snapshot_config_json, {});
   const snapGame = (snap.game ?? {}) as Record<string, unknown>;
+  const snapMode = (snap.mode ?? {}) as Record<string, unknown>;
   const engineType = (snapGame.engineType as ArenaEngineType) || 'tile_blitz';
+  const modeFormat = ((tRow.mode_format as ArenaModeFormat | null) ||
+    (snapMode.format as ArenaModeFormat | undefined)) as ArenaModeFormat | undefined;
 
   const rawRows = (await db
     .prepare(`
@@ -3642,27 +3686,47 @@ export async function getTournamentLeaderboard(params: {
 
   const ranked = computeRankedPayoutAllocation(sorted, activeTable.payouts, engineType);
 
-  return ranked.map(({ entry, rank }) => ({
-    rank: entry.final_rank !== null && entry.final_rank !== undefined ? Number(entry.final_rank) : rank,
-    entryId: String(entry.id),
-    userId: String(entry.user_id),
-    username: String(entry.username ?? 'Player'),
-    attemptNumber: Number(entry.attempt_number ?? 1),
-    status: String(entry.status) as ArenaEntryStatus,
-    score: entry.server_score !== null && entry.server_score !== undefined ? Number(entry.server_score) : null,
-    peakMultiplier:
-      entry.tie_breaker_primary !== null && entry.tie_breaker_primary !== undefined
-        ? Number(entry.tie_breaker_primary)
-        : null,
-    elapsedMs:
-      entry.tie_breaker_secondary !== null && entry.tie_breaker_secondary !== undefined
-        ? Number(entry.tie_breaker_secondary)
-        : null,
-    prizeAwardedP: Number(entry.prize_awarded_p ?? 0),
-    xpAwarded: Number(entry.xp_awarded ?? 0),
-    isCurrentUser: Boolean(currentUserId && String(entry.user_id) === currentUserId),
-    submittedAt: entry.submitted_at ? String(entry.submitted_at) : null,
-  }));
+  return {
+    leaderboard: ranked.map(({ entry, rank }) => ({
+      rank: entry.final_rank !== null && entry.final_rank !== undefined ? Number(entry.final_rank) : rank,
+      entryId: String(entry.id),
+      userId: String(entry.user_id),
+      username: String(entry.username ?? 'Player'),
+      attemptNumber: Number(entry.attempt_number ?? 1),
+      status: String(entry.status) as ArenaEntryStatus,
+      score: entry.server_score !== null && entry.server_score !== undefined ? Number(entry.server_score) : null,
+      peakMultiplier:
+        entry.tie_breaker_primary !== null && entry.tie_breaker_primary !== undefined
+          ? Number(entry.tie_breaker_primary)
+          : null,
+      elapsedMs:
+        entry.tie_breaker_secondary !== null && entry.tie_breaker_secondary !== undefined
+          ? Number(entry.tie_breaker_secondary)
+          : null,
+      prizeAwardedP: Number(entry.prize_awarded_p ?? 0),
+      xpAwarded: Number(entry.xp_awarded ?? 0),
+      isCurrentUser: Boolean(currentUserId && String(entry.user_id) === currentUserId),
+      submittedAt: entry.submitted_at ? String(entry.submitted_at) : null,
+    })),
+    tournament: {
+      id: String(tRow.id),
+      status: String(tRow.status) as ArenaTournamentStatus,
+      ...(modeFormat ? { modeFormat } : {}),
+      registrationClosesAt: tRow.registration_closes_at ? String(tRow.registration_closes_at) : null,
+      submissionDeadlineAt: tRow.submission_deadline_at ? String(tRow.submission_deadline_at) : null,
+      countdownStartsAt: tRow.countdown_starts_at ? String(tRow.countdown_starts_at) : null,
+      settledAt: tRow.settled_at ? String(tRow.settled_at) : null,
+    },
+  };
+}
+
+export async function getTournamentLeaderboard(params: {
+  platformId: string;
+  tournamentId: string;
+  currentUserId?: string | null;
+}): Promise<ArenaLeaderboardRow[]> {
+  const res = await getTournamentLeaderboardWithMeta(params);
+  return res.leaderboard;
 }
 
 export async function finalizeExpiredPlayingEntries(platformId: string, userId: string): Promise<number> {

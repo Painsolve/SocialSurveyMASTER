@@ -38,6 +38,17 @@ import {
   parseBypassUserIds,
   shiftArenaDeadlinesAfterMaintenance,
 } from '../maintenance.ts';
+import {
+  checkTextAgainstBlocklist,
+  createBlockedWords,
+  deleteBlockedWord,
+  listBlockedWords,
+  MODERATION_CATEGORIES,
+  updateBlockedWord,
+  type ModerationMatchMode,
+  type ModerationWordCategory,
+} from '../moderation.ts';
+import { deleteAdminAlphaFeedback, listAdminAlphaFeedback } from '../alphaFeedback.ts';
 import { parseDemographics, parseSurveyTargeting } from '../profiling.ts';
 import { getGlobalAnalyticsSnapshot, getPlatformAnalyticsSnapshot } from '../analytics.ts';
 import { applyStaffRiskAction, getUserRiskSummaryForAdmin } from '../fraud.ts';
@@ -887,6 +898,157 @@ coreAdminRouter.patch(
         shiftedRoomsCount,
         downtimeSeconds,
       });
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+// ==================== Moderation: Blocked Words Filter ====================
+
+coreAdminRouter.get(
+  '/v1/admin/moderation/blocked-words',
+  requireStaffAuth(),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const search = typeof req.query.search === 'string' ? req.query.search : undefined;
+      const category = typeof req.query.category === 'string' ? req.query.category : undefined;
+      const words = await listBlockedWords({ search, category });
+      return sendOk(res, req, { words, categories: MODERATION_CATEGORIES });
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+coreAdminRouter.post(
+  '/v1/admin/moderation/blocked-words',
+  requireStaffAuth(['super_admin']),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const body = (req.body ?? {}) as {
+        term?: string;
+        terms?: string[];
+        category?: ModerationWordCategory;
+        matchMode?: ModerationMatchMode;
+      };
+      const rawList = Array.isArray(body.terms)
+        ? body.terms
+        : typeof body.term === 'string'
+          ? body.term.split(/[\n,]+/)
+          : [];
+      const cleaned = rawList.map((v) => String(v ?? '').trim()).filter((v) => v.length >= 2);
+      if (cleaned.length === 0) {
+        return sendError(res, req, 400, 'INVALID_INPUT', 'Provide at least one term (2+ characters).');
+      }
+      if (cleaned.length > 200) {
+        return sendError(res, req, 400, 'TOO_MANY_TERMS', 'Add up to 200 terms at a time.');
+      }
+
+      const result = await createBlockedWords({
+        terms: cleaned,
+        category: body.category,
+        matchMode: body.matchMode,
+        createdBy: req.staffClaims!.sub,
+      });
+
+      await writeAuditLog({
+        actorType: 'staff',
+        actorId: req.staffClaims!.sub,
+        platformId: null,
+        action: 'moderation.blocked_words.add',
+        targetType: 'moderation',
+        targetId: 'blocked_words',
+        diff: {
+          addedCount: result.added.length,
+          skippedDuplicates: result.skippedDuplicates.length,
+          category: body.category ?? 'custom',
+          matchMode: body.matchMode ?? 'contains',
+          sample: result.added.slice(0, 10).map((w) => w.term),
+        },
+      });
+
+      return sendOk(res, req, result, 201);
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+coreAdminRouter.patch(
+  '/v1/admin/moderation/blocked-words/:id',
+  requireStaffAuth(['super_admin']),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { id } = req.params;
+      const body = (req.body ?? {}) as {
+        term?: string;
+        category?: ModerationWordCategory;
+        matchMode?: ModerationMatchMode;
+        isActive?: boolean;
+      };
+      const updated = await updateBlockedWord(id, body);
+      if (!updated) {
+        return sendError(res, req, 404, 'WORD_NOT_FOUND', 'Blocked term not found.');
+      }
+
+      await writeAuditLog({
+        actorType: 'staff',
+        actorId: req.staffClaims!.sub,
+        platformId: null,
+        action: 'moderation.blocked_words.update',
+        targetType: 'moderation_word',
+        targetId: id,
+        diff: {
+          term: updated.term,
+          category: updated.category,
+          matchMode: updated.matchMode,
+          isActive: updated.isActive,
+        },
+      });
+
+      return sendOk(res, req, updated);
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+coreAdminRouter.delete(
+  '/v1/admin/moderation/blocked-words/:id',
+  requireStaffAuth(['super_admin']),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { id } = req.params;
+      const deleted = await deleteBlockedWord(id);
+      if (!deleted) {
+        return sendError(res, req, 404, 'WORD_NOT_FOUND', 'Blocked term not found.');
+      }
+
+      await writeAuditLog({
+        actorType: 'staff',
+        actorId: req.staffClaims!.sub,
+        platformId: null,
+        action: 'moderation.blocked_words.delete',
+        targetType: 'moderation_word',
+        targetId: id,
+      });
+
+      return sendOk(res, req, { deleted: true, id });
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+coreAdminRouter.post(
+  '/v1/admin/moderation/test-text',
+  requireStaffAuth(),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const text = typeof req.body?.text === 'string' ? req.body.text : '';
+      const result = await checkTextAgainstBlocklist(text);
+      return sendOk(res, req, result);
     } catch (err) {
       return next(err);
     }
@@ -3636,6 +3798,44 @@ coreAdminRouter.get(
   }
 );
 
+// Temporary Alpha Feedback Viewer & Export
+coreAdminRouter.get(
+  '/v1/admin/:platformId/alpha-feedback',
+  requireStaffAuth(undefined, 'platformId'),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId } = req.params;
+      const data = await listAdminAlphaFeedback(platformId);
+      return sendOk(res, req, data);
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
 
+coreAdminRouter.delete(
+  '/v1/admin/:platformId/alpha-feedback/:submissionId',
+  requireStaffAuth(['super_admin'], 'platformId'),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId, submissionId } = req.params;
+      const deleted = await deleteAdminAlphaFeedback(platformId, submissionId);
+      if (!deleted) {
+        return sendError(res, req, 404, 'SUBMISSION_NOT_FOUND', 'Alpha feedback submission not found.');
+      }
 
+      await writeAuditLog({
+        actorType: 'staff',
+        actorId: req.staffClaims!.sub,
+        platformId,
+        action: 'alpha_feedback.delete',
+        targetType: 'alpha_feedback_submission',
+        targetId: submissionId,
+      });
 
+      return sendOk(res, req, { deleted: true, id: submissionId });
+    } catch (err) {
+      return next(err);
+    }
+  }
+);

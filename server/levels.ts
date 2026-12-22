@@ -310,6 +310,39 @@ export async function getPendingAutoGrantRewards(
   return pending;
 }
 
+export async function countClaimableLevelRewards(
+  platformId: string,
+  userId: string,
+  userLevel: number
+): Promise<number> {
+  const config = await ensurePlatformLevelConfig(platformId);
+  if (!config.isEnabled) return 0;
+
+  const definitions = (await getPlatformLevelDefinitions(platformId)).filter((d) => d.levelNumber <= userLevel);
+  if (definitions.length === 0) return 0;
+
+  const claimRows = (await db
+    .prepare(`
+      SELECT level_number, reward_id
+      FROM user_level_reward_claims
+      WHERE platform_id = ? AND user_id = ?
+    `)
+    .all(platformId, userId)) as Array<{ level_number: number; reward_id: string }>;
+
+  const claimedSet = new Set(claimRows.map((c) => `${c.level_number}:${c.reward_id}`));
+  let count = 0;
+
+  for (const def of definitions) {
+    for (const reward of def.rewards) {
+      if (reward.grantMode !== 'manual_claim') continue;
+      if (claimedSet.has(`${def.levelNumber}:${reward.id}`)) continue;
+      count += 1;
+    }
+  }
+
+  return count;
+}
+
 export async function recordLevelRewardClaim(params: {
   platformId: string;
   userId: string;

@@ -1053,8 +1053,11 @@ export interface ArenaSignificantTerms {
   refundPolicyText: string;
   tieBreakerText: string;
   disconnectPolicyText: string;
+  engineType?: ArenaEngineType;
   engineVersion?: string;
   maxEntriesPerUserBracket?: number;
+  targetScore?: number;
+  gameRules?: Record<string, unknown>;
   requiredLegalDocs: Array<{
     docId: string;
     docType: ArenaLegalDocType;
@@ -1258,6 +1261,16 @@ export interface ArenaLeaderboardRow {
   xpAwarded?: number;
   isCurrentUser: boolean;
   submittedAt: string | null;
+}
+
+export interface ArenaLeaderboardRoomMeta {
+  id: string;
+  status: ArenaTournamentStatus;
+  modeFormat?: ArenaModeFormat;
+  registrationClosesAt: string | null;
+  submissionDeadlineAt: string | null;
+  countdownStartsAt: string | null;
+  settledAt: string | null;
 }
 
 export interface ArenaSessionStateResponse {

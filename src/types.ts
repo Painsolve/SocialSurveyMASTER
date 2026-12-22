@@ -190,6 +190,7 @@ export interface Survey {
   matchScore?: number;
   targetingTags?: string[];
   isInternal?: boolean;
+  isOnboarding?: boolean;
 }
 
 export interface UserLevelProgress {
@@ -215,6 +216,7 @@ export interface UserProfile {
   xp: number;
   level: number;
   levelProgress?: UserLevelProgress;
+  claimableLevelRewardsCount?: number;
   income: string;
   hobbies: string[];
   demographics?: StructuredDemographics;
@@ -288,6 +290,38 @@ export interface AdminPlatformMaintenanceState {
   bypassUsers: MaintenanceBypassUser[];
   shiftedRoomsCount?: number;
   downtimeSeconds?: number;
+}
+
+export type ModerationWordCategory =
+  | 'slur'
+  | 'hate'
+  | 'profanity'
+  | 'sexual'
+  | 'harassment'
+  | 'impersonation'
+  | 'custom';
+
+export type ModerationMatchMode = 'contains' | 'exact';
+
+export interface BlockedWordRecord {
+  id: string;
+  term: string;
+  category: ModerationWordCategory;
+  matchMode: ModerationMatchMode;
+  isActive: boolean;
+  createdBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ModerationCheckResult {
+  blocked: boolean;
+  match?: {
+    id: string;
+    term: string;
+    category: ModerationWordCategory;
+    matchMode: ModerationMatchMode;
+  };
 }
 
 export interface AdminPlatformInfo {
@@ -1306,9 +1340,11 @@ export interface ArenaSignificantTerms {
   refundPolicyText: string;
   tieBreakerText: string;
   disconnectPolicyText: string;
+  engineType?: ArenaEngineType;
   engineVersion?: string;
   maxEntriesPerUserBracket?: number;
   targetScore?: number;
+  gameRules?: Record<string, unknown>;
   requiredLegalDocs: Array<{
     docId: string;
     docType: ArenaLegalDocType;
@@ -1517,6 +1553,16 @@ export interface ArenaLeaderboardRow {
   submittedAt: string | null;
 }
 
+export interface ArenaLeaderboardRoomMeta {
+  id: string;
+  status: ArenaTournamentStatus;
+  modeFormat?: ArenaModeFormat;
+  registrationClosesAt: string | null;
+  submissionDeadlineAt: string | null;
+  countdownStartsAt: string | null;
+  settledAt: string | null;
+}
+
 export interface ArenaSessionStateResponse {
   entry: ArenaEntryRecord;
   tournament: ArenaTournament;
@@ -1666,3 +1712,63 @@ export interface AdminPostbackLogResponse {
   statuses: string[];
 }
 
+export type AlphaFeedbackQuestionType =
+  | 'short_text'
+  | 'long_text'
+  | 'single_choice'
+  | 'multi_choice'
+  | 'rating'
+  | 'scale'
+  | 'yes_no';
+
+export interface AlphaFeedbackQuestion {
+  id: string;
+  label: string;
+  description?: string;
+  type: AlphaFeedbackQuestionType;
+  required?: boolean;
+  placeholder?: string;
+  options?: string[];
+  min?: number;
+  max?: number;
+  minLabel?: string;
+  maxLabel?: string;
+  maxLength?: number;
+}
+
+export interface AlphaFeedbackFormDefinition {
+  enabled: boolean;
+  title: string;
+  subtitle: string;
+  intro: string;
+  submitLabel: string;
+  thankYouTitle: string;
+  thankYouMessage: string;
+  questions: AlphaFeedbackQuestion[];
+}
+
+export type AlphaFeedbackAnswerValue = string | string[] | number | boolean | null;
+
+export interface AlphaFeedbackStatusResponse {
+  form: AlphaFeedbackFormDefinition;
+  submitted: boolean;
+  submittedAt: string | null;
+}
+
+export interface AlphaFeedbackSubmissionRecord {
+  id: string;
+  platformId: string;
+  userId: string;
+  username: string;
+  email: string;
+  answers: Record<string, AlphaFeedbackAnswerValue>;
+  questionsSnapshot: AlphaFeedbackQuestion[];
+  appVersion: string;
+  createdAt: string;
+}
+
+export interface AdminAlphaFeedbackResponse {
+  form: AlphaFeedbackFormDefinition;
+  submissions: AlphaFeedbackSubmissionRecord[];
+  total: number;
+}

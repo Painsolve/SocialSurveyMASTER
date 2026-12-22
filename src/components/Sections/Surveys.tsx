@@ -156,7 +156,7 @@ export default function Surveys({
                 Complete Onboarding to Unlock Full Access
               </h3>
               <p className="text-xs text-gray-300 mt-1 leading-relaxed">
-                Finish your welcome onboarding survey below to set up your research profile, claim your starter P &amp; XP bonus, and unlock Arena, Perks, Social, and Live 3P Surveys.
+                Complete your onboarding survey below to set up your profile, gain access and begin earning!
               </p>
             </div>
           </div>
@@ -180,7 +180,7 @@ export default function Surveys({
             </div>
             <div className="min-w-0">
               <h3 className="text-xs font-extrabold uppercase tracking-wider text-white">
-                Profile <span className="font-mono tabular-nums">{profileCompletenessPct}%</span> Complete — Unlock Targeted Surveys
+                Profile <span className="tabular-nums">{profileCompletenessPct}%</span> Complete — Unlock Targeted Surveys
               </h3>
               <p className="text-xs text-gray-400 mt-0.5">
                 Add your country, birth year, household details, and interests to match with higher-paying targeted research surveys.
@@ -247,7 +247,7 @@ export default function Surveys({
                 >
                   <div className="absolute top-3 right-3 flex flex-col gap-1 items-end">
                     <span
-                      className={`px-2 py-1 rounded-md text-[0.65rem] font-mono font-extrabold tabular-nums border transition-colors ${
+                      className={`px-2 py-1 rounded-md text-[0.65rem] font-extrabold tabular-nums border transition-colors ${
                         boosted
                           ? 'bg-[#00ff88]/15 text-[#00ff88] border-[#00ff88]/30'
                           : 'bg-[#eb008b]/15 text-[#eb008b] border-[#eb008b]/30'
@@ -255,7 +255,7 @@ export default function Surveys({
                     >
                       P{survey.reward.toLocaleString()}
                     </span>
-                    <span className="bg-[#00d4ff]/15 text-[#00d4ff] px-2 py-1 rounded-md text-[0.65rem] font-mono font-extrabold tabular-nums border border-[#00d4ff]/30">
+                    <span className="bg-[#00d4ff]/15 text-[#00d4ff] px-2 py-1 rounded-md text-[0.65rem] font-extrabold tabular-nums border border-[#00d4ff]/30">
                       {survey.exp.toLocaleString()}XP
                     </span>
                   </div>
@@ -267,7 +267,7 @@ export default function Surveys({
                   {(isHighMatch || visibleTags.length > 0) && (
                     <div className="flex flex-wrap gap-1.5 mb-2 pr-14">
                       {isHighMatch && (
-                        <span className="text-[0.55rem] font-mono font-extrabold uppercase px-2 py-0.5 rounded bg-[#00ff88]/15 text-[#00ff88] border border-[#00ff88]/30 tabular-nums">
+                        <span className="text-[0.55rem] font-extrabold uppercase px-2 py-0.5 rounded bg-[#00ff88]/15 text-[#00ff88] border border-[#00ff88]/30 tabular-nums">
                           {survey.matchScore}% Match
                         </span>
                       )}
@@ -285,14 +285,14 @@ export default function Surveys({
                   <div className="flex gap-4 mt-auto pt-2 mb-4">
                     <div className="flex flex-col">
                       <span className="text-[0.6rem] text-gray-400 uppercase">Rating</span>
-                      <div className="flex items-center gap-1 text-[0.9rem] font-mono font-semibold tabular-nums">
+                      <div className="flex items-center gap-1 text-[0.9rem] font-semibold tabular-nums">
                         <Star size={12} className="text-yellow-500 fill-yellow-500" />
                         {survey.rating}
                       </div>
                     </div>
                     <div className="flex flex-col">
                       <span className="text-[0.6rem] text-gray-400 uppercase">Time</span>
-                      <div className="flex items-center gap-1 text-[0.9rem] font-mono font-semibold tabular-nums">
+                      <div className="flex items-center gap-1 text-[0.9rem] font-semibold tabular-nums">
                         <Clock size={12} className="text-gray-400" />
                         {survey.time}
                       </div>
