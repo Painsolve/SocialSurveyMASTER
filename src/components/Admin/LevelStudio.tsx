@@ -71,6 +71,25 @@ function cloneLevels(list: EditableLevel[]): EditableLevel[] {
   return JSON.parse(JSON.stringify(list)) as EditableLevel[];
 }
 
+function findInheritedTitle(
+  levels: EditableLevel[],
+  targetLevel: number,
+  excludeId?: string
+): { title: string; fromLevel: number } | null {
+  let bestLevel = -1;
+  let bestTitle = '';
+  for (const lvl of levels) {
+    if (excludeId && lvl.id === excludeId) continue;
+    const trimmed = lvl.title?.trim();
+    if (!trimmed) continue;
+    if (lvl.levelNumber < targetLevel && lvl.levelNumber >= bestLevel) {
+      bestLevel = lvl.levelNumber;
+      bestTitle = trimmed;
+    }
+  }
+  return bestLevel >= 0 ? { title: bestTitle, fromLevel: bestLevel } : null;
+}
+
 function computeThresholdsMap(
   baseXp: number,
   growth: number,
@@ -300,7 +319,7 @@ export default function LevelStudio({ selectedPlatform, onNotify }: LevelStudioP
       {
         id: newId,
         levelNumber: targetNum,
-        title: `Tier ${targetNum}`,
+        title: '',
         xpRequiredOverride: null,
         featureUnlocks: [],
         rewards: [],
@@ -757,8 +776,12 @@ export default function LevelStudio({ selectedPlatform, onNotify }: LevelStudioP
                         >
                           LVL {lvlNum}
                         </span>
-                        <span className="text-[0.6rem] font-bold uppercase text-gray-400 truncate">
-                          {hasDuplicate ? `${matches.length} Conflicts` : def ? def.title || `Tier ${lvlNum}` : 'Unconfigured'}
+                        <span className={`text-[0.6rem] font-bold uppercase truncate ${def && !def.title.trim() ? 'text-gray-500 italic' : 'text-gray-400'}`}>
+                          {hasDuplicate
+                            ? `${matches.length} Conflicts`
+                            : def
+                            ? def.title.trim() || findInheritedTitle(levels, lvlNum, def.id)?.title || 'Inherited'
+                            : 'Unconfigured'}
                         </span>
                       </div>
                       <span
@@ -837,8 +860,12 @@ export default function LevelStudio({ selectedPlatform, onNotify }: LevelStudioP
                     >
                       LVL {lvlNum}
                     </span>
-                    <span className="text-[0.55rem] font-bold uppercase text-gray-400 truncate max-w-[90px]">
-                      {hasDuplicate ? `${matches.length} Conflicts` : def ? def.title || `Tier ${lvlNum}` : 'Unconfigured'}
+                    <span className={`text-[0.55rem] font-bold uppercase truncate max-w-[90px] ${def && !def.title.trim() ? 'text-gray-500 italic' : 'text-gray-400'}`}>
+                      {hasDuplicate
+                        ? `${matches.length} Conflicts`
+                        : def
+                        ? def.title.trim() || findInheritedTitle(levels, lvlNum, def.id)?.title || 'Inherited'
+                        : 'Unconfigured'}
                     </span>
                   </div>
 
@@ -918,18 +945,44 @@ export default function LevelStudio({ selectedPlatform, onNotify }: LevelStudioP
                 />
               </div>
 
-              <div className="flex-1 min-w-[160px]">
-                <label className="text-[0.58rem] font-extrabold uppercase text-gray-400 block mb-1">
-                  Tier / Rank Title
-                </label>
-                <input
-                  value={selectedLevel.title}
-                  maxLength={60}
-                  onChange={(e) => updateLevel(selectedLevel.id, (prev) => ({ ...prev, title: e.target.value }))}
-                  placeholder={`Level ${selectedLevel.levelNumber}`}
-                  className="w-full bg-black/50 border border-white/15 rounded-lg px-3 py-2 text-sm font-semibold text-white outline-none"
-                />
-              </div>
+              {(() => {
+                const inherited = findInheritedTitle(levels, selectedLevel.levelNumber, selectedLevel.id);
+                const isOverriding = Boolean(selectedLevel.title.trim());
+                return (
+                  <div className="flex-1 min-w-[160px]">
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <label className="text-[0.58rem] font-extrabold uppercase text-gray-400">
+                        Tier / Rank Title
+                      </label>
+                      {inherited && isOverriding && !isLockedLevelOne && (
+                        <button
+                          type="button"
+                          onClick={() => updateLevel(selectedLevel.id, (prev) => ({ ...prev, title: '' }))}
+                          className="text-[0.56rem] font-bold uppercase text-[#00d4ff] hover:underline"
+                        >
+                          Inherit “{inherited.title}”
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      value={selectedLevel.title}
+                      maxLength={60}
+                      onChange={(e) => updateLevel(selectedLevel.id, (prev) => ({ ...prev, title: e.target.value }))}
+                      placeholder={
+                        inherited
+                          ? `${inherited.title} (inherited from LVL ${inherited.fromLevel})`
+                          : 'e.g. Noob'
+                      }
+                      className="w-full bg-black/50 border border-white/15 rounded-lg px-3 py-2 text-sm font-semibold text-white placeholder:text-gray-500 outline-none"
+                    />
+                    {inherited && !isOverriding && (
+                      <span className="text-[0.58rem] text-gray-400 mt-1 block">
+                        Inherits <strong className="text-gray-200">{inherited.title}</strong> from Level {inherited.fromLevel} — type above to override.
+                      </span>
+                    )}
+                  </div>
+                );
+              })()}
 
               <div className="w-48">
                 <label className="text-[0.58rem] font-extrabold uppercase text-gray-400 block mb-1">

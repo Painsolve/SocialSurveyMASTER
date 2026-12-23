@@ -83,7 +83,7 @@ export default function ProfileView({ user, onUserUpdated, onNotify, previewMile
 
   const progress = milestonePass?.levelProgress ?? user.levelProgress ?? {
     level: user.level,
-    tierTitle: `Level ${user.level}`,
+    tierTitle: '',
     totalXp: user.xp,
     currentLevelXp: 0,
     nextLevelXp: 250,
@@ -169,9 +169,11 @@ export default function ProfileView({ user, onUserUpdated, onNotify, previewMile
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <h2 className="text-lg sm:text-xl font-extrabold text-white truncate">@{user.username}</h2>
-                <span className="px-2 py-0.5 rounded-md bg-[#b500ff]/20 border border-[#b500ff]/40 text-[#e9b5ff] text-[0.65rem] font-extrabold uppercase tracking-wider">
-                  {progress.tierTitle}
-                </span>
+                {progress.tierTitle.trim() && (
+                  <span className="px-2 py-0.5 rounded-md bg-[#b500ff]/20 border border-[#b500ff]/40 text-[#e9b5ff] text-[0.65rem] font-extrabold uppercase tracking-wider">
+                    {progress.tierTitle}
+                  </span>
+                )}
               </div>
             </div>
           </div>
@@ -347,7 +349,9 @@ export default function ProfileView({ user, onUserUpdated, onNotify, previewMile
                                 <span className="text-[0.6rem] uppercase font-extrabold tracking-wider text-gray-400 block tabular-nums">
                                   {node.xpRequired.toLocaleString()} XP
                                 </span>
-                                <h4 className="text-sm font-extrabold text-white truncate">{node.title}</h4>
+                                {node.title.trim() && (
+                                  <h4 className="text-sm font-extrabold text-white truncate">{node.title}</h4>
+                                )}
                               </div>
                               {node.isCurrent ? (
                                 <span className="px-1.5 py-0.5 rounded bg-[#eb008b]/25 border border-[#eb008b]/50 text-[#ff85cb] text-[0.55rem] font-extrabold uppercase shrink-0">
@@ -478,7 +482,9 @@ export default function ProfileView({ user, onUserUpdated, onNotify, previewMile
                     Selected Milestone · Level {selectedNode.levelNumber}
                   </span>
                   <span className="text-sm font-extrabold text-white">
-                    {selectedNode.title} ({selectedNode.xpRequired.toLocaleString()} XP required)
+                    {selectedNode.title.trim()
+                      ? `${selectedNode.title} (${selectedNode.xpRequired.toLocaleString()} XP required)`
+                      : `${selectedNode.xpRequired.toLocaleString()} XP required`}
                   </span>
                 </div>
                 <span className="text-xs text-gray-400 tabular-nums">
