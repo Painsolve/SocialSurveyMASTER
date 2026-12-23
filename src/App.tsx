@@ -874,6 +874,8 @@ export default function App() {
               userId={user.id}
               paused={isMaintBlockingUser}
               onNotify={showNotification}
+              availableSections={effectiveSections}
+              onNavigateSection={(section) => navigateToSection(section)}
             />
           </>
         )}

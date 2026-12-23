@@ -1723,6 +1723,8 @@ export type AlphaFeedbackQuestionType =
 
 export interface AlphaFeedbackQuestion {
   id: string;
+  section?: string;
+  sectionNote?: string;
   label: string;
   description?: string;
   type: AlphaFeedbackQuestionType;
