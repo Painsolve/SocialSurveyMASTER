@@ -18,7 +18,23 @@ async function startServer() {
   const app = express();
   const port = Number(process.env.PORT ?? 3000);
 
+  const serveStatic = process.env.SERVE_STATIC?.trim().toLowerCase() !== 'false';
+
   app.set('trust proxy', 1);
+  app.use((req, res, next) => {
+    if (!isLiveEnv() || !serveStatic || req.path.startsWith('/v1')) {
+      res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive');
+    }
+    return next();
+  });
+
+  app.get('/robots.txt', (_req, res) => {
+    res.type('text/plain');
+    if (!isLiveEnv() || !serveStatic) {
+      return res.send('User-agent: *\nDisallow: /\n');
+    }
+    return res.send('User-agent: *\nAllow: /\nDisallow: /v1/\n');
+  });
   app.use(
     express.json({
       limit: '1mb',
@@ -113,7 +129,6 @@ async function startServer() {
   });
 
   // Serve Vite dev middleware or built SPA in production (disable with SERVE_STATIC=false for API-only deployments)
-  const serveStatic = process.env.SERVE_STATIC?.trim().toLowerCase() !== 'false';
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({

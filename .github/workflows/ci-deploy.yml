@@ -72,6 +72,7 @@ jobs:
       - run: npm install --no-audit --no-fund
       - name: Build User UI
         env:
+          VITE_APP_ENV: ${{ github.ref_name == 'live' && 'live' || 'test' }}
           VITE_APP_TARGET: user
           VITE_HIDE_ADMIN_LINK: 'true'
           VITE_API_BASE_URL: ${{ vars.API_BASE_URL }}
@@ -97,6 +98,7 @@ jobs:
       - run: npm install --no-audit --no-fund
       - name: Build Admin UI
         env:
+          VITE_APP_ENV: ${{ github.ref_name == 'live' && 'live' || 'test' }}
           VITE_APP_TARGET: admin
           VITE_ADMIN_API_BASE_URL: ${{ vars.API_BASE_URL }}
           VITE_TURNSTILE_SITE_KEY: ${{ vars.TURNSTILE_SITE_KEY }}

@@ -2,7 +2,7 @@
   "id": "/",
   "name": "SocialSurveys",
   "short_name": "SocialSurvey",
-  "description": "Earn currency by doing surveys, compete in the arena, and interact with the community.",
+  "description": "Complete verified surveys to earn rewards, compete for prizes in skill-based Arena games, unlock level perks, and connect with the community.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

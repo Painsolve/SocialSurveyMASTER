@@ -1218,7 +1218,7 @@ export default function LevelStudio({ selectedPlatform, onNotify }: LevelStudioP
                           }}
                           className="bg-black/70 border border-white/15 rounded px-2 py-1 text-[0.65rem] font-bold text-white outline-none"
                         >
-                          <option value="currency">Currency (P)</option>
+                          <option value="currency">Reward Points (P)</option>
                           <option value="xp">Bonus XP</option>
                           <option value="perk">Linked Perk</option>
                         </select>
