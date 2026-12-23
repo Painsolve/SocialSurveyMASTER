@@ -1,5 +1,7 @@
 # Platform & Core API Documentation
 
+> **App Version:** `v0.1.0.23` · **Last Audited:** `2026-12-22`
+
 Complete reference for the multi-tenant Core API, Platform User/Gameplay endpoints, SocialSurveys (`ss`) routes, Server-to-Server callbacks, and Staff Admin Studio APIs.
 
 ---
@@ -109,11 +111,11 @@ All endpoints below require Platform Client context (`requirePlatformClient`) an
 | Method | Path | Auth / Limits | Request / Notes |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/v1/platform/status` | Public (optional User Bearer) | Exempt from active maintenance block. Returns `{ phase: "normal" \| "grace_period" \| "active", message, graceEndsAt, activeAt, serverNow, bypassed }`. |
-| `POST` | `/v1/auth/register` | Rate limit `12/m`, Turnstile, Maintenance Guard | Body: `{ email, username, password, referralCode?, demographics?, turnstileToken? }`. Enforces username rules (`4–30` chars, `[A-Za-z0-9_]`, no spaces, case-insensitive uniqueness preserving typed case) and blocked-word filter (`400 USERNAME_NOT_ALLOWED`). Blocked by `allowRegistration: false` (`403 REGISTRATION_DISABLED`) or maintenance (`503 PLATFORM_MAINTENANCE`). Creates user, evaluates risk telemetry, issues access JWT (`accessToken`) + 14-day `refreshToken`. |
+| `POST` | `/v1/auth/register` | Rate limit `12/m`, Turnstile, Maintenance Guard | Body: `{ email, username, password, referralCode?, demographics?, turnstileToken? }`. Enforces username rules (`4–30` chars, `[A-Za-z0-9_]`, no spaces, case-insensitive uniqueness preserving typed case) and blocked-word filter (`400 USERNAME_NOT_ALLOWED`). Blocked by `allowRegistration: false` (`403 REGISTRATION_DISABLED`) or maintenance (`503 PLATFORM_MAINTENANCE`). Creates user with `0 P` starting balance (automatic `1000 P` starter seeding is disabled in all environments), evaluates risk telemetry, issues access JWT (`accessToken`) + 14-day `refreshToken`. |
 | `POST` | `/v1/auth/login` | Rate limit `25/m`, Turnstile | Body: `{ email, password, turnstileToken? }`. Blocked by `allowLogin: false` (`403 LOGIN_DISABLED`) or maintenance for non-bypass users (`503 PLATFORM_MAINTENANCE`, checked after credential verification). Records security event, check-in, and issues `{ user, accessToken, refreshToken }`. |
 | `POST` | `/v1/auth/refresh` | Rate limit `30/m` | Exempt from active maintenance block so logged-in sessions remain valid. Body: `{ refreshToken }`. Rotates/validates refresh token and issues new `{ accessToken, refreshToken }`. Blocked when `allowLogin: false` (`403 LOGIN_DISABLED`). Frontend client uses single-flight retry on `401` before session invalidation. |
 | `POST` | `/v1/auth/logout` | User Bearer | Exempt from active maintenance block. Body: `{ refreshToken? }`. Revokes matching user session refresh token and clears in-memory session tokens. |
-| `GET` | `/v1/me` | User Bearer | Returns full hydrated `UserProfile` (`name` mirrors `username`; resolved feature display settings, rates, boost schedule, level/XP progression, onboarding flags, and profile completeness). |
+| `GET` | `/v1/me` | User Bearer | Returns full hydrated `UserProfile` (`name` mirrors `username`; resolved feature display settings, rates, boost schedule, level/XP progression, `claimableLevelRewardsCount` — forced to `0` during mandatory onboarding — onboarding flags, and profile completeness). |
 | `PATCH` | `/v1/me` | User Bearer, `30/m` | Updates `{ location?, demographics? }`, recalculates `profileCompletenessPct`, evaluates profile-completion perks, and returns updated `UserProfile`. |
 
 ### 4.2 Ledger, Analytics, Levels & Payouts
@@ -147,7 +149,13 @@ All endpoints below require Platform Client context (`requirePlatformClient`) an
 | `POST` | `/v1/arena/entries/:entryId/start` | User Bearer, `30/m` | Body: `{ clientEngineVersion? }`. Transitions entry `held -> playing`, verifies engine version parity, and issues deterministic seed, board config, server start/deadline timestamps, `modeFormat`, and `targetScore`. During maintenance `grace_period`, **unstarted (`held`)** entries are blocked (`503 PLATFORM_MAINTENANCE`) while already-`playing` entries can resume and finish. |
 | `POST` | `/v1/arena/entries/:entryId/checkpoint` | User Bearer, `120/m` | Body: `{ moves, clientEngineVersion? }`. Persists move log checkpoints during active play so disconnects/expired rooms retain achieved score. Allowed during `grace_period`. |
 | `POST` | `/v1/arena/entries/:entryId/submit` | User Bearer, `40/m` | Body: `{ moves?, clientReportedScore?, finishReason?: "completed" \| "leave_early" \| "disconnect" \| "timeout", clientEngineVersion? }`. Re-simulates moves deterministically on server, runs anti-cheat/interval checks, auto-settles immediately when `earlyCapBehavior === "settle_immediately"` or `solo_pve_ladder` (checking `targetScore`), awards independent `prizeAwardedP` and `xpAwarded`, and returns `{ entry, replay, leaderboard, tournamentSettled }`. Allowed during `grace_period`. |
-| `GET` | `/v1/arena/tournaments/:tournamentId/leaderboard` | User Bearer | Returns ranked tournament entries (`rank`, `entryId`, `userId`, `username`, `attemptNumber`, `status`, `score`, `peakMultiplier`, `elapsedMs`, `prizeAwardedP`, `xpAwarded`, `isCurrentUser`, `submittedAt`). |
+| `GET` | `/v1/arena/tournaments/:tournamentId/leaderboard` | User Bearer | Returns `{ leaderboard, tournament }`. `leaderboard` contains ranked entries (`rank`, `entryId`, `userId`, `username`, `attemptNumber`, `status`, `score`, `peakMultiplier`, `elapsedMs`, `prizeAwardedP`, `xpAwarded`, `isCurrentUser`, `submittedAt`). `tournament` (`ArenaLeaderboardRoomMeta`) provides `{ id, status, modeFormat?, registrationClosesAt, submissionDeadlineAt, countdownStartsAt, settledAt }` to drive the live room-expiration countdown pill in the Leaderboard modal header. |
+
+### 4.5 Temporary Alpha Feedback (User Flow)
+| Method | Path | Auth / Limits | Request / Notes |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/v1/alpha-feedback` | User Bearer | Returns the current `ALPHA_FEEDBACK_FORM` definition and whether the signed-in user has already submitted their one-time closed-Alpha response. |
+| `POST` | `/v1/alpha-feedback` | User Bearer, `10/m` | Body: `{ answers, appVersion? }`. Validates and stores a single one-time feedback submission per user (`201`, `{ submitted: true, ... }`). |
 
 ---
 
@@ -159,7 +167,7 @@ Guarded by `requirePlatformContext` + `requireSS` (`platformId === "ss"`):
 | :--- | :--- | :--- | :--- |
 | `GET` | `/v1/surveys` | User Bearer | **Disabled (legacy simulated catalog):** Always returns `[]`. |
 | `POST` | `/v1/surveys/:surveyId/complete` | User Bearer | **Disabled:** Always returns `410 SIMULATED_SURVEYS_DISABLED`. |
-| `GET` | `/v1/perks` | User Bearer | Returns active gifts, polls, missions, and daily/streak perks with user progress/claim status. Supports cross-loop Survey ↔ Arena criteria (`total_earned`, `surveys_completed`, `survey_screenouts`, `perks_claimed`, `referrals_count`, `membership_days`, `user_level`, `chat_messages`, `profile_completeness`, plus 12 Arena metrics: `arena_matches_played`, `arena_matches_settled`, `arena_unique_formats`, `arena_wins`, `arena_podium_finishes`, `arena_prizes_won_p`, `arena_xp_won`, `arena_best_score`, `arena_peak_multiplier`, `arena_max_chain`, `arena_tiles_cleared`, `arena_move_accuracy_pct`) with `since_perk_start` / `lifetime` scopes and optional `requireCleanReplay` Fair Play Lock. Arena-linked missions also appear in the Arena tab's collapsible **Arena Challenges** card when both `section.arena` and `section.incentives` are enabled. |
+| `GET` | `/v1/perks` | User Bearer | Returns active, unclaimed, eligible gifts, polls, missions, and daily/streak perks with user progress/claim status. Level-locked perks (`user.level < eligibilityRules.minLevel`, i.e. `!meetsEligibility`) are filtered out server-side and hidden until the required level is achieved. Supports cross-loop Survey ↔ Arena criteria (`total_earned`, `surveys_completed`, `survey_screenouts`, `perks_claimed`, `referrals_count`, `membership_days`, `user_level`, `chat_messages`, `profile_completeness`, plus 12 Arena metrics: `arena_matches_played`, `arena_matches_settled`, `arena_unique_formats`, `arena_wins`, `arena_podium_finishes`, `arena_prizes_won_p`, `arena_xp_won`, `arena_best_score`, `arena_peak_multiplier`, `arena_max_chain`, `arena_tiles_cleared`, `arena_move_accuracy_pct`) with `since_perk_start` / `lifetime` scopes and optional `requireCleanReplay` Fair Play Lock. Arena-linked missions also appear in the Arena tab's collapsible **Arena Challenges** card when both `section.arena` and `section.incentives` are enabled. |
 | `POST` | `/v1/perks/:perkId/claim` | User Bearer, `25/m` | Body: `{ optionValue? }`. Claims a perk or records a poll vote (no Turnstile required), crediting currency + XP and recording finance pool deltas (exclusively from the `perks` pot). |
 | `GET` | `/v1/leaderboard` | User Bearer | Returns SocialSurveys global user XP/earnings leaderboard with current user rank. |
 | `GET` | `/v1/chat` | User Bearer | Returns the last `50` non-deleted messages from the `global` chat room (oldest → newest). |
@@ -255,6 +263,12 @@ Requires Staff Bearer JWT (`requireStaffAuth`) with RBAC roles (`super_admin`, `
 | `PUT` | `/v1/admin/3p-surveys/config` | `maintainer`+ (`super_admin` for `global`) | Updates master gate, master XP baseline, and/or per-provider gates & XP overrides (`null` resets to inherited Global/Master value). Writes immutable audit logs (`3p_surveys.config.update`). |
 | `GET` | `/v1/admin/3p-surveys/postbacks` | Any Staff (platform-scoped) | Filterable, paginated postback event log (`?platformId&provider&status&search&limit`, max `100`). Redacts sensitive query params (`hash`, `secure_hash`, `secret`, `token`, `signature`, keys). |
 
+### 6.6 Temporary Alpha Feedback Administration
+| Method | Path | Min Role | Description |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/v1/admin/:platformId/alpha-feedback` | Any Staff (platform-scoped) | Lists submitted closed-Alpha feedback entries and form metadata for review/export. |
+| `DELETE` | `/v1/admin/:platformId/alpha-feedback/:submissionId` | `super_admin` | Deletes a submitted Alpha feedback entry and records audit action `alpha_feedback.delete`. |
+
 ---
 
 ## 7. Runtime Environment & System Mirror APIs *(Implemented)*
@@ -263,8 +277,8 @@ Environment configuration (`server/env.ts`) and startup Test-DB hydration (`serv
 
 | Method / Env | Auth / Guard | Description |
 | :--- | :--- | :--- |
-| `APP_ENV` (`local \| test \| live`) | Runtime Config | Selects runtime posture (`local` default). In `live`, starter balance grants, dev treasury prefills (`ALLOW_DEV_SEEDS`), wildcard CORS origins, and mirror export are strictly disabled. |
-| `ALLOW_DEV_SEEDS` | Non-`live` Config | Optional boolean override (`false`/`0`/`no` disables starter coins and dev treasury prefills even in `local` or `test`). Ignored in `live` (always disabled). |
+| `APP_ENV` (`local \| test \| live`) | Runtime Config | Selects runtime posture (`local` default). In `live`, dev treasury prefills (`ALLOW_DEV_SEEDS`), wildcard CORS origins, and mirror export are strictly disabled. |
+| `ALLOW_DEV_SEEDS` | Non-`live` Config | Optional boolean override (`false`/`0`/`no` disables dev treasury prefills in `local` or `test`). Ignored in `live` (always disabled). Automatic `1000 P` user starter balance grants (`grantDevStarterBalance`) are disabled in all environments. |
 | `TEST_DB_MIRROR_URL` | `local` Startup Sync | Remote non-`live` URL (`http://` or `https://`) polled once on `local` startup (`4000ms` timeout) to hydrate SQLite with remote Test DB state, falling back cleanly to local seed prefills if unreachable. |
 | `MIRROR_SYNC_SECRET` | `>= 16` char Shared Secret | Shared secret sent in `X-Mirror-Secret` header by local startup sync to authenticate `/v1/system/mirror-export`. |
 | `GET` `/v1/system/mirror-export` | Core Scope + `X-Mirror-Secret` | Exports topological JSON snapshot (`MIRROR_TABLE_ORDER`, excluding `platform_api_keys`, `request_nonces`, and `user_sessions`). Fails closed with `403 MIRROR_DISABLED_IN_LIVE` when `APP_ENV=live`, `503 MIRROR_SECRET_NOT_CONFIGURED` if secret `< 16` chars, and `403 INVALID_MIRROR_SECRET` on constant-time mismatch. |
@@ -272,7 +286,7 @@ Environment configuration (`server/env.ts`) and startup Test-DB hydration (`serv
 | `POST` `/v1/system/arena-sweep` | Core Scope + `X-Sweep-Secret` | Scheduled Arena sweep hook for scale-to-zero hosting (e.g. Cloud Scheduler). Body: `{ platformId?: string }` (omit or `"all"` for all active platforms). Fails closed with `503 SWEEP_SECRET_NOT_CONFIGURED` if `ARENA_SWEEP_SECRET` is `< 16` chars, and `403 INVALID_SWEEP_SECRET` on constant-time mismatch. |
 | `ARENA_SWEEP_SECRET` | `>= 16` char Shared Secret | Authenticates `X-Sweep-Secret` on `POST /v1/system/arena-sweep`. |
 | `JWT_SECRET` | `>= 16` char Persistent Secret | **Fatal startup requirement in `APP_ENV=live`** (`assertProductionSecurityConfig()`). Required in `test`/`live` so restarts preserve sessions and decryption of stored `platform_api_keys`. |
-| `DATABASE_URL` | PostgreSQL Connection String | Production PostgreSQL (e.g. Neon) connection string; leave blank locally to use embedded SQLite. |
+| `DATABASE_URL` | PostgreSQL Connection String | **Fatal startup requirement in `APP_ENV=live`** (`assertProductionSecurityConfig()` and `getSqliteDb()`). Active on `test` and required on `live`; leave blank only in local dev to use embedded SQLite (`.data/core_api.db`). Transactions use `BEGIN`/`COMMIT`/`ROLLBACK` with nested `SAVEPOINT`s on PostgreSQL and serialized `BEGIN IMMEDIATE` on SQLite. |
 | `ADMIN_BOOTSTRAP_PASSCODE` | Optional Server Secret | Gates first-run `POST /v1/staff/bootstrap` super-admin creation. |
 | `ADMIN_APP_URL` | Optional Origin | Additional Admin UI origin added to the strict `live` CORS allowlist. |
 | `PLATFORM_KEY_MASTER_SECRET` | Server Secret | Encrypts platform gateway HMAC secrets at rest (derives from `JWT_SECRET` if unset). |
