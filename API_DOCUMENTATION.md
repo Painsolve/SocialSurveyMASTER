@@ -1,6 +1,6 @@
 # Platform & Core API Documentation
 
-> **App Version:** `v0.1.1.1` · **Last Audited:** `2026-12-26`
+> **App Version:** `v0.1.1.2` · **Last Audited:** `2026-12-26`
 
 Complete reference for the multi-tenant Core API, Platform User/Gameplay endpoints, SocialSurveys (`ss`) routes, Server-to-Server callbacks, and Staff Admin Studio APIs.
 
@@ -56,6 +56,7 @@ Incoming requests are classified automatically by host (or dev fallback):
 | Header | Used By | Purpose |
 | :--- | :--- | :--- |
 | `Authorization: Bearer <jwt>` | User & Staff routes | User (`type: "user"`, tenant-bound to `platformId`) or Staff (`type: "staff"`) JWT. |
+| `Authorization: Bearer ext_<plat>_...` or `X-Api-Key: ext_<plat>_...` | External AI & Bots (Pilot, Discord) | Static token for external integrations. Grants access to `GET /` health probes and platform admin routes with `read_only` or `read_write` scope. |
 | `X-Platform-Id` | Dev / Single-Host fallback | Explicit tenant ID (e.g. `ss`). |
 | `X-Device-Fingerprint` | Security & Fraud telemetry | Optional client fingerprint hashed server-side for multi-account clustering. |
 | `X-Timezone` | Security & Fraud telemetry | Client IANA timezone checked against Geo-IP country (`CF-IPCountry`). |

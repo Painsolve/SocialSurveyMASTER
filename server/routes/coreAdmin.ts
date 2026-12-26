@@ -371,6 +371,19 @@ coreAdminRouter.post('/v1/staff/auth/login', rateLimitByIp('staff_login', 15), a
 
 coreAdminRouter.get('/v1/staff/me', requireStaffAuth(), async (req: RequestWithContext, res, next) => {
   try {
+    if (req.externalKey && req.staffClaims) {
+      return sendOk(res, req, {
+        staff: {
+          id: req.externalKey.id,
+          email: req.staffClaims.email,
+          displayName: req.staffClaims.displayName,
+          role: req.staffClaims.role,
+          assignedPlatforms: req.staffClaims.assignedPlatforms,
+        },
+        externalKey: req.externalKey,
+      });
+    }
+
     const claims = req.staffClaims!;
     const row = (await db
       .prepare(`SELECT id, email, display_name, role, assigned_platforms, is_active FROM staff_users WHERE id = ?`)
@@ -1293,8 +1306,9 @@ coreAdminRouter.post(
       const cleanLabel = typeof label === 'string' && label.trim() ? label.trim().slice(0, 64) : `${platformId.toUpperCase()} External Integration`;
       const scope = permissionScope === 'read_write' ? 'read_write' : 'read_only';
       const keyId = crypto.randomUUID();
-      const keyPrefix = `ext_${platformId}_${crypto.randomBytes(4).toString('hex')}`;
-      const plaintextSecret = `ext_${platformId}_${crypto.randomBytes(24).toString('hex')}`;
+      const prefixHex = crypto.randomBytes(6).toString('hex');
+      const keyPrefix = `ext_${platformId}_${prefixHex}`;
+      const plaintextSecret = `${keyPrefix}_${crypto.randomBytes(24).toString('hex')}`;
       const secretEncrypted = encryptPlatformSecret(plaintextSecret);
       const now = new Date().toISOString();
 

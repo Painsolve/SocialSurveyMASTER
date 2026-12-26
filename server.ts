@@ -5,7 +5,7 @@ import { db } from './server/db.ts';
 import { getAppEnv, isLiveEnv } from './server/env.ts';
 import { initializeStartupDatabaseState } from './server/mirror.ts';
 import { startArenaAutoSweepWorker } from './server/arena.ts';
-import { attachRequestContext, requireExternalApiKey, sendError } from './server/middleware/tenant.ts';
+import { attachRequestContext, requireExternalApiKey, sendError, type RequestWithContext } from './server/middleware/tenant.ts';
 import { assertProductionSecurityConfig } from './server/security.ts';
 import { coreAdminRouter } from './server/routes/coreAdmin.ts';
 import { platformCoreRouter } from './server/routes/platformCore.ts';
@@ -127,6 +127,39 @@ async function startServer() {
     console.error('Unhandled /v1 API error:', err);
     if (res.headersSent) return;
     return sendError(res, req as any, 500, 'INTERNAL_ERROR', 'An unexpected server error occurred.');
+  });
+
+  // Root path handler for API discovery, external clients (Pilot, bots), and health probes
+  app.get('/', (req, res, next) => {
+    const ctx = req as RequestWithContext;
+    const isApiClient = Boolean(
+      ctx.externalKey ||
+      req.headers['x-api-key'] ||
+      req.headers['x-platform-key-id'] ||
+      String(req.headers.authorization ?? '').startsWith('Bearer ext_') ||
+      req.headers.accept?.includes('application/json')
+    );
+
+    if (isApiClient || (!serveStatic && process.env.NODE_ENV === 'production')) {
+      return res.json({
+        ok: true,
+        service: 'socialsurveys-core-api',
+        env: getAppEnv(),
+        platformId: ctx.platformId ?? 'ss',
+        message: 'SocialSurveys API Gateway Active',
+        scope: ctx.externalKey ? ctx.externalKey.permissionScope : 'public',
+        version: 'v0.1.1.2',
+        endpoints: {
+          health: '/v1/health',
+          platformStatus: '/v1/platform/status',
+          adminPlatforms: '/v1/admin/platforms',
+          adminAnalytics: '/v1/admin/ss/analytics',
+          adminUsers: '/v1/admin/ss/users',
+          adminInternalSurveys: '/v1/admin/ss/internal-surveys',
+        },
+      });
+    }
+    return next();
   });
 
   // Serve Vite dev middleware or built SPA in production (disable with SERVE_STATIC=false for API-only deployments)
