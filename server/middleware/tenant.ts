@@ -452,3 +452,65 @@ export function requireStaffAuth(allowedRoles?: StaffRole[], platformParamName?:
   };
 }
 
+export async function requireExternalApiKey(req: RequestWithContext, res: Response, next: NextFunction) {
+  try {
+    const authHeader = String(req.headers.authorization ?? '').trim();
+    const apiKeyHeader = String(req.headers['x-api-key'] ?? req.headers['x-platform-api-key'] ?? '').trim();
+
+    let rawToken = '';
+    if (authHeader.startsWith('Bearer ext_')) {
+      rawToken = authHeader.slice('Bearer '.length).trim();
+    } else if (apiKeyHeader.startsWith('ext_')) {
+      rawToken = apiKeyHeader;
+    }
+
+    if (!rawToken) {
+      return next();
+    }
+
+    const keyPrefix = rawToken.slice(0, 16);
+    const keyRow = (await db
+      .prepare(`
+        SELECT id, platform_id, secret_encrypted, permission_scope, status, expires_at
+        FROM platform_external_keys
+        WHERE key_prefix = ? AND status = 'active'
+      `)
+      .get(keyPrefix)) as
+      | { id: string; platform_id: string; secret_encrypted: string; permission_scope: string; status: string; expires_at: string | null }
+      | undefined;
+
+    if (!keyRow) {
+      return sendError(res, req, 403, 'EXTERNAL_KEY_INVALID', 'External API key is unknown or revoked.');
+    }
+
+    if (keyRow.expires_at && new Date(keyRow.expires_at).getTime() <= Date.now()) {
+      return sendError(res, req, 403, 'EXTERNAL_KEY_EXPIRED', 'External API key has expired.');
+    }
+
+    const secret = decryptPlatformSecret(keyRow.secret_encrypted);
+    if (!secret || !timingSafeSecretEquals(rawToken, secret)) {
+      return sendError(res, req, 403, 'EXTERNAL_KEY_INVALID', 'Invalid external API key signature.');
+    }
+
+    const method = req.method.toUpperCase();
+    if (keyRow.permission_scope === 'read_only' && !['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+      return sendError(res, req, 403, 'READ_ONLY_API_KEY', 'This external API key has read-only permission.');
+    }
+
+    const nowIso = new Date().toISOString();
+    await db.prepare(`UPDATE platform_external_keys SET last_used_at = ? WHERE id = ?`).run(nowIso, keyRow.id);
+
+    req.scope = 'platform';
+    req.platformId = keyRow.platform_id;
+    const platform = (await db.prepare(`SELECT * FROM platforms WHERE id = ?`).get(keyRow.platform_id)) as PlatformRow | undefined;
+    if (platform) {
+      req.platform = platform;
+    }
+
+    return next();
+  } catch (err) {
+    return next(err);
+  }
+}
+
+

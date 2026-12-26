@@ -5,7 +5,7 @@ import { db } from './server/db.ts';
 import { getAppEnv, isLiveEnv } from './server/env.ts';
 import { initializeStartupDatabaseState } from './server/mirror.ts';
 import { startArenaAutoSweepWorker } from './server/arena.ts';
-import { attachRequestContext, sendError } from './server/middleware/tenant.ts';
+import { attachRequestContext, requireExternalApiKey, sendError } from './server/middleware/tenant.ts';
 import { assertProductionSecurityConfig } from './server/security.ts';
 import { coreAdminRouter } from './server/routes/coreAdmin.ts';
 import { platformCoreRouter } from './server/routes/platformCore.ts';
@@ -94,7 +94,7 @@ async function startServer() {
           res.setHeader('Access-Control-Allow-Credentials', 'true');
           res.setHeader(
             'Access-Control-Allow-Headers',
-            'Content-Type, Authorization, X-Platform-Id, X-Platform-Key-Id, X-Platform-Timestamp, X-Platform-Nonce, X-Platform-Signature, X-Device-Fingerprint, X-Timezone, X-Turnstile-Token'
+            'Content-Type, Authorization, X-Platform-Id, X-Platform-Key-Id, X-Platform-Timestamp, X-Platform-Nonce, X-Platform-Signature, X-Device-Fingerprint, X-Timezone, X-Turnstile-Token, X-Api-Key'
           );
           res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
         }
@@ -110,6 +110,7 @@ async function startServer() {
   });
 
   app.use(attachRequestContext);
+  app.use(requireExternalApiKey);
 
   // Mount Core + Platform APIs
   app.use(coreAdminRouter);

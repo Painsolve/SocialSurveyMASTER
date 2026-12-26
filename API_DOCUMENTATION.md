@@ -1,6 +1,6 @@
 # Platform & Core API Documentation
 
-> **App Version:** `v0.1.1.0` · **Last Audited:** `2026-12-23`
+> **App Version:** `v0.1.1.1` · **Last Audited:** `2026-12-26`
 
 Complete reference for the multi-tenant Core API, Platform User/Gameplay endpoints, SocialSurveys (`ss`) routes, Server-to-Server callbacks, and Staff Admin Studio APIs.
 
@@ -199,6 +199,9 @@ Requires Staff Bearer JWT (`requireStaffAuth`) with RBAC roles (`super_admin`, `
 | `GET` | `/v1/admin/platforms/:platformId/api-keys` | `super_admin` | Lists platform gateway API keys (prefix, label, status, expiry, last used). |
 | `POST` | `/v1/admin/platforms/:platformId/api-keys` | `super_admin` | Generates a new HMAC gateway secret (`sk_live_...` shown once in response) encrypted at rest. |
 | `DELETE` | `/v1/admin/platforms/:platformId/api-keys/:keyId` | `super_admin` | Revokes a platform gateway API key. |
+| `GET` | `/v1/admin/platforms/:platformId/external-keys` | `super_admin`, `platform_admin` | Lists static external integration tokens (prefix, label, permission scope: `read_only` or `read_write`, status, last used, expiry). |
+| `POST` | `/v1/admin/platforms/:platformId/external-keys` | `super_admin` | Generates a new static external API key (`ext_<platformId>_...` returned once in response) with `read_only` or `read_write` scope for AI/bots (Pilot, Discord). |
+| `DELETE` | `/v1/admin/platforms/:platformId/external-keys/:keyId` | `super_admin` | Revokes an external integration API key. |
 | `GET` | `/v1/admin/configs/global` | Any Staff | Returns global default `features` and `rates`. |
 | `PUT` | `/v1/admin/configs/global` | `super_admin` | Updates global default `features` and/or `rates`. |
 | `GET` | `/v1/admin/configs/:platformId` | Any Staff | Returns global defaults, platform overrides, and resolved config for the tenant. |

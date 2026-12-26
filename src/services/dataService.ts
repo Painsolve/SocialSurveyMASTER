@@ -43,6 +43,7 @@ import type {
   PlatformAccessMode,
   PlatformAnalyticsSnapshot,
   PlatformApiKeyInfo,
+  PlatformExternalKeyInfo,
   PlatformFinanceSummary,
   PlatformLevelConfig,
   PlatformMaintenanceStatus,
@@ -867,6 +868,36 @@ class DataService {
     return this.request(
       this.adminApiBase,
       `/v1/admin/platforms/${platformId}/api-keys/${keyId}`,
+      { method: 'DELETE' },
+      this.staffToken
+    );
+  }
+
+  async getPlatformExternalKeys(platformId: string): Promise<PlatformExternalKeyInfo[]> {
+    return this.request<PlatformExternalKeyInfo[]>(
+      this.adminApiBase,
+      `/v1/admin/platforms/${platformId}/external-keys`,
+      {},
+      this.staffToken
+    );
+  }
+
+  async createPlatformExternalKey(
+    platformId: string,
+    input: { label: string; permissionScope: 'read_only' | 'read_write'; expiresInDays?: number }
+  ): Promise<PlatformExternalKeyInfo> {
+    return this.request<PlatformExternalKeyInfo>(
+      this.adminApiBase,
+      `/v1/admin/platforms/${platformId}/external-keys`,
+      { method: 'POST', body: JSON.stringify(input) },
+      this.staffToken
+    );
+  }
+
+  async revokePlatformExternalKey(platformId: string, keyId: string): Promise<{ id: string; revoked: boolean }> {
+    return this.request(
+      this.adminApiBase,
+      `/v1/admin/platforms/${platformId}/external-keys/${keyId}`,
       { method: 'DELETE' },
       this.staffToken
     );

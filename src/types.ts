@@ -363,6 +363,19 @@ export interface PlatformApiKeyInfo {
   secret?: string;
 }
 
+export interface PlatformExternalKeyInfo {
+  id: string;
+  platformId: string;
+  keyPrefix: string;
+  label: string;
+  permissionScope: 'read_only' | 'read_write';
+  status: 'active' | 'revoked';
+  lastUsedAt: string | null;
+  expiresAt: string | null;
+  createdAt: string;
+  secret?: string;
+}
+
 export interface UserRiskSummary {
   profile: {
     riskScore: number;
