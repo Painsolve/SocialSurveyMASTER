@@ -1,4 +1,4 @@
-const CACHE_NAME = 'social-surveys-v2';
+const CACHE_NAME = 'social-surveys-v3';
 const ASSETS = [
   '/manifest.json',
   '/favicon-32x32.png',

@@ -1,6 +1,6 @@
 # Deployment Guide — 1 Repo, 2 Branches, 8 Targets
 
-> **App Version:** `v0.1.1.2` · **Last Audited:** `2026-12-26`
+> **App Version:** `v0.1.1.3` · **Last Audited:** `2026-12-28`
 
 One source of truth (edited in AI Studio, synced to GitHub) automatically powers **Test** and **Live**, each split into 4 independent deployments (**8 targets total**):
 
@@ -73,7 +73,7 @@ Static host building `npm run build` → `dist/`:
 - `VITE_TURNSTILE_SITE_KEY=<optional public Turnstile site key>`
 - `VITE_APP_ENV=<'test' or 'live'>`
 
-> **Search Indexing & Share Embeds:** Non-live builds, **all** Admin builds, API-only servers (`SERVE_STATIC=false`), and `/v1/*` routes automatically block search engines (`<meta name="robots" content="noindex, nofollow, noarchive" />`, `X-Robots-Tag`, and `robots.txt` `Disallow: /`). Full SEO/AEO (structured data, sitemaps, canonicals) is intentionally deferred until pre-launch and will apply only to live non-admin targets. All UI targets share the same OpenGraph/Twitter embed copy from `index.html` (synced with `metadata.json` and `public/manifest.json`).
+> **Search Indexing, Share Embeds & PWA Installability:** Non-live builds, **all** Admin builds, API-only servers (`SERVE_STATIC=false`), and `/v1/*` routes automatically block search engines (`<meta name="robots" content="noindex, nofollow, noarchive" />`, `X-Robots-Tag`, and `robots.txt` `Disallow: /`). Full SEO/AEO (structured data, sitemaps, canonicals) is intentionally deferred until pre-launch and will apply only to live non-admin targets. `vite.config.ts` generates `manifest.json` and PWA meta tags per target (`SocialSurveys` for live user, `SS - Admin` for live admin, `(T)SocialSurveys` for test user, `(T)SS - Admin` for test admin). **Landing** (`VITE_APP_TARGET=landing`) and **API** (`SERVE_STATIC=false`) targets omit manifest/SW/install meta tags and are not installable as PWAs; Landing builds also unregister any previously cached `social-surveys-*` service workers.
 
 *(Remember to add both the User UI and Admin UI origins to each platform's `web_origins` allowlist in Admin Studio so CORS works in `APP_ENV=live`. The shared app version stamp in `src/version.ts` renders next to the environment badge in Admin and in the footer across local/test/live.)*
 

@@ -12,12 +12,7 @@
     <meta name="twitter:card" content="summary" />
     <meta name="twitter:title" content="SocialSurveys — Earn Rewards, Compete &amp; Connect" />
     <meta name="twitter:description" content="Complete verified surveys to earn rewards, compete for prizes in skill-based Arena games, unlock level perks, and connect with the community." />
-    <link rel="manifest" href="/manifest.json" />
     <meta name="theme-color" content="#eb008b" />
-    <meta name="mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="SocialSurveys" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
     <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
@@ -25,17 +20,6 @@
   <body>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
-    <script>
-      if ('serviceWorker' in navigator) {
-        window.addEventListener('load', () => {
-          navigator.serviceWorker.register('/sw.js').then(reg => {
-            console.log('SW registered:', reg);
-          }).catch(err => {
-            console.log('SW registration failed:', err);
-          });
-        });
-      }
-    </script>
     <script>
       // Hijack CPX Research links to open in our Iframe Modal
       const hijackCpxLinks = () => {

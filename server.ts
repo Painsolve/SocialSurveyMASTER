@@ -148,7 +148,7 @@ async function startServer() {
         platformId: ctx.platformId ?? 'ss',
         message: 'SocialSurveys API Gateway Active',
         scope: ctx.externalKey ? ctx.externalKey.permissionScope : 'public',
-        version: 'v0.1.1.2',
+        version: 'v0.1.1.3',
         endpoints: {
           health: '/v1/health',
           platformStatus: '/v1/platform/status',
@@ -161,6 +161,18 @@ async function startServer() {
     }
     return next();
   });
+
+  if (!serveStatic) {
+    app.get(['/manifest.json', '/sw.js'], (_req, res) => {
+      return res.status(404).json({
+        ok: false,
+        error: {
+          code: 'NOT_FOUND',
+          message: 'API deployments are not installable web apps.',
+        },
+      });
+    });
+  }
 
   // Serve Vite dev middleware or built SPA in production (disable with SERVE_STATIC=false for API-only deployments)
   if (process.env.NODE_ENV !== 'production') {
