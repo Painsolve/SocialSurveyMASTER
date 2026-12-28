@@ -43,6 +43,12 @@ export interface RequestWithContext extends Request {
   platformKeyId?: string;
   userClaims?: UserClaims;
   staffClaims?: StaffClaims;
+  externalKey?: {
+    id: string;
+    platformId: string;
+    label: string;
+    permissionScope: 'read_only' | 'read_write';
+  };
 }
 
 export function sendOk(res: Response, req: RequestWithContext, data: unknown, status = 200) {
@@ -147,6 +153,10 @@ export function requirePlatformContext(req: RequestWithContext, res: Response, n
 }
 
 export async function requirePlatformClient(req: RequestWithContext, res: Response, next: NextFunction) {
+  if (req.externalKey) {
+    return next();
+  }
+
   if (!req.platformId || !req.platform) {
     return sendError(res, req, 404, 'PLATFORM_NOT_FOUND', 'Platform context is required.');
   }
@@ -402,6 +412,25 @@ export async function requireUserAuth(req: RequestWithContext, res: Response, ne
 export function requireStaffAuth(allowedRoles?: StaffRole[], platformParamName?: string) {
   return async (req: RequestWithContext, res: Response, next: NextFunction) => {
     try {
+      if (req.externalKey && req.staffClaims) {
+        if (req.externalKey.permissionScope === 'read_only' && !['GET', 'HEAD', 'OPTIONS'].includes(req.method.toUpperCase())) {
+          return sendError(res, req, 403, 'READ_ONLY_API_KEY', 'This external API key has read-only permission.');
+        }
+
+        if (allowedRoles && !allowedRoles.includes(req.staffClaims.role)) {
+          return sendError(res, req, 403, 'FORBIDDEN_ROLE', 'External API key has insufficient permissions for this operation.');
+        }
+
+        if (platformParamName) {
+          const targetPlatformId = req.params[platformParamName];
+          if (targetPlatformId && targetPlatformId !== req.externalKey.platformId) {
+            return sendError(res, req, 403, 'FORBIDDEN_PLATFORM', 'This external API key cannot access other platform tenants.');
+          }
+        }
+
+        return next();
+      }
+
       const authHeader = req.headers.authorization;
       if (!authHeader || !authHeader.startsWith('Bearer ')) {
         return sendError(res, req, 401, 'UNAUTHORIZED', 'Missing staff Bearer token.');
@@ -451,4 +480,91 @@ export function requireStaffAuth(allowedRoles?: StaffRole[], platformParamName?:
     }
   };
 }
+
+export async function requireExternalApiKey(req: RequestWithContext, res: Response, next: NextFunction) {
+  try {
+    const authHeader = String(req.headers.authorization ?? '').trim();
+    const apiKeyHeader = String(req.headers['x-api-key'] ?? req.headers['x-platform-api-key'] ?? '').trim();
+
+    let rawToken = '';
+    if (authHeader.startsWith('Bearer ext_')) {
+      rawToken = authHeader.slice('Bearer '.length).trim();
+    } else if (authHeader.startsWith('ext_')) {
+      rawToken = authHeader;
+    } else if (apiKeyHeader.startsWith('ext_')) {
+      rawToken = apiKeyHeader;
+    }
+
+    if (!rawToken) {
+      return next();
+    }
+
+    rawToken = rawToken.replace(/^["']|["']$/g, '').trim();
+
+    const lastUnderscore = rawToken.lastIndexOf('_');
+    const candidatePrefix1 = lastUnderscore > 4 ? rawToken.slice(0, lastUnderscore) : '';
+    const candidatePrefix2 = rawToken.slice(0, 16);
+    const candidatePrefix3 = rawToken.slice(0, 20);
+
+    const keyRow = (await db
+      .prepare(`
+        SELECT id, platform_id, key_prefix, secret_encrypted, label, permission_scope, status, expires_at
+        FROM platform_external_keys
+        WHERE (key_prefix = ? OR key_prefix = ? OR key_prefix = ?) AND status = 'active'
+      `)
+      .get(candidatePrefix1 || rawToken, candidatePrefix2, candidatePrefix3)) as
+      | { id: string; platform_id: string; key_prefix: string; secret_encrypted: string; label: string; permission_scope: string; status: string; expires_at: string | null }
+      | undefined;
+
+    if (!keyRow) {
+      return sendError(res, req, 403, 'EXTERNAL_KEY_INVALID', 'External API key is unknown or revoked.');
+    }
+
+    if (keyRow.expires_at && new Date(keyRow.expires_at).getTime() <= Date.now()) {
+      return sendError(res, req, 403, 'EXTERNAL_KEY_EXPIRED', 'External API key has expired.');
+    }
+
+    const secret = decryptPlatformSecret(keyRow.secret_encrypted);
+    if (!secret || !timingSafeSecretEquals(rawToken, secret)) {
+      return sendError(res, req, 403, 'EXTERNAL_KEY_INVALID', 'Invalid external API key signature.');
+    }
+
+    const method = req.method.toUpperCase();
+    if (keyRow.permission_scope === 'read_only' && !['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+      return sendError(res, req, 403, 'READ_ONLY_API_KEY', 'This external API key has read-only permission.');
+    }
+
+    const nowIso = new Date().toISOString();
+    await db.prepare(`UPDATE platform_external_keys SET last_used_at = ? WHERE id = ?`).run(nowIso, keyRow.id);
+
+    req.scope = 'platform';
+    req.platformId = keyRow.platform_id;
+    const platform = (await db.prepare(`SELECT * FROM platforms WHERE id = ?`).get(keyRow.platform_id)) as PlatformRow | undefined;
+    if (platform) {
+      req.platform = platform;
+    }
+
+    req.externalKey = {
+      id: keyRow.id,
+      platformId: keyRow.platform_id,
+      label: keyRow.label,
+      permissionScope: keyRow.permission_scope as 'read_only' | 'read_write',
+    };
+
+    req.staffClaims = {
+      sub: `ext_key_${keyRow.id}`,
+      email: `${keyRow.label.replace(/[^a-zA-Z0-9_-]/g, '_').toLowerCase()}@external.api`,
+      displayName: keyRow.label,
+      role: keyRow.permission_scope === 'read_write' ? 'platform_admin' : 'support',
+      assignedPlatforms: [keyRow.platform_id],
+      type: 'staff',
+      exp: Math.floor(Date.now() / 1000) + 86400,
+    };
+
+    return next();
+  } catch (err) {
+    return next(err);
+  }
+}
+
 

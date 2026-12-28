@@ -5,7 +5,7 @@ import { db } from './server/db.ts';
 import { getAppEnv, isLiveEnv } from './server/env.ts';
 import { initializeStartupDatabaseState } from './server/mirror.ts';
 import { startArenaAutoSweepWorker } from './server/arena.ts';
-import { attachRequestContext, sendError } from './server/middleware/tenant.ts';
+import { attachRequestContext, requireExternalApiKey, sendError, type RequestWithContext } from './server/middleware/tenant.ts';
 import { assertProductionSecurityConfig } from './server/security.ts';
 import { coreAdminRouter } from './server/routes/coreAdmin.ts';
 import { platformCoreRouter } from './server/routes/platformCore.ts';
@@ -18,7 +18,23 @@ async function startServer() {
   const app = express();
   const port = Number(process.env.PORT ?? 3000);
 
+  const serveStatic = process.env.SERVE_STATIC?.trim().toLowerCase() !== 'false';
+
   app.set('trust proxy', 1);
+  app.use((req, res, next) => {
+    if (!isLiveEnv() || !serveStatic || req.path.startsWith('/v1')) {
+      res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive');
+    }
+    return next();
+  });
+
+  app.get('/robots.txt', (_req, res) => {
+    res.type('text/plain');
+    if (!isLiveEnv() || !serveStatic) {
+      return res.send('User-agent: *\nDisallow: /\n');
+    }
+    return res.send('User-agent: *\nAllow: /\nDisallow: /v1/\n');
+  });
   app.use(
     express.json({
       limit: '1mb',
@@ -78,7 +94,7 @@ async function startServer() {
           res.setHeader('Access-Control-Allow-Credentials', 'true');
           res.setHeader(
             'Access-Control-Allow-Headers',
-            'Content-Type, Authorization, X-Platform-Id, X-Platform-Key-Id, X-Platform-Timestamp, X-Platform-Nonce, X-Platform-Signature, X-Device-Fingerprint, X-Timezone, X-Turnstile-Token'
+            'Content-Type, Authorization, X-Platform-Id, X-Platform-Key-Id, X-Platform-Timestamp, X-Platform-Nonce, X-Platform-Signature, X-Device-Fingerprint, X-Timezone, X-Turnstile-Token, X-Api-Key'
           );
           res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
         }
@@ -94,6 +110,7 @@ async function startServer() {
   });
 
   app.use(attachRequestContext);
+  app.use(requireExternalApiKey);
 
   // Mount Core + Platform APIs
   app.use(coreAdminRouter);
@@ -112,8 +129,52 @@ async function startServer() {
     return sendError(res, req as any, 500, 'INTERNAL_ERROR', 'An unexpected server error occurred.');
   });
 
+  // Root path handler for API discovery, external clients (Pilot, bots), and health probes
+  app.get('/', (req, res, next) => {
+    const ctx = req as RequestWithContext;
+    const isApiClient = Boolean(
+      ctx.externalKey ||
+      req.headers['x-api-key'] ||
+      req.headers['x-platform-key-id'] ||
+      String(req.headers.authorization ?? '').startsWith('Bearer ext_') ||
+      req.headers.accept?.includes('application/json')
+    );
+
+    if (isApiClient || (!serveStatic && process.env.NODE_ENV === 'production')) {
+      return res.json({
+        ok: true,
+        service: 'socialsurveys-core-api',
+        env: getAppEnv(),
+        platformId: ctx.platformId ?? 'ss',
+        message: 'SocialSurveys API Gateway Active',
+        scope: ctx.externalKey ? ctx.externalKey.permissionScope : 'public',
+        version: 'v0.1.1.3',
+        endpoints: {
+          health: '/v1/health',
+          platformStatus: '/v1/platform/status',
+          adminPlatforms: '/v1/admin/platforms',
+          adminAnalytics: '/v1/admin/ss/analytics',
+          adminUsers: '/v1/admin/ss/users',
+          adminInternalSurveys: '/v1/admin/ss/internal-surveys',
+        },
+      });
+    }
+    return next();
+  });
+
+  if (!serveStatic) {
+    app.get(['/manifest.json', '/sw.js'], (_req, res) => {
+      return res.status(404).json({
+        ok: false,
+        error: {
+          code: 'NOT_FOUND',
+          message: 'API deployments are not installable web apps.',
+        },
+      });
+    });
+  }
+
   // Serve Vite dev middleware or built SPA in production (disable with SERVE_STATIC=false for API-only deployments)
-  const serveStatic = process.env.SERVE_STATIC?.trim().toLowerCase() !== 'false';
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({

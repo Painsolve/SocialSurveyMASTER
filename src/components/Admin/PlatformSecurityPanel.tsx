@@ -19,6 +19,7 @@ import type {
   AdminSystemEnvStatus,
   PlatformAccessMode,
   PlatformApiKeyInfo,
+  PlatformExternalKeyInfo,
 } from '../../types';
 import FloatingSaveBar from '../FloatingSaveBar';
 import NumericInput, { NumericScopeProvider, useNumericValidationScope } from './NumericInput';
@@ -64,6 +65,15 @@ export default function PlatformSecurityPanel({
   const [copiedSecret, setCopiedSecret] = useState(false);
   const [confirmRevokeId, setConfirmRevokeId] = useState<string | null>(null);
 
+  const [externalKeys, setExternalKeys] = useState<PlatformExternalKeyInfo[]>([]);
+  const [newExtLabel, setNewExtLabel] = useState('');
+  const [newExtScope, setNewExtScope] = useState<'read_only' | 'read_write'>('read_only');
+  const [newExtExpires, setNewExtExpires] = useState('');
+  const [creatingExt, setCreatingExt] = useState(false);
+  const [newlyCreatedExtSecret, setNewlyCreatedExtSecret] = useState<{ label: string; secret: string } | null>(null);
+  const [copiedExtSecret, setCopiedExtSecret] = useState(false);
+  const [confirmRevokeExtId, setConfirmRevokeExtId] = useState<string | null>(null);
+
   useEffect(() => {
     if (platform) {
       setAccessMode(platform.accessMode || 'browser_origin_fallback');
@@ -76,8 +86,12 @@ export default function PlatformSecurityPanel({
   const loadKeys = async () => {
     setLoadingKeys(true);
     try {
-      const list = await dataService.getPlatformApiKeys(selectedPlatform);
+      const [list, extList] = await Promise.all([
+        dataService.getPlatformApiKeys(selectedPlatform),
+        dataService.getPlatformExternalKeys(selectedPlatform),
+      ]);
       setKeys(list);
+      setExternalKeys(extList);
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Failed to load platform API keys.', 'error');
     } finally {
@@ -179,6 +193,53 @@ export default function PlatformSecurityPanel({
     navigator.clipboard.writeText(newlyCreatedSecret.secret);
     setCopiedSecret(true);
     setTimeout(() => setCopiedSecret(false), 2000);
+  };
+
+  const handleCreateExternalKey = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!canManageSecurity || !newExtLabel.trim()) return;
+    setCreatingExt(true);
+    try {
+      const created = await dataService.createPlatformExternalKey(selectedPlatform, {
+        label: newExtLabel.trim(),
+        permissionScope: newExtScope,
+        ...(newExtExpires && Number(newExtExpires) > 0 ? { expiresInDays: Number(newExtExpires) } : {}),
+      });
+      if (created.secret) {
+        setNewlyCreatedExtSecret({
+          label: created.label,
+          secret: created.secret,
+        });
+      }
+      setNewExtLabel('');
+      setNewExtScope('read_only');
+      setNewExtExpires('');
+      await Promise.all([loadKeys(), onRefreshPlatforms()]);
+      onNotify('External integration API key issued.', 'success');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Failed to create external API key.', 'error');
+    } finally {
+      setCreatingExt(false);
+    }
+  };
+
+  const handleRevokeExternalKey = async (keyId: string) => {
+    if (!canManageSecurity) return;
+    try {
+      await dataService.revokePlatformExternalKey(selectedPlatform, keyId);
+      setConfirmRevokeExtId(null);
+      await Promise.all([loadKeys(), onRefreshPlatforms()]);
+      onNotify('External API key revoked.', 'info');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Failed to revoke external API key.', 'error');
+    }
+  };
+
+  const copyExtSecret = () => {
+    if (!newlyCreatedExtSecret) return;
+    navigator.clipboard.writeText(newlyCreatedExtSecret.secret);
+    setCopiedExtSecret(true);
+    setTimeout(() => setCopiedExtSecret(false), 2000);
   };
 
   return (
@@ -585,6 +646,179 @@ export default function PlatformSecurityPanel({
             </table>
           </div>
         )}
+      </div>
+
+      {/* External Integration API Keys (Pilot / AI / Bots) */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 pt-2">
+        {/* Issue External Key */}
+        <form onSubmit={handleCreateExternalKey} className="bg-[#0d0d14] border border-white/10 rounded-2xl p-5 space-y-4">
+          <div className="flex items-center justify-between border-b border-white/10 pb-3">
+            <div className="flex items-center gap-2">
+              <KeyRound size={15} className="text-[#00ff88]" />
+              <h4 className="text-xs font-extrabold uppercase tracking-wider text-white">Issue External Integration Key (Pilot / AI)</h4>
+            </div>
+            <span className="text-[0.6rem] font-mono text-gray-500">Static Bearer / X-Api-Key</span>
+          </div>
+
+          <div className="space-y-3">
+            <div>
+              <label className="text-[0.6rem] uppercase font-bold text-gray-400 block mb-1.5">Key Label / Integration Name</label>
+              <input
+                required
+                disabled={!canManageSecurity}
+                value={newExtLabel}
+                onChange={(e) => setNewExtLabel(e.target.value)}
+                placeholder="e.g. Pilot AI Workspace / Discord Bot"
+                className="w-full bg-black/50 border border-white/15 rounded-xl px-3 py-2 text-xs text-white outline-none disabled:opacity-60"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="text-[0.6rem] uppercase font-bold text-gray-400 block mb-1.5">Permission Scope</label>
+                <select
+                  disabled={!canManageSecurity}
+                  value={newExtScope}
+                  onChange={(e) => setNewExtScope(e.target.value as 'read_only' | 'read_write')}
+                  className="w-full bg-black/50 border border-white/15 rounded-xl px-3 py-2 text-xs font-bold text-white outline-none disabled:opacity-60"
+                >
+                  <option value="read_only">Read-Only (GET / Safe)</option>
+                  <option value="read_write">Read-Write (Full Access)</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="text-[0.6rem] uppercase font-bold text-gray-400 block mb-1.5">Expires After (Days, Optional)</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={365}
+                  disabled={!canManageSecurity}
+                  value={newExtExpires}
+                  onChange={(e) => setNewExtExpires(e.target.value)}
+                  placeholder="Never"
+                  className="w-full bg-black/50 border border-white/15 rounded-xl px-3 py-2 text-xs font-mono tabular-nums text-white outline-none disabled:opacity-60"
+                />
+              </div>
+            </div>
+          </div>
+
+          {canManageSecurity && (
+            <div className="pt-2 flex justify-end">
+              <button
+                type="submit"
+                disabled={creatingExt || !newExtLabel.trim()}
+                className="bg-[#00ff88] hover:bg-[#00cc6a] text-black px-5 py-2 rounded-xl text-xs font-extrabold uppercase flex items-center gap-1.5 disabled:opacity-40 transition-colors"
+              >
+                <Plus size={14} /> {creatingExt ? 'Generating...' : 'Generate External Key'}
+              </button>
+            </div>
+          )}
+        </form>
+
+        {/* External Keys List & One-Time Secret Reveal */}
+        <div className="bg-[#0d0d14] border border-white/10 rounded-2xl p-5 space-y-4">
+          <div className="flex justify-between items-center border-b border-white/10 pb-3">
+            <h4 className="text-xs font-extrabold uppercase tracking-wider text-[#00ff88]">
+              Active External Tokens ({externalKeys.length})
+            </h4>
+            <button
+              type="button"
+              onClick={loadKeys}
+              className="p-2 rounded-lg bg-white/5 hover:bg-white/10 text-gray-300"
+              title="Refresh external keys"
+            >
+              <RefreshCw size={14} className={loadingKeys ? 'animate-spin' : ''} />
+            </button>
+          </div>
+
+          {newlyCreatedExtSecret && (
+            <div className="bg-[#00ff88]/10 border border-[#00ff88]/40 rounded-xl p-3 space-y-2">
+              <div className="flex justify-between items-center">
+                <span className="text-[0.7rem] font-extrabold text-[#00ff88] uppercase">New Token ({newlyCreatedExtSecret.label}):</span>
+                <button
+                  type="button"
+                  onClick={copyExtSecret}
+                  className="bg-[#00ff88] text-black px-2.5 py-1 rounded text-[0.6rem] font-extrabold uppercase flex items-center gap-1"
+                >
+                  {copiedExtSecret ? <Check size={11} /> : <Copy size={11} />}
+                  {copiedExtSecret ? 'Copied' : 'Copy'}
+                </button>
+              </div>
+              <div className="bg-black/60 border border-white/10 rounded p-2 font-mono text-[0.68rem] text-[#00ff88] break-all">
+                {newlyCreatedExtSecret.secret}
+              </div>
+            </div>
+          )}
+
+          {externalKeys.length === 0 ? (
+            <p className="text-xs text-gray-500 py-6 text-center">
+              No external integration keys issued for {selectedPlatform.toUpperCase()} yet.
+            </p>
+          ) : (
+            <div className="overflow-x-auto max-h-[260px] overflow-y-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-white/10 text-[0.6rem] uppercase text-gray-400">
+                    <th className="py-2 pr-3">Prefix</th>
+                    <th className="py-2 pr-3">Label</th>
+                    <th className="py-2 pr-3">Scope</th>
+                    <th className="py-2 pr-3">Last Used</th>
+                    <th className="py-2 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/5">
+                  {externalKeys.map((k) => (
+                    <tr key={k.id}>
+                      <td className="py-2.5 pr-3 font-mono text-white">{k.keyPrefix}...</td>
+                      <td className="py-2.5 pr-3 font-semibold text-gray-200">{k.label}</td>
+                      <td className="py-2.5 pr-3">
+                        <span className={`px-2 py-0.5 rounded border text-[0.55rem] font-extrabold uppercase ${
+                          k.permissionScope === 'read_write' ? 'bg-[#eb008b]/15 text-[#eb008b] border-[#eb008b]/30' : 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30'
+                        }`}>
+                          {k.permissionScope}
+                        </span>
+                      </td>
+                      <td className="py-2.5 pr-3 font-mono text-gray-400 text-[0.65rem]">
+                        {k.lastUsedAt ? new Date(k.lastUsedAt).toLocaleString() : 'Never'}
+                      </td>
+                      <td className="py-2.5 text-right">
+                        {canManageSecurity && k.status !== 'revoked' && (
+                          confirmRevokeExtId === k.id ? (
+                            <span className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => handleRevokeExternalKey(k.id)}
+                                className="px-2 py-0.5 rounded bg-red-500 text-white text-[0.55rem] font-extrabold uppercase"
+                              >
+                                Confirm
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmRevokeExtId(null)}
+                                className="px-1.5 py-0.5 rounded bg-white/10 text-gray-300 text-[0.55rem] font-bold uppercase"
+                              >
+                                Cancel
+                              </button>
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmRevokeExtId(k.id)}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-red-500/15 text-red-400 hover:bg-red-500/25 text-[0.55rem] font-bold uppercase"
+                            >
+                              <Trash2 size={10} /> Revoke
+                            </button>
+                          )
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Signing Reference */}

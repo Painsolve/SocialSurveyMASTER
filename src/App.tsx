@@ -160,8 +160,8 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const baseTitle = IS_ADMIN_ONLY || isAdminView ? 'ADMIN - SS' : 'SocialSurveys';
-    document.title = IS_TEST_DEPLOYMENT ? `<TEST> ${baseTitle}` : baseTitle;
+    const baseTitle = IS_ADMIN_ONLY || isAdminView ? 'SS - Admin' : 'SocialSurveys';
+    document.title = IS_TEST_DEPLOYMENT ? `(T)${baseTitle}` : baseTitle;
   }, [isAdminView]);
 
   useEffect(() => {
@@ -874,6 +874,8 @@ export default function App() {
               userId={user.id}
               paused={isMaintBlockingUser}
               onNotify={showNotification}
+              availableSections={effectiveSections}
+              onNavigateSection={(section) => navigateToSection(section)}
             />
           </>
         )}

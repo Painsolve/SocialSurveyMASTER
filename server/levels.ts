@@ -131,6 +131,20 @@ export function getXpRequiredForLevel(
   return table.get(target) ?? 0;
 }
 
+export function resolveLevelTitle(definitions: LevelDefinition[], levelNumber: number): string {
+  let bestLevel = -1;
+  let bestTitle = '';
+  for (const def of definitions) {
+    const trimmed = def.title?.trim();
+    if (!trimmed) continue;
+    if (def.levelNumber <= levelNumber && def.levelNumber >= bestLevel) {
+      bestLevel = def.levelNumber;
+      bestTitle = trimmed;
+    }
+  }
+  return bestTitle;
+}
+
 export async function computeLevelStateForXp(
   platformId: string,
   totalXp: number,
@@ -139,7 +153,6 @@ export async function computeLevelStateForXp(
 ): Promise<UserLevelProgress> {
   const config = preloadedConfig ?? (await ensurePlatformLevelConfig(platformId));
   const definitions = preloadedDefinitions ?? (await getPlatformLevelDefinitions(platformId));
-  const defsByLevel = new Map(definitions.map((d) => [d.levelNumber, d]));
 
   const safeXp = Math.max(0, Math.trunc(Number(totalXp) || 0));
   const maxCheck = Math.max(100, ...definitions.map((d) => d.levelNumber + 10));
@@ -160,7 +173,7 @@ export async function computeLevelStateForXp(
   const xpIntoLevel = Math.max(0, safeXp - currentLevelXp);
   const xpNeededForNext = Math.max(1, nextLevelXp - currentLevelXp);
   const progressPct = Math.min(100, Math.max(0, Math.round((xpIntoLevel / xpNeededForNext) * 100)));
-  const tierTitle = defsByLevel.get(level)?.title?.trim() || `Level ${level}`;
+  const tierTitle = resolveLevelTitle(definitions, level);
 
   return {
     level,
@@ -428,7 +441,7 @@ export async function buildMilestonePassForUser(platformId: string, userId: stri
 
     nodes.push({
       levelNumber: lvl,
-      title: def?.title?.trim() || `Level ${lvl}`,
+      title: resolveLevelTitle(definitions, lvl),
       xpRequired,
       xpRequiredOverride: def?.xpRequiredOverride ?? null,
       isUnlocked,
@@ -514,7 +527,7 @@ export async function validateAndSavePlatformLevels(params: {
     }
     seenLevels.add(levelNumber);
 
-    const title = typeof item.title === 'string' ? item.title.trim().slice(0, 60) : `Level ${levelNumber}`;
+    const title = typeof item.title === 'string' ? item.title.trim().slice(0, 60) : '';
     let xpRequiredOverride: number | null = null;
     if (
       levelNumber > 1 &&
@@ -603,7 +616,7 @@ export async function validateAndSavePlatformLevels(params: {
     normalizedDefs.push({
       id: typeof item.id === 'string' && item.id.trim() ? item.id.trim() : crypto.randomUUID(),
       levelNumber,
-      title: title || `Level ${levelNumber}`,
+      title,
       xpRequiredOverride,
       featureUnlocks,
       rewards,

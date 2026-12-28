@@ -371,6 +371,19 @@ coreAdminRouter.post('/v1/staff/auth/login', rateLimitByIp('staff_login', 15), a
 
 coreAdminRouter.get('/v1/staff/me', requireStaffAuth(), async (req: RequestWithContext, res, next) => {
   try {
+    if (req.externalKey && req.staffClaims) {
+      return sendOk(res, req, {
+        staff: {
+          id: req.externalKey.id,
+          email: req.staffClaims.email,
+          displayName: req.staffClaims.displayName,
+          role: req.staffClaims.role,
+          assignedPlatforms: req.staffClaims.assignedPlatforms,
+        },
+        externalKey: req.externalKey,
+      });
+    }
+
     const claims = req.staffClaims!;
     const row = (await db
       .prepare(`SELECT id, email, display_name, role, assigned_platforms, is_active FROM staff_users WHERE id = ?`)
@@ -1229,6 +1242,142 @@ coreAdminRouter.delete(
         platformId,
         action: 'platform.api_key.revoke',
         targetType: 'platform_api_key',
+        targetId: keyId,
+        diff: { keyPrefix: keyRow.key_prefix },
+      });
+
+      return sendOk(res, req, { id: keyId, revoked: true });
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+// External Integration API Keys (Pilot, Discord Bots, etc.)
+coreAdminRouter.get(
+  '/v1/admin/platforms/:platformId/external-keys',
+  requireStaffAuth(['super_admin', 'platform_admin'], 'platformId'),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId } = req.params;
+      const rows = (await db
+        .prepare(`
+          SELECT id, platform_id, key_prefix, label, permission_scope, status, last_used_at, expires_at, created_by, created_at
+          FROM platform_external_keys
+          WHERE platform_id = ?
+          ORDER BY created_at DESC
+        `)
+        .all(platformId)) as Array<Record<string, unknown>>;
+
+      return sendOk(
+        res,
+        req,
+        rows.map((r) => ({
+          id: String(r.id),
+          platformId: String(r.platform_id),
+          keyPrefix: String(r.key_prefix),
+          label: String(r.label),
+          permissionScope: String(r.permission_scope),
+          status: String(r.status),
+          lastUsedAt: r.last_used_at ? String(r.last_used_at) : null,
+          expiresAt: r.expires_at ? String(r.expires_at) : null,
+          createdAt: String(r.created_at),
+        }))
+      );
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+coreAdminRouter.post(
+  '/v1/admin/platforms/:platformId/external-keys',
+  requireStaffAuth(['super_admin'], 'platformId'),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId } = req.params;
+      const { label, permissionScope, expiresInDays } = req.body ?? {};
+
+      const platform = await db.prepare(`SELECT id FROM platforms WHERE id = ?`).get(platformId);
+      if (!platform) {
+        return sendError(res, req, 404, 'PLATFORM_NOT_FOUND', 'Platform not found.');
+      }
+
+      const cleanLabel = typeof label === 'string' && label.trim() ? label.trim().slice(0, 64) : `${platformId.toUpperCase()} External Integration`;
+      const scope = permissionScope === 'read_write' ? 'read_write' : 'read_only';
+      const keyId = crypto.randomUUID();
+      const prefixHex = crypto.randomBytes(6).toString('hex');
+      const keyPrefix = `ext_${platformId}_${prefixHex}`;
+      const plaintextSecret = `${keyPrefix}_${crypto.randomBytes(24).toString('hex')}`;
+      const secretEncrypted = encryptPlatformSecret(plaintextSecret);
+      const now = new Date().toISOString();
+
+      const expiresAt =
+        typeof expiresInDays === 'number' && expiresInDays > 0
+          ? new Date(Date.now() + expiresInDays * 86400 * 1000).toISOString()
+          : null;
+
+      await db.prepare(`
+        INSERT INTO platform_external_keys (
+          id, platform_id, key_prefix, secret_encrypted, label, permission_scope, status, expires_at, created_by, created_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)
+      `).run(keyId, platformId, keyPrefix, secretEncrypted, cleanLabel, scope, expiresAt, req.staffClaims!.sub, now);
+
+      await writeAuditLog({
+        actorType: 'staff',
+        actorId: req.staffClaims!.sub,
+        platformId,
+        action: 'platform.external_key.create',
+        targetType: 'platform_external_key',
+        targetId: keyId,
+        diff: { keyPrefix, label: cleanLabel, permissionScope: scope },
+      });
+
+      return sendOk(
+        res,
+        req,
+        {
+          id: keyId,
+          platformId,
+          keyPrefix,
+          secret: plaintextSecret, // Returned strictly once on creation
+          label: cleanLabel,
+          permissionScope: scope,
+          status: 'active',
+          expiresAt,
+          createdAt: now,
+        },
+        201
+      );
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+coreAdminRouter.delete(
+  '/v1/admin/platforms/:platformId/external-keys/:keyId',
+  requireStaffAuth(['super_admin'], 'platformId'),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId, keyId } = req.params;
+      const keyRow = (await db
+        .prepare(`SELECT id, key_prefix, status FROM platform_external_keys WHERE platform_id = ? AND id = ?`)
+        .get(platformId, keyId)) as { id: string; key_prefix: string; status: string } | undefined;
+
+      if (!keyRow) {
+        return sendError(res, req, 404, 'KEY_NOT_FOUND', 'External API key not found.');
+      }
+
+      await db.prepare(`UPDATE platform_external_keys SET status = 'revoked' WHERE platform_id = ? AND id = ?`).run(platformId, keyId);
+
+      await writeAuditLog({
+        actorType: 'staff',
+        actorId: req.staffClaims!.sub,
+        platformId,
+        action: 'platform.external_key.revoke',
+        targetType: 'platform_external_key',
         targetId: keyId,
         diff: { keyPrefix: keyRow.key_prefix },
       });

@@ -402,6 +402,20 @@ const CORE_SCHEMA_SQL = `
     created_at TEXT NOT NULL
   );
 
+  CREATE TABLE IF NOT EXISTS platform_external_keys (
+    id TEXT PRIMARY KEY,
+    platform_id TEXT NOT NULL REFERENCES platforms(id) ON DELETE CASCADE,
+    key_prefix TEXT NOT NULL UNIQUE,
+    secret_encrypted TEXT NOT NULL,
+    label TEXT NOT NULL,
+    permission_scope TEXT NOT NULL DEFAULT 'read_only' CHECK (permission_scope IN ('read_only', 'read_write')),
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'revoked')),
+    last_used_at TEXT,
+    expires_at TEXT,
+    created_by TEXT,
+    created_at TEXT NOT NULL
+  );
+
   CREATE TABLE IF NOT EXISTS request_nonces (
     key_id TEXT NOT NULL REFERENCES platform_api_keys(id) ON DELETE CASCADE,
     nonce TEXT NOT NULL,

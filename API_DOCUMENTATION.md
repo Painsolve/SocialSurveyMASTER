@@ -1,6 +1,6 @@
 # Platform & Core API Documentation
 
-> **App Version:** `v0.1.0.23` · **Last Audited:** `2026-12-22`
+> **App Version:** `v0.1.1.3` · **Last Audited:** `2026-12-28`
 
 Complete reference for the multi-tenant Core API, Platform User/Gameplay endpoints, SocialSurveys (`ss`) routes, Server-to-Server callbacks, and Staff Admin Studio APIs.
 
@@ -56,6 +56,7 @@ Incoming requests are classified automatically by host (or dev fallback):
 | Header | Used By | Purpose |
 | :--- | :--- | :--- |
 | `Authorization: Bearer <jwt>` | User & Staff routes | User (`type: "user"`, tenant-bound to `platformId`) or Staff (`type: "staff"`) JWT. |
+| `Authorization: Bearer ext_<plat>_...` or `X-Api-Key: ext_<plat>_...` | External AI & Bots (Pilot, Discord) | Static token for external integrations. Grants access to `GET /` health probes and platform admin routes with `read_only` or `read_write` scope. |
 | `X-Platform-Id` | Dev / Single-Host fallback | Explicit tenant ID (e.g. `ss`). |
 | `X-Device-Fingerprint` | Security & Fraud telemetry | Optional client fingerprint hashed server-side for multi-account clustering. |
 | `X-Timezone` | Security & Fraud telemetry | Client IANA timezone checked against Geo-IP country (`CF-IPCountry`). |
@@ -123,7 +124,7 @@ All endpoints below require Platform Client context (`requirePlatformClient`) an
 | :--- | :--- | :--- | :--- |
 | `GET` | `/v1/ledger` | User Bearer | Returns last `50` user ledger transactions (`tx_type`, `amount`, `xp_delta`, `balance_after`, `metadata`, `created_at`). |
 | `GET` | `/v1/analytics` | User Bearer | Optional `?range=7d\|30d\|90d\|all` (alias `days`). Returns user survey funnel, earnings by source, engagement/streak metrics, `dailySeries`, and `arena` (`ArenaAnalyticsSlot`: `status`, `matchesPlayed`, `settledMatches`, `wins`, `losses`, `draws`, `winRatePct`, `totalWageredP`, `totalPayoutP`, `netP`, `totalXpWon`, `avgRank`, `bestRank`, `avgScore`, `bestScore`, `byFormat`, `tileBlitz` telemetry, and `dailySeries`). |
-| `GET` | `/v1/levels` | User Bearer | Returns level curve configuration, Milestone Pass levels, user XP progress, unlocks, and claimable rewards. |
+| `GET` | `/v1/levels` | User Bearer | Returns level curve configuration, Milestone Pass levels, user XP progress, unlocks, and claimable rewards. Gap or blank-titled levels inherit the most recent defined non-empty rank title at or below that level (`resolveLevelTitle`), staying empty (`""`) if none earlier is named instead of falling back to `"Level X"`. |
 | `POST` | `/v1/levels/:levelNumber/claim` | User Bearer, `20/m` | Body: `{ rewardId }`. Atomically claims a `manual_claim` level reward (currency or XP) with idempotency key protection and finance ledger sync. |
 | `GET` | `/v1/payouts` | User Bearer | Lists the current user's payout requests (`pending`, `approved`, `paid`, `rejected`). |
 | `POST` | `/v1/payouts` | User Bearer, `10/m`, Turnstile, Maintenance Guard | Body: `{ method: "paypal" \| "bank" \| "crypto", destination, amount, turnstileToken? }`. Blocked during maintenance grace/active for non-bypass users (`503 PLATFORM_MAINTENANCE`). Enforces `feature.payouts` gate (`403 PAYOUTS_UNAVAILABLE` when `disabled`/`hidden`, including during onboarding lock), validates minimums (with level payout-min discount), checks payout holds, atomically debits `payout_hold`, and queues payout. |
@@ -154,8 +155,8 @@ All endpoints below require Platform Client context (`requirePlatformClient`) an
 ### 4.5 Temporary Alpha Feedback (User Flow)
 | Method | Path | Auth / Limits | Request / Notes |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/v1/alpha-feedback` | User Bearer | Returns the current `ALPHA_FEEDBACK_FORM` definition and whether the signed-in user has already submitted their one-time closed-Alpha response. |
-| `POST` | `/v1/alpha-feedback` | User Bearer, `10/m` | Body: `{ answers, appVersion? }`. Validates and stores a single one-time feedback submission per user (`201`, `{ submitted: true, ... }`). |
+| `GET` | `/v1/alpha-feedback` | User Bearer | Returns the current `ALPHA_FEEDBACK_FORM` definition (`77` full-wording questions: `35` required, `42` optional across 9 areas, including **Arena — Entry Pop-up** and **Overall App**) and whether the signed-in user has already submitted their one-time closed-Alpha response. Unsubmitted drafts auto-save per user in browser `localStorage` (`ss_alpha_feedback_draft_<userId>`). |
+| `POST` | `/v1/alpha-feedback` | User Bearer, `10/m` | Body: `{ answers, appVersion? }`. Validates and stores a single one-time feedback submission per user (`201`, `{ submitted: true, ... }`); the UI checks required fields across all areas and jumps to the first missing question before sending. |
 
 ---
 
@@ -199,6 +200,9 @@ Requires Staff Bearer JWT (`requireStaffAuth`) with RBAC roles (`super_admin`, `
 | `GET` | `/v1/admin/platforms/:platformId/api-keys` | `super_admin` | Lists platform gateway API keys (prefix, label, status, expiry, last used). |
 | `POST` | `/v1/admin/platforms/:platformId/api-keys` | `super_admin` | Generates a new HMAC gateway secret (`sk_live_...` shown once in response) encrypted at rest. |
 | `DELETE` | `/v1/admin/platforms/:platformId/api-keys/:keyId` | `super_admin` | Revokes a platform gateway API key. |
+| `GET` | `/v1/admin/platforms/:platformId/external-keys` | `super_admin`, `platform_admin` | Lists static external integration tokens (prefix, label, permission scope: `read_only` or `read_write`, status, last used, expiry). |
+| `POST` | `/v1/admin/platforms/:platformId/external-keys` | `super_admin` | Generates a new static external API key (`ext_<platformId>_...` returned once in response) with `read_only` or `read_write` scope for AI/bots (Pilot, Discord). |
+| `DELETE` | `/v1/admin/platforms/:platformId/external-keys/:keyId` | `super_admin` | Revokes an external integration API key. |
 | `GET` | `/v1/admin/configs/global` | Any Staff | Returns global default `features` and `rates`. |
 | `PUT` | `/v1/admin/configs/global` | `super_admin` | Updates global default `features` and/or `rates`. |
 | `GET` | `/v1/admin/configs/:platformId` | Any Staff | Returns global defaults, platform overrides, and resolved config for the tenant. |
@@ -216,7 +220,7 @@ Requires Staff Bearer JWT (`requireStaffAuth`) with RBAC roles (`super_admin`, `
 | `POST` | `/v1/admin/:platformId/users/:userId/ledger-adjust` | `platform_admin`+ | Credits or debits user balance/XP manually with audit log and finance pool sync (`reserve` ↔ `users`). |
 | `POST` | `/v1/admin/:platformId/users/:userId/reset-password` | `super_admin` | Resets a user password and revokes active user refresh sessions. |
 | `GET` / `POST` / `PATCH` / `DELETE` | `/v1/admin/:platformId/perks(/:perkId)` | Any Staff (`GET`) / `maintainer`+ | Full CRUD for perks, gifts, polls, and cross-loop missions. Criteria accept `survey_screenouts` and the 12 Arena / Tile-Clearing Blitz metrics (decimal targets down to `0.1` allowed for `arena_peak_multiplier`) plus `requireCleanReplay?: boolean` (Fair Play Lock: always excludes `refunded`, `held_for_staff`, and `staff_voided`; when `true`, also excludes `score_mismatch` or non-empty `anti_cheat_flags_json` unless `staff_approved`). Rewards pay exclusively from the `perks` pot. |
-| `GET` / `PUT` | `/v1/admin/:platformId/levels` | Any Staff (`GET`) / `maintainer`+ | Reads or saves XP curve parameters and level definitions (rewards, unlocks, rate bonuses). |
+| `GET` / `PUT` | `/v1/admin/:platformId/levels` | Any Staff (`GET`) / `maintainer`+ | Reads or saves XP curve parameters and level definitions (rewards, unlocks, rate bonuses). Blank rank titles are saved as `""` and inherit the previous defined title until overridden (no `"Level X"` / `"Tier X"` auto-fill). Admin UI displays internal reward type `"currency"` as **Reward Points (P)**. |
 | `GET` | `/v1/admin/:platformId/payouts` | Any Staff | Lists platform payout queue filtered by status. |
 | `PATCH` | `/v1/admin/:platformId/payouts/:payoutId` | `platform_admin`+ | Transitions payout (`approve`, `pay`, `reject`); `reject` automatically refunds held amount back to user wallet. |
 | `GET` / `POST` / `PATCH` / `DELETE` | `/v1/admin/:platformId/surveys(/:surveyId)` | Any Staff (`GET`) / `maintainer`+ | **Disabled (legacy simulated catalog):** `GET` returns `[]`; `POST`/`PATCH`/`DELETE` return `410 SIMULATED_SURVEYS_DISABLED`. |
@@ -295,6 +299,8 @@ Environment configuration (`server/env.ts`) and startup Test-DB hydration (`serv
 | `CPX_POSTBACK_SECRET` | Shared Secret | Shared secret from CPX Research dashboard used to verify MD5 `hash`/`secure_hash` on `GET /v1/callbacks/cpx`. |
 | `CPX_USD_TO_LOCAL_RATE` | Optional Numeric Config | Optional points-per-1-USD conversion rate so `GET /v1/callbacks/cpx` calculates exact platform share from `amount_usd`. |
 | `SERVE_STATIC` | API Container Flag | Set to `false` on standalone API-only deployments (`ci-deploy.yml`) so Express serves strictly `/v1/*`; defaults to `true` in `Dockerfile` so full-stack Cloud Run deploys serve the built SPA. |
-| `VITE_APP_TARGET` | Frontend Build Flag | `all` (default in AI Studio/local) \| `landing` (pure static marketing shell with zero API calls) \| `user` (locks out & lazy-excludes Admin UI, hides Staff Portal link) \| `admin` (boots straight into `AdminConsole` at `/` with Back/Exit hidden). |
+| `GET` `/robots.txt` + `X-Robots-Tag` | Server Indexing Policy | Always sends `X-Robots-Tag: noindex, nofollow, noarchive` on `/v1/*` routes, API-only deployments (`SERVE_STATIC=false`), and all non-`live` environments. `GET /robots.txt` returns `Disallow: /` unless `APP_ENV=live` and `SERVE_STATIC=true` (in which case it disallows `/v1/`). |
+| `VITE_APP_ENV` | Frontend Build Flag | `local` (default) \| `test` \| `live`. Safe-by-default: any value other than `live` (or `VITE_APP_TARGET=admin`) injects `<meta name="robots" content="noindex, nofollow, noarchive" />` and emits `robots.txt` (`Disallow: /`) at build time. |
+| `VITE_APP_TARGET` | Frontend Build Flag | `all` (default in AI Studio/local) \| `landing` (pure static marketing shell with zero API calls) \| `user` (locks out & lazy-excludes Admin UI, hides Staff Portal link) \| `admin` (boots straight into `AdminConsole` at `/` with Back/Exit hidden; always `noindex`). |
 | `VITE_APP_URL` / `VITE_HIDE_ADMIN_LINK` | Frontend Build Flags | Destination app URL for standalone `landing` builds; set `VITE_HIDE_ADMIN_LINK=true` to hide the footer Staff Portal link on public user builds. |
 
