@@ -24,14 +24,12 @@ export default defineConfig(({mode}) => {
 
   const baseAppName = isAdmin ? 'SS - Admin' : 'SocialSurveys';
   const pwaName = isTest ? `(T)${baseAppName}` : baseAppName;
-  const pageTitle = isAdmin
-    ? pwaName
-    : `${pwaName} — Earn Rewards, Compete & Connect`;
   const appDescription = isAdmin
     ? isTest
       ? 'SocialSurveys test staff administration console.'
       : 'SocialSurveys staff administration console.'
     : 'Complete verified surveys to earn rewards, compete for prizes in skill-based Arena games, unlock level perks, and connect with the community.';
+  const manifestHref = `/manifest.json?v=0.1.1.4&target=${encodeURIComponent(appTarget)}&env=${encodeURIComponent(appEnv)}`;
 
   const manifestJson = JSON.stringify(
     {
@@ -106,36 +104,8 @@ export default defineConfig(({mode}) => {
           });
         },
         transformIndexHtml(html) {
-          const escapedTitle = escapeHtmlAttr(pageTitle);
           const escapedName = escapeHtmlAttr(pwaName);
-          const escapedDesc = escapeHtmlAttr(appDescription);
-
-          let out = html
-            .replace(/<title>[\s\S]*?<\/title>/, `<title>${escapedTitle}</title>`)
-            .replace(
-              /<meta\s+name="description"\s+content="[^"]*"\s*\/>/,
-              `<meta name="description" content="${escapedDesc}" />`
-            )
-            .replace(
-              /<meta\s+property="og:site_name"\s+content="[^"]*"\s*\/>/,
-              `<meta property="og:site_name" content="${escapedName}" />`
-            )
-            .replace(
-              /<meta\s+property="og:title"\s+content="[^"]*"\s*\/>/,
-              `<meta property="og:title" content="${escapedTitle}" />`
-            )
-            .replace(
-              /<meta\s+property="og:description"\s+content="[^"]*"\s*\/>/,
-              `<meta property="og:description" content="${escapedDesc}" />`
-            )
-            .replace(
-              /<meta\s+name="twitter:title"\s+content="[^"]*"\s*\/>/,
-              `<meta name="twitter:title" content="${escapedTitle}" />`
-            )
-            .replace(
-              /<meta\s+name="twitter:description"\s+content="[^"]*"\s*\/>/,
-              `<meta name="twitter:description" content="${escapedDesc}" />`
-            );
+          let out = html;
 
           const headAdditions: string[] = [];
           if (!allowIndexing) {
@@ -143,7 +113,7 @@ export default defineConfig(({mode}) => {
           }
           if (isInstallable) {
             headAdditions.push(
-              '    <link rel="manifest" href="/manifest.json" />',
+              `    <link rel="manifest" href="${escapeHtmlAttr(manifestHref)}" />`,
               '    <meta name="mobile-web-app-capable" content="yes" />',
               '    <meta name="apple-mobile-web-app-capable" content="yes" />',
               '    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />',

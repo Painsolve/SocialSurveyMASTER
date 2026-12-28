@@ -1,6 +1,5 @@
-const CACHE_NAME = 'social-surveys-v3';
+const CACHE_NAME = 'social-surveys-v4';
 const ASSETS = [
-  '/manifest.json',
   '/favicon-32x32.png',
   '/apple-touch-icon.png',
   '/pwa-192x192.png',
@@ -29,7 +28,11 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
-  if (url.origin !== self.location.origin || url.pathname.startsWith('/v1/')) {
+  if (
+    url.origin !== self.location.origin ||
+    url.pathname.startsWith('/v1/') ||
+    url.pathname === '/manifest.json'
+  ) {
     return;
   }
 
