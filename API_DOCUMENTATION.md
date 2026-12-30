@@ -1,6 +1,6 @@
 # Platform & Core API Documentation
 
-> **App Version:** `v0.1.1.4` · **Last Audited:** `2026-12-28`
+> **App Version:** `v0.1.1.5` · **Last Audited:** `2026-12-30`
 
 Complete reference for the multi-tenant Core API, Platform User/Gameplay endpoints, SocialSurveys (`ss`) routes, Server-to-Server callbacks, and Staff Admin Studio APIs.
 

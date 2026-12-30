@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { motion } from 'motion/react';
+import { Lock } from 'lucide-react';
 import { dataService, LeaderboardEntry, UserProfile } from '../../services/dataService';
 import type { ArenaHallOfFameResponse } from '../../types';
 import DisplayWrapper from '../DisplayWrapper';
@@ -26,7 +27,13 @@ export default function Social({
   previewArenaLeaderboard,
   initialTab = 'earned',
 }: SocialProps) {
-  const [tab, setTab] = useState<'earned' | 'battles'>(initialTab);
+  const leaderboardSetting = user?.displaySettings?.['feature.leaderboard'];
+  const isEarnedHidden = leaderboardSetting?.type === 'hidden';
+  const isEarnedDisabled = leaderboardSetting?.type === 'disabled';
+
+  const [tab, setTab] = useState<'earned' | 'battles'>(
+    initialTab === 'earned' && (isEarnedHidden || isEarnedDisabled) ? 'battles' : initialTab
+  );
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>(previewLeaderboard?.entries ?? []);
   const [rankStats, setRankStats] = useState<{
     global: string;
@@ -41,13 +48,19 @@ export default function Social({
   const [arenaLoading, setArenaLoading] = useState(false);
 
   useEffect(() => {
+    if (tab === 'earned' && (isEarnedHidden || isEarnedDisabled)) {
+      setTab('battles');
+    }
+  }, [tab, isEarnedHidden, isEarnedDisabled]);
+
+  useEffect(() => {
     if (previewLeaderboard) {
       setLeaderboard(previewLeaderboard.entries);
       setRankStats(previewLeaderboard.userRank);
       setLoading(false);
       return;
     }
-    if (!user) {
+    if (!user || isEarnedHidden || isEarnedDisabled) {
       setLoading(false);
       return;
     }
@@ -60,7 +73,7 @@ export default function Social({
       })
       .catch(() => {})
       .finally(() => setLoading(false));
-  }, [user, user?.balance, user?.xp, previewLeaderboard]);
+  }, [user, user?.balance, user?.xp, previewLeaderboard, isEarnedHidden, isEarnedDisabled]);
 
   useEffect(() => {
     if (tab !== 'battles') return;
@@ -86,15 +99,28 @@ export default function Social({
   return (
     <div className="glass-card-purple rounded-2xl sm:rounded-[20px] p-3 sm:p-5 mb-5">
       <div className="flex gap-4 mb-4 sm:mb-6 border-b border-white/10">
-        <button
-          type="button"
-          onClick={() => setTab('earned')}
-          className={`min-h-[44px] px-2 pb-2 text-[0.7rem] font-extrabold uppercase transition-all whitespace-nowrap ${
-            tab === 'earned' ? 'text-[#00d4ff] border-b-2 border-[#00d4ff]' : 'text-gray-500 hover:text-gray-300'
-          }`}
-        >
-          Earned
-        </button>
+        {!isEarnedHidden && (
+          <button
+            type="button"
+            disabled={isEarnedDisabled}
+            aria-disabled={isEarnedDisabled}
+            title={isEarnedDisabled ? leaderboardSetting?.unlockRequirement || 'Locked' : undefined}
+            onClick={() => {
+              if (isEarnedDisabled) return;
+              setTab('earned');
+            }}
+            className={`min-h-[44px] px-2 pb-2 text-[0.7rem] font-extrabold uppercase transition-all whitespace-nowrap flex items-center gap-1.5 ${
+              isEarnedDisabled
+                ? 'text-gray-500 opacity-60 cursor-not-allowed'
+                : tab === 'earned'
+                  ? 'text-[#00d4ff] border-b-2 border-[#00d4ff]'
+                  : 'text-gray-500 hover:text-gray-300'
+            }`}
+          >
+            Earned
+            {isEarnedDisabled && <Lock size={11} className="text-amber-300 shrink-0" />}
+          </button>
+        )}
         <button
           type="button"
           onClick={() => setTab('battles')}
@@ -106,8 +132,8 @@ export default function Social({
         </button>
       </div>
 
-      {tab === 'earned' && (
-        <DisplayWrapper settings={user?.displaySettings?.['feature.leaderboard']}>
+      {tab === 'earned' && !isEarnedHidden && !isEarnedDisabled && (
+        <DisplayWrapper settings={leaderboardSetting}>
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-4 sm:space-y-6">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-3">
               <div className="glass-card p-2.5 sm:p-3 rounded-xl sm:rounded-2xl text-center">

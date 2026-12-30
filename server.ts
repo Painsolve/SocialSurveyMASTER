@@ -148,7 +148,7 @@ async function startServer() {
         platformId: ctx.platformId ?? 'ss',
         message: 'SocialSurveys API Gateway Active',
         scope: ctx.externalKey ? ctx.externalKey.permissionScope : 'public',
-        version: 'v0.1.1.4',
+        version: 'v0.1.1.5',
         endpoints: {
           health: '/v1/health',
           platformStatus: '/v1/platform/status',

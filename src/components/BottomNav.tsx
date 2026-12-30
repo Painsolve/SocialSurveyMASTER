@@ -54,6 +54,8 @@ export default function BottomNav({ activeSection, setActiveSection, displaySett
             whileHover={isDisabled ? {} : { color: '#ffffff' }}
             onClick={() => !isDisabled && handleNavTap(item.id)}
             disabled={isDisabled}
+            aria-disabled={isDisabled}
+            title={isDisabled ? settings?.unlockRequirement || 'Locked' : undefined}
             className={`relative flex flex-col items-center justify-center gap-1 flex-1 min-h-[54px] min-w-[44px] py-2.5 px-1 rounded-xl transition-colors duration-200 md:flex-none md:min-h-[42px] md:min-w-[52px] md:px-2 md:py-1.5 md:gap-0.5 md:rounded-[11px] lg:flex-row lg:min-h-[40px] lg:min-w-0 lg:px-3 lg:py-2 lg:gap-1.5 xl:px-3.5 xl:gap-2 whitespace-nowrap shrink-0 ${
               isActive
                 ? 'text-[#eb008b] md:text-white'

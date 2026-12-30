@@ -437,8 +437,17 @@ export default function App() {
       perks.some((p) => !p.isGlobal && p.isClaimable && p.meetsEligibility !== false)
   );
   useEffect(() => {
-    if (user && !effectiveSections.includes(activeSection)) {
-      setActiveSection(effectiveSections[0]);
+    if (!user) return;
+    const isHidden = !effectiveSections.includes(activeSection);
+    const isDisabled = user.displaySettings?.[`section.${activeSection}`]?.type === 'disabled';
+    if (isHidden || isDisabled) {
+      const firstEnabled =
+        effectiveSections.find(
+          (sec) => user.displaySettings?.[`section.${sec}`]?.type !== 'disabled'
+        ) ?? (isHidden ? effectiveSections[0] : undefined);
+      if (firstEnabled && firstEnabled !== activeSection) {
+        setActiveSection(firstEnabled);
+      }
     }
   }, [user, activeSection, effectiveSections.join('|')]);
 
