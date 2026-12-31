@@ -340,14 +340,12 @@ platformCoreRouter.post(
       }
 
       const refreshToken = crypto.randomBytes(32).toString('hex');
+      const sessionId = crypto.randomUUID();
       const expiresAt = new Date(Date.now() + 1000 * 60 * 60 * 24 * 14).toISOString();
       await db.prepare(`
         INSERT INTO user_sessions (id, platform_id, user_id, refresh_token_hash, expires_at, created_at)
         VALUES (?, ?, ?, ?, ?, ?)
-      `).run(crypto.randomUUID(), platformId, userId, sha256Hex(refreshToken), expiresAt, now);
-
-      const accessToken = signJwt({ sub: userId, platformId, username: cleanUsername, type: 'user' });
-      await recordUserCheckin(platformId, userId);
+      `).run(sessionId, platformId, userId, sha256Hex(refreshToken), expiresAt, now);
 
       const secEval = await recordSecurityEventAndEvaluateRisk({
         req,
@@ -359,9 +357,26 @@ platformCoreRouter.post(
         metadata: { hasReferral: Boolean(referrerId) },
       });
 
-      if (referrerId) {
-        await checkReferralOverlap(platformId, userId, referrerId, secEval.telemetry);
+      const referralOverlap = referrerId
+        ? await checkReferralOverlap(platformId, userId, referrerId, secEval.telemetry)
+        : null;
+
+      const finalRiskStatus = referralOverlap?.refereeRiskStatus ?? secEval.riskProfile?.riskStatus;
+      if (finalRiskStatus === 'blocked') {
+        await db
+          .prepare(`UPDATE user_sessions SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL`)
+          .run(new Date().toISOString(), sessionId);
+        return sendError(
+          res,
+          req,
+          403,
+          'ACCOUNT_RISK_BLOCKED',
+          'Your account has been restricted for security review.'
+        );
       }
+
+      const accessToken = signJwt({ sub: userId, platformId, username: cleanUsername, type: 'user' });
+      await recordUserCheckin(platformId, userId);
 
       const userRow = (await db
         .prepare(`SELECT * FROM platform_users WHERE id = ? AND platform_id = ?`)
@@ -426,6 +441,21 @@ platformCoreRouter.post(
       }
 
       const userId = String(userRow.id);
+      const existingRisk = (await db
+        .prepare(`SELECT risk_status FROM user_risk_profiles WHERE platform_id = ? AND user_id = ?`)
+        .get(platformId, userId)) as { risk_status: string } | undefined;
+
+      if (existingRisk?.risk_status === 'blocked') {
+        await recordSecurityEventAndEvaluateRisk({
+          req,
+          platformId,
+          userId,
+          eventType: 'login_failed',
+          metadata: { email: normalizedEmail, riskBlocked: true },
+        });
+        return sendError(res, req, 401, 'ACCOUNT_RISK_BLOCKED', 'Account suspended.');
+      }
+
       const maintState = computePlatformMaintenanceState(req.platform, userId);
       if (maintState.phase !== 'normal' && !maintState.bypassed) {
         return sendError(
@@ -489,16 +519,29 @@ platformCoreRouter.post('/v1/auth/refresh', rateLimitPlatform('auth_refresh', 30
 
     const session = (await db
       .prepare(`
-        SELECT s.id, s.user_id, s.expires_at, s.revoked_at, u.username, u.status
+        SELECT s.id, s.user_id, s.expires_at, s.revoked_at, u.username, u.status, r.risk_status
         FROM user_sessions s
         JOIN platform_users u ON u.id = s.user_id AND u.platform_id = s.platform_id
+        LEFT JOIN user_risk_profiles r ON r.platform_id = u.platform_id AND r.user_id = u.id
         WHERE s.platform_id = ? AND s.refresh_token_hash = ?
       `)
       .get(platformId, sha256Hex(refreshToken))) as
-      | { id: string; user_id: string; expires_at: string; revoked_at: string | null; username: string; status: string }
+      | {
+          id: string;
+          user_id: string;
+          expires_at: string;
+          revoked_at: string | null;
+          username: string;
+          status: string;
+          risk_status: string | null;
+        }
       | undefined;
 
-    if (!session || session.revoked_at || session.status !== 'active' || new Date(session.expires_at).getTime() <= Date.now()) {
+    if (session && (session.status !== 'active' || session.risk_status === 'blocked')) {
+      return sendError(res, req, 401, 'ACCOUNT_INACTIVE', 'Account is suspended or does not exist.');
+    }
+
+    if (!session || session.revoked_at || new Date(session.expires_at).getTime() <= Date.now()) {
       return sendError(res, req, 401, 'INVALID_REFRESH', 'Refresh token is invalid or expired.');
     }
 

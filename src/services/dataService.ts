@@ -29,6 +29,10 @@ import type {
   DisplaySettings,
   FinanceCategory,
   FinancePoolKey,
+  FraudCaseDetail,
+  FraudOverviewResponse,
+  FraudPolicyConfig,
+  BulkFraudAction,
   GlobalAnalyticsSnapshot,
   InternalSurveyDetail,
   InternalSurveyStepCheckResult,
@@ -977,6 +981,48 @@ class DataService {
       this.adminApiBase,
       `/v1/admin/${platformId}/users/${userId}/risk`,
       { method: 'PATCH', body: JSON.stringify({ action, reason }) },
+      this.staffToken
+    );
+  }
+
+  async getFraudOverview(platformId: string): Promise<FraudOverviewResponse> {
+    return this.request<FraudOverviewResponse>(
+      this.adminApiBase,
+      `/v1/admin/${encodeURIComponent(platformId)}/fraud/overview`,
+      {},
+      this.staffToken
+    );
+  }
+
+  async getFraudCaseDetail(platformId: string, userId: string): Promise<FraudCaseDetail> {
+    return this.request<FraudCaseDetail>(
+      this.adminApiBase,
+      `/v1/admin/${encodeURIComponent(platformId)}/fraud/cases/${encodeURIComponent(userId)}`,
+      {},
+      this.staffToken
+    );
+  }
+
+  async updateFraudPolicy(
+    platformId: string,
+    patch: Partial<FraudPolicyConfig>
+  ): Promise<FraudPolicyConfig> {
+    return this.request<FraudPolicyConfig>(
+      this.adminApiBase,
+      `/v1/admin/${encodeURIComponent(platformId)}/fraud/policy`,
+      { method: 'PUT', body: JSON.stringify(patch) },
+      this.staffToken
+    );
+  }
+
+  async applyBulkFraudAction(
+    platformId: string,
+    input: { userIds: string[]; action: BulkFraudAction; reason?: string }
+  ): Promise<{ affectedCount: number; action: BulkFraudAction }> {
+    return this.request<{ affectedCount: number; action: BulkFraudAction }>(
+      this.adminApiBase,
+      `/v1/admin/${encodeURIComponent(platformId)}/fraud/bulk-action`,
+      { method: 'POST', body: JSON.stringify(input) },
       this.staffToken
     );
   }

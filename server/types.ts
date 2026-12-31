@@ -175,6 +175,26 @@ export type PlatformAccessMode = 'strict_gateway' | 'browser_origin_fallback';
 
 export type RiskStatus = 'clear' | 'watchlist' | 'high_risk' | 'blocked';
 
+export type FraudReviewStatus =
+  | 'none'
+  | 'pending_review'
+  | 'approved'
+  | 'approved_hold'
+  | 'confirmed_blocked'
+  | 'cleared'
+  | 'whitelisted';
+
+export type ClusterFreezeMode = 'off' | 'device_only' | 'ip_and_device';
+
+export interface FraudPolicyConfig {
+  clusterFreezeMode: ClusterFreezeMode;
+  freezeOnReferralOverlap: boolean;
+  profileSimilarityEnabled: boolean;
+  autoBlockScoreThreshold: number;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
 export type SecurityEventType =
   | 'register'
   | 'login_success'
@@ -185,7 +205,7 @@ export type SecurityEventType =
   | 'profile_update'
   | 'battle_action';
 
-export type FraudSignalSource = 'auth' | 'survey' | 'referral' | 'payout' | 'battle';
+export type FraudSignalSource = 'auth' | 'survey' | 'referral' | 'payout' | 'battle' | 'profile';
 
 export type FraudSignalSeverity = 'low' | 'medium' | 'high' | 'critical';
 

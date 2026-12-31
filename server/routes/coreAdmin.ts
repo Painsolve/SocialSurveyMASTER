@@ -51,7 +51,13 @@ import {
 import { deleteAdminAlphaFeedback, listAdminAlphaFeedback } from '../alphaFeedback.ts';
 import { parseDemographics, parseSurveyTargeting } from '../profiling.ts';
 import { getGlobalAnalyticsSnapshot, getPlatformAnalyticsSnapshot } from '../analytics.ts';
-import { applyStaffRiskAction, getUserRiskSummaryForAdmin } from '../fraud.ts';
+import { applyStaffRiskAction, getUserRiskSummaryForAdmin, updateFraudPolicy } from '../fraud.ts';
+import {
+  applyBulkFraudAction,
+  getFraudCaseDetail,
+  getFraudOverview,
+  type BulkFraudAction,
+} from '../fraudInvestigations.ts';
 import {
   createInternalSurvey,
   getAdminInternalSurveyById,
@@ -1711,6 +1717,108 @@ coreAdminRouter.patch(
       });
 
       return sendOk(res, req, updatedSummary);
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+// Fraud & Investigations Console
+coreAdminRouter.get(
+  '/v1/admin/:platformId/fraud/overview',
+  requireStaffAuth(undefined, 'platformId'),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId } = req.params;
+      const overview = await getFraudOverview(platformId);
+      return sendOk(res, req, overview);
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+coreAdminRouter.get(
+  '/v1/admin/:platformId/fraud/cases/:userId',
+  requireStaffAuth(undefined, 'platformId'),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId, userId } = req.params;
+      const detail = await getFraudCaseDetail(platformId, userId);
+      if (!detail) {
+        return sendError(res, req, 404, 'USER_NOT_FOUND', 'User not found on this platform.');
+      }
+      return sendOk(res, req, detail);
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+coreAdminRouter.put(
+  '/v1/admin/:platformId/fraud/policy',
+  requireStaffAuth(['super_admin', 'platform_admin', 'maintainer'], 'platformId'),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId } = req.params;
+      const policy = await updateFraudPolicy(platformId, req.body ?? {}, req.staffClaims!.sub);
+      await writeAuditLog({
+        actorType: 'staff',
+        actorId: req.staffClaims!.sub,
+        platformId,
+        action: 'fraud.policy.update',
+        targetType: 'platform_config',
+        targetId: `${platformId}:fraud_policy`,
+        diff: { ...policy },
+      });
+      return sendOk(res, req, policy);
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+coreAdminRouter.post(
+  '/v1/admin/:platformId/fraud/bulk-action',
+  requireStaffAuth(['super_admin', 'platform_admin', 'maintainer'], 'platformId'),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId } = req.params;
+      const { userIds, action, reason } = req.body ?? {};
+      const validActions: BulkFraudAction[] = [
+        'approve_restore',
+        'approve_hold',
+        'confirm_block',
+        'clear_signals',
+        'whitelist',
+        'remove_whitelist',
+      ];
+      if (!validActions.includes(action)) {
+        return sendError(res, req, 400, 'INVALID_FRAUD_ACTION', 'Invalid fraud investigation action.');
+      }
+      if (!Array.isArray(userIds) || userIds.length === 0 || userIds.some((u) => typeof u !== 'string' || !u)) {
+        return sendError(res, req, 400, 'INVALID_USERS', 'Provide at least one valid user ID.');
+      }
+
+      const result = await applyBulkFraudAction({
+        platformId,
+        userIds,
+        action,
+        staffId: req.staffClaims!.sub,
+        reason: typeof reason === 'string' ? reason.trim() : '',
+      });
+
+      await writeAuditLog({
+        actorType: 'staff',
+        actorId: req.staffClaims!.sub,
+        platformId,
+        action: `fraud.case.${action}`,
+        targetType: 'fraud_cluster',
+        targetId: userIds.slice(0, 4).join(','),
+        diff: { userIds, action, reason: typeof reason === 'string' ? reason.trim() : '' },
+      });
+
+      return sendOk(res, req, result);
     } catch (err) {
       return next(err);
     }

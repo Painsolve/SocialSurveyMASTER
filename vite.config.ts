@@ -29,7 +29,7 @@ export default defineConfig(({mode}) => {
       ? 'SocialSurveys test staff administration console.'
       : 'SocialSurveys staff administration console.'
     : 'Complete verified surveys to earn rewards, compete for prizes in skill-based Arena games, unlock level perks, and connect with the community.';
-  const manifestHref = `/manifest.json?v=0.1.1.5&target=${encodeURIComponent(appTarget)}&env=${encodeURIComponent(appEnv)}`;
+  const manifestHref = `/manifest.json?v=0.1.1.7&target=${encodeURIComponent(appTarget)}&env=${encodeURIComponent(appEnv)}`;
 
   const manifestJson = JSON.stringify(
     {

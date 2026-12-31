@@ -55,6 +55,7 @@ import PlatformSecurityPanel from './PlatformSecurityPanel';
 import ModerationPanel from './ModerationPanel';
 import AlphaFeedbackPanel from './AlphaFeedbackPanel';
 import ArenaStudio from './ArenaStudio';
+import FraudInvestigationsPanel from './FraudInvestigationsPanel';
 
 function formatRiskLabel(status?: string): string {
   switch (status) {
@@ -99,6 +100,7 @@ type AdminTabId =
   | 'perks'
   | 'levels'
   | 'users'
+  | 'fraud'
   | 'payouts'
   | 'moderation'
   | 'alpha_feedback'
@@ -114,6 +116,7 @@ const ADMIN_TABS: Array<{ id: AdminTabId; label: string; description: string; ic
   { id: 'perks', label: 'Perks & Missions', description: 'Gifts, polls, missions, and loyalty streaks', icon: Gift },
   { id: 'levels', label: 'Level Studio', description: 'XP curve, milestone pass levels, unlocks & rewards', icon: Award },
   { id: 'users', label: 'Users & Per-User Overrides', description: 'Accounts, risk telemetry, and ledger adjustments', icon: Users },
+  { id: 'fraud', label: 'Fraud & Investigations', description: 'Cluster review queue, profile overlap & bulk decisions', icon: ShieldAlert },
   { id: 'payouts', label: 'Payout Queue', description: 'Approve, pay, or reject cashout requests', icon: Wallet },
   { id: 'moderation', label: 'Moderation', description: 'Maintenance mode, access gates, kill switch & word filter', icon: ShieldAlert },
   { id: 'alpha_feedback', label: 'Alpha Feedback', description: 'Temporary 1-time alpha tester responses & bulk export', icon: MessageSquareText },
@@ -153,6 +156,7 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
 
   // Workspace navigation
   const [tab, setTab] = useState<AdminTabId>('configs');
+  const [fraudFocusUserId, setFraudFocusUserId] = useState<string | null>(null);
   const [surveysSubTab, setSurveysSubTab] = useState<'internal' | 'third_party'>('internal');
   const [isTabMenuOpen, setIsTabMenuOpen] = useState(false);
   const tabMenuRef = useRef<HTMLDivElement | null>(null);
@@ -1892,10 +1896,20 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
                               Risk & Fraud Telemetry
                             </span>
                           </div>
-                          <div className="flex flex-wrap gap-2 text-[0.6rem] font-mono text-gray-400">
+                          <div className="flex flex-wrap items-center gap-2 text-[0.6rem] font-mono text-gray-400">
                             <span>Country: {risk.profile.lastCountry || '—'}</span>
                             <span>TZ: {risk.profile.lastTimezone || '—'}</span>
                             <span>Subnet: {risk.profile.lastIpSubnet || '—'}</span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setFraudFocusUserId(selectedUserDetail.user.id);
+                                setTab('fraud');
+                              }}
+                              className="px-2 py-0.5 rounded bg-[#eb008b]/15 border border-[#eb008b]/30 text-[#eb008b] font-sans font-extrabold uppercase hover:bg-[#eb008b]/25"
+                            >
+                              Investigate →
+                            </button>
                           </div>
                         </div>
 
@@ -2312,6 +2326,20 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
           </div>
         )}
 
+        {/* TAB: FRAUD & INVESTIGATIONS */}
+        {tab === 'fraud' && (
+          <FraudInvestigationsPanel
+            platformId={selectedPlatform}
+            initialFocusUserId={fraudFocusUserId}
+            onClearFocusUser={() => setFraudFocusUserId(null)}
+            onOpenUser={(userId) => {
+              setTab('users');
+              inspectUser(userId);
+            }}
+            onNotify={onNotify}
+          />
+        )}
+
         {/* TAB 4: PAYOUT QUEUE */}
         {tab === 'payouts' && (
           <div className="glass-card-purple p-5 rounded-2xl space-y-3">
@@ -2344,6 +2372,18 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
                           <span className="px-2 py-0.5 rounded border bg-red-500/15 border-red-500/30 text-red-300 text-[0.55rem] font-extrabold uppercase">
                             Risk Hold
                           </span>
+                        )}
+                        {p.user_id && ((p.risk_score ?? 0) > 0 || p.payout_hold || p.risk_status !== 'clear') && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setFraudFocusUserId(p.user_id!);
+                              setTab('fraud');
+                            }}
+                            className="px-2 py-0.5 rounded border bg-[#eb008b]/15 border-[#eb008b]/30 text-[#eb008b] text-[0.55rem] font-extrabold uppercase hover:bg-[#eb008b]/25"
+                          >
+                            Investigate →
+                          </button>
                         )}
                       </div>
                       <span className="text-gray-400 block">

@@ -689,7 +689,7 @@ const CORE_SCHEMA_SQL = `
     id TEXT PRIMARY KEY,
     platform_id TEXT NOT NULL REFERENCES platforms(id) ON DELETE CASCADE,
     user_id TEXT NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
-    source TEXT NOT NULL CHECK (source IN ('auth', 'survey', 'referral', 'payout', 'battle')),
+    source TEXT NOT NULL,
     signal_code TEXT NOT NULL,
     severity TEXT NOT NULL CHECK (severity IN ('low', 'medium', 'high', 'critical')),
     score_delta INTEGER NOT NULL DEFAULT 0,
@@ -697,6 +697,36 @@ const CORE_SCHEMA_SQL = `
     resolved_at TEXT,
     resolved_by TEXT,
     created_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS fraud_cases (
+    platform_id TEXT NOT NULL REFERENCES platforms(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
+    review_status TEXT NOT NULL DEFAULT 'pending_review' CHECK (review_status IN ('none', 'pending_review', 'approved', 'approved_hold', 'confirmed_blocked', 'cleared', 'whitelisted')),
+    cluster_key TEXT NOT NULL DEFAULT '',
+    trigger_reason TEXT NOT NULL DEFAULT '',
+    review_note TEXT NOT NULL DEFAULT '',
+    reviewed_by TEXT,
+    reviewed_by_type TEXT NOT NULL DEFAULT '',
+    reviewed_at TEXT,
+    ai_verdict TEXT,
+    ai_confidence REAL,
+    ai_summary TEXT,
+    ai_recommended_action TEXT,
+    ai_reviewed_at TEXT,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (platform_id, user_id)
+  );
+
+  CREATE TABLE IF NOT EXISTS fraud_whitelist (
+    id TEXT PRIMARY KEY,
+    platform_id TEXT NOT NULL REFERENCES platforms(id) ON DELETE CASCADE,
+    user_a_id TEXT NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
+    user_b_id TEXT NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
+    reason TEXT NOT NULL DEFAULT '',
+    created_by TEXT,
+    created_at TEXT NOT NULL,
+    UNIQUE (platform_id, user_a_id, user_b_id)
   );
 
   CREATE TABLE IF NOT EXISTS audit_logs (

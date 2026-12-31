@@ -426,6 +426,7 @@ export interface UserRiskSummary {
 
 export interface PayoutRecord {
   id: string;
+  user_id?: string;
   method: 'paypal' | 'bank' | 'crypto';
   destination_masked: string;
   amount: number;
@@ -1787,3 +1788,237 @@ export interface AdminAlphaFeedbackResponse {
   submissions: AlphaFeedbackSubmissionRecord[];
   total: number;
 }
+
+export type FraudReviewStatus =
+  | 'none'
+  | 'pending_review'
+  | 'approved'
+  | 'approved_hold'
+  | 'confirmed_blocked'
+  | 'cleared'
+  | 'whitelisted';
+
+export type ClusterFreezeMode = 'off' | 'device_only' | 'ip_and_device';
+
+export interface FraudPolicyConfig {
+  clusterFreezeMode: ClusterFreezeMode;
+  freezeOnReferralOverlap: boolean;
+  profileSimilarityEnabled: boolean;
+  autoBlockScoreThreshold: number;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
+export type BulkFraudAction =
+  | 'approve_restore'
+  | 'approve_hold'
+  | 'confirm_block'
+  | 'clear_signals'
+  | 'whitelist'
+  | 'remove_whitelist';
+
+export interface FraudQueueItem {
+  userId: string;
+  username: string;
+  email: string;
+  userStatus: string;
+  riskScore: number;
+  riskStatus: RiskStatus;
+  reviewStatus: FraudReviewStatus;
+  payoutHold: boolean;
+  flags: string[];
+  clusterId: string | null;
+  clusterSize: number;
+  matchTypes: string[];
+  pendingPayoutP: number;
+  balanceP: number;
+  primaryReason: string;
+  ipSubnet: string;
+  createdAt: string;
+  lastEvaluatedAt: string;
+  reviewedAt: string | null;
+  reviewedBy: string | null;
+  reviewedByType: string;
+  reviewNote: string;
+  aiVerdict: string | null;
+  isWhitelisted: boolean;
+}
+
+export interface FraudClusterSummary {
+  clusterId: string;
+  clusterKey: string;
+  memberIds: string[];
+  members: Array<{
+    id: string;
+    username: string;
+    email: string;
+    riskScore: number;
+    riskStatus: RiskStatus;
+    reviewStatus: FraudReviewStatus;
+    userStatus: string;
+    balanceP: number;
+    pendingPayoutP: number;
+  }>;
+  matchTypes: string[];
+  maxRiskScore: number;
+  totalBalanceP: number;
+  totalPendingPayoutP: number;
+  pendingReviewCount: number;
+  whitelisted: boolean;
+  ipSubnet: string;
+  lastActivityAt: string;
+}
+
+export interface FraudOverviewResponse {
+  policy: FraudPolicyConfig;
+  summary: {
+    pendingReviewCount: number;
+    highRiskCount: number;
+    activeClustersCount: number;
+    totalHeldPayoutP: number;
+    clearedTodayCount: number;
+    whitelistedPairsCount: number;
+  };
+  queue: FraudQueueItem[];
+  clusters: FraudClusterSummary[];
+  resolved: FraudQueueItem[];
+}
+
+export interface FraudMemberDemographics {
+  countryCode: string;
+  postalPrefix: string;
+  birthYear: number | null;
+  age: number | null;
+  gender: string;
+  language: string;
+  educationLevel: string;
+  employmentStatus: string;
+  industry: string;
+  householdIncomeBand: string;
+  householdSize: number | null;
+  hasChildren: boolean | null;
+}
+
+export interface FraudCaseMember {
+  id: string;
+  username: string;
+  email: string;
+  displayName: string;
+  status: string;
+  createdAt: string;
+  onboardingCompleted: boolean;
+  profileCompletenessPct: number;
+  balanceP: number;
+  xp: number;
+  level: number;
+  referralCode: string;
+  referredBy: string | null;
+  referredByUsername: string | null;
+  riskScore: number;
+  riskStatus: RiskStatus;
+  reviewStatus: FraudReviewStatus;
+  payoutHold: boolean;
+  flags: string[];
+  manualOverrideReason: string;
+  lastCountry: string;
+  lastTimezone: string;
+  lastIpSubnet: string;
+  pendingPayoutP: number;
+  totalEarnedP: number;
+  matchTypes: string[];
+  demographics: FraudMemberDemographics;
+  matchedDemographicFields: string[];
+  isFocusUser: boolean;
+}
+
+export interface FraudCaseDetail {
+  policy: FraudPolicyConfig;
+  focusUserId: string;
+  clusterKey: string;
+  isWhitelisted: boolean;
+  caseRecord: {
+    reviewStatus: FraudReviewStatus;
+    triggerReason: string;
+    reviewNote: string;
+    reviewedBy: string | null;
+    reviewedByType: string;
+    reviewedAt: string | null;
+    aiVerdict: string | null;
+    aiConfidence: number | null;
+    aiSummary: string | null;
+    aiRecommendedAction: string | null;
+    aiReviewedAt: string | null;
+  };
+  members: FraudCaseMember[];
+  demographicMatrix: {
+    sharedFields: string[];
+    memberComparisons: Array<{
+      userAId: string;
+      userBId: string;
+      userAName: string;
+      userBName: string;
+      matchedFields: string[];
+      matchPct: number;
+      strongMatch: boolean;
+      exactIdentityTuple: boolean;
+      networkLinkTypes: string[];
+    }>;
+  };
+  signals: Array<{
+    id: string;
+    userId: string;
+    username: string;
+    source: string;
+    signalCode: string;
+    severity: string;
+    scoreDelta: number;
+    details: Record<string, unknown>;
+    resolvedAt: string | null;
+    resolvedBy: string | null;
+    createdAt: string;
+  }>;
+  financialExposure: {
+    totalBalanceP: number;
+    totalPendingPayoutP: number;
+    totalPaidPayoutP: number;
+    earningsByType: {
+      surveysP: number;
+      referralsP: number;
+      arenaP: number;
+      perksP: number;
+      levelRewardsP: number;
+      adjustmentsP: number;
+    };
+    payouts: Array<{
+      id: string;
+      userId: string;
+      username: string;
+      method: string;
+      destinationMasked: string;
+      amount: number;
+      status: string;
+      reviewedBy: string | null;
+      reviewNote: string;
+      createdAt: string;
+      processedAt: string | null;
+    }>;
+  };
+  timeline: Array<{
+    id: string;
+    category: 'auth' | 'profile' | 'referral' | 'payout' | 'earning' | 'staff' | 'activity';
+    userId: string;
+    username: string;
+    label: string;
+    detail: string;
+    riskDelta?: number;
+    amountP?: number;
+    createdAt: string;
+  }>;
+  whitelistedPairs: Array<{
+    userAId: string;
+    userBId: string;
+    userAName: string;
+    userBName: string;
+  }>;
+}
+

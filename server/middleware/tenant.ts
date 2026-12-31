@@ -395,10 +395,15 @@ export async function requireUserAuth(req: RequestWithContext, res: Response, ne
     }
 
     const user = (await db
-      .prepare(`SELECT status FROM platform_users WHERE id = ? AND platform_id = ?`)
-      .get(claims.sub, req.platformId)) as { status: string } | undefined;
+      .prepare(`
+        SELECT u.status, r.risk_status
+        FROM platform_users u
+        LEFT JOIN user_risk_profiles r ON r.platform_id = u.platform_id AND r.user_id = u.id
+        WHERE u.id = ? AND u.platform_id = ?
+      `)
+      .get(claims.sub, req.platformId)) as { status: string; risk_status: string | null } | undefined;
 
-    if (!user || user.status !== 'active') {
+    if (!user || user.status !== 'active' || user.risk_status === 'blocked') {
       return sendError(res, req, 401, 'ACCOUNT_INACTIVE', 'Account is suspended or does not exist.');
     }
 
