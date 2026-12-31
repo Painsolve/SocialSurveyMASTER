@@ -98,6 +98,7 @@ export default function FraudInvestigationsPanel({
   const [search, setSearch] = useState('');
 
   const [selectedUserId, setSelectedUserId] = useState<string | null>(initialFocusUserId ?? null);
+  const [viewMode, setViewMode] = useState<'user' | 'cluster'>('user');
   const [detail, setDetail] = useState<FraudCaseDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
 
@@ -153,6 +154,7 @@ export default function FraudInvestigationsPanel({
 
   useEffect(() => {
     if (initialFocusUserId) {
+      setViewMode('user');
       setSelectedUserId(initialFocusUserId);
       loadDetail(initialFocusUserId);
       onClearFocusUser?.();
@@ -160,9 +162,29 @@ export default function FraudInvestigationsPanel({
   }, [initialFocusUserId, loadDetail, onClearFocusUser]);
 
   const selectCase = (userId: string) => {
+    setViewMode('user');
     setSelectedUserId(userId);
     setActionNote('');
     loadDetail(userId);
+  };
+
+  const selectCluster = (memberIds: string[], members?: Array<{ id: string; reviewStatus: FraudReviewStatus; riskScore: number }>) => {
+    let anchorId = memberIds[0];
+    if (members && members.length > 0) {
+      const sorted = [...members].sort((a, b) => {
+        const aPend = a.reviewStatus === 'pending_review' ? 1 : 0;
+        const bPend = b.reviewStatus === 'pending_review' ? 1 : 0;
+        if (bPend !== aPend) return bPend - aPend;
+        return b.riskScore - a.riskScore;
+      });
+      anchorId = sorted[0].id;
+    }
+    if (!anchorId) return;
+    setViewMode('cluster');
+    setActionScope('cluster');
+    setSelectedUserId(anchorId);
+    setActionNote('');
+    loadDetail(anchorId);
   };
 
   const handleSavePolicy = async () => {
@@ -183,7 +205,7 @@ export default function FraudInvestigationsPanel({
   const handleBulkAction = async (action: BulkFraudAction) => {
     if (!detail) return;
     const targetIds =
-      actionScope === 'cluster' || action === 'whitelist' || action === 'remove_whitelist'
+      viewMode === 'cluster' || actionScope === 'cluster' || action === 'whitelist' || action === 'remove_whitelist'
         ? detail.members.map((m) => m.id)
         : [detail.focusUserId];
     setActionBusy(true);
@@ -530,13 +552,12 @@ export default function FraudInvestigationsPanel({
                 <p className="text-xs text-gray-500 py-8 text-center">No linked clusters detected.</p>
               ) : (
                 filteredClusters.map((c) => {
-                  const firstId = c.members[0]?.id;
-                  const active = selectedUserId ? c.memberIds.includes(selectedUserId) : false;
+                  const active = viewMode === 'cluster' && selectedUserId ? c.memberIds.includes(selectedUserId) : false;
                   return (
                     <button
                       key={c.clusterId}
                       type="button"
-                      onClick={() => firstId && selectCase(firstId)}
+                      onClick={() => selectCluster(c.memberIds, c.members)}
                       className={`w-full text-left rounded-xl p-3 border transition space-y-1.5 ${
                         active
                           ? 'bg-[#eb008b]/15 border-[#eb008b]/50'
@@ -587,7 +608,7 @@ export default function FraudInvestigationsPanel({
               ) : (
                 (queueTab === 'needs_review' ? filteredQueue : filteredResolved).map((item) => {
                   const meta = REVIEW_STATUS_META[item.reviewStatus] ?? REVIEW_STATUS_META.none;
-                  const active = selectedUserId === item.userId;
+                  const active = viewMode === 'user' && selectedUserId === item.userId;
                   return (
                     <button
                       key={item.userId}
@@ -659,44 +680,102 @@ export default function FraudInvestigationsPanel({
             const focus = detail.members.find((m) => m.isFocusUser) ?? detail.members[0];
             const statusMeta = REVIEW_STATUS_META[detail.caseRecord.reviewStatus] ?? REVIEW_STATUS_META.none;
             const isCluster = detail.members.length > 1;
+            const isClusterMode = viewMode === 'cluster' && isCluster;
+            const orderedMembers = [...detail.members].sort((a, b) => {
+              const aPend = a.reviewStatus === 'pending_review' ? 1 : 0;
+              const bPend = b.reviewStatus === 'pending_review' ? 1 : 0;
+              if (bPend !== aPend) return bPend - aPend;
+              if (b.riskScore !== a.riskScore) return b.riskScore - a.riskScore;
+              return a.createdAt.localeCompare(b.createdAt);
+            });
+            const pendingCount = detail.members.filter((m) => m.reviewStatus === 'pending_review').length;
+            const maxRiskScore = detail.members.reduce((max, m) => Math.max(max, m.riskScore), 0);
+            const clusterMatchTypes = Array.from(new Set(detail.members.flatMap((m) => m.matchTypes))).sort();
+            const clusterSubnets = Array.from(new Set(detail.members.map((m) => m.lastIpSubnet).filter(Boolean)));
+            const effectiveScope: 'cluster' | 'single' = isClusterMode ? 'cluster' : actionScope;
             return (
               <>
                 {/* Verdict Header */}
                 <div className="bg-[#0d0d14] border border-white/10 rounded-xl p-4 space-y-3">
                   <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="space-y-1 min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h4 className="text-base font-extrabold text-white">{focus.username}</h4>
-                        <span className={`px-2 py-0.5 rounded border text-[0.55rem] font-extrabold uppercase ${statusMeta.cls}`}>
-                          {statusMeta.label}
-                        </span>
-                        <span className={`text-xs font-mono font-extrabold ${riskScoreColor(focus.riskScore)}`}>
-                          Score {focus.riskScore}
-                        </span>
-                        {isCluster && (
-                          <span className="px-2 py-0.5 rounded border bg-amber-500/10 border-amber-500/30 text-amber-300 text-[0.55rem] font-extrabold uppercase">
-                            {detail.members.length} Linked
+                    {isClusterMode ? (
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Layers size={16} className="text-amber-300 shrink-0" />
+                          <h4 className="text-base font-extrabold text-white">
+                            Cluster · {detail.members.length} Linked Accounts
+                          </h4>
+                          {detail.isWhitelisted ? (
+                            <span className="px-2 py-0.5 rounded border text-[0.55rem] font-extrabold uppercase bg-purple-500/20 border-purple-400/40 text-purple-200">
+                              Whitelisted
+                            </span>
+                          ) : pendingCount > 0 ? (
+                            <span className="px-2 py-0.5 rounded border text-[0.55rem] font-extrabold uppercase bg-red-500/20 border-red-500/50 text-red-300">
+                              {pendingCount} Pending Review
+                            </span>
+                          ) : null}
+                          <span className={`text-xs font-mono font-extrabold ${riskScoreColor(maxRiskScore)}`}>
+                            Max Score {maxRiskScore}
                           </span>
+                        </div>
+                        <p className="text-[0.65rem] text-gray-400">
+                          {clusterMatchTypes.length > 0
+                            ? clusterMatchTypes.map(fmtShortReason).join(' · ')
+                            : 'Linked accounts'}
+                          {clusterSubnets.length > 0 ? ` · ${clusterSubnets.join(', ')}` : ''}
+                          {' · '}
+                          <span className="text-gray-300 font-mono">
+                            Bal P{detail.financialExposure.totalBalanceP}
+                          </span>
+                          {detail.financialExposure.totalPendingPayoutP > 0 && (
+                            <span className="text-[#eb008b] font-bold font-mono">
+                              {' · '}Pending P{detail.financialExposure.totalPendingPayoutP}
+                            </span>
+                          )}
+                        </p>
+                        <p className="text-[0.58rem] text-gray-500">
+                          Actions apply to all {detail.members.length} accounts. Click any username in the table below to inspect individually.
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h4 className="text-base font-extrabold text-white">{focus.username}</h4>
+                          <span className={`px-2 py-0.5 rounded border text-[0.55rem] font-extrabold uppercase ${statusMeta.cls}`}>
+                            {statusMeta.label}
+                          </span>
+                          <span className={`text-xs font-mono font-extrabold ${riskScoreColor(focus.riskScore)}`}>
+                            Score {focus.riskScore}
+                          </span>
+                          {isCluster && (
+                            <button
+                              type="button"
+                              onClick={() => setViewMode('cluster')}
+                              className="px-2 py-0.5 rounded border bg-amber-500/10 border-amber-500/30 text-amber-300 text-[0.55rem] font-extrabold uppercase hover:bg-amber-500/20"
+                            >
+                              ← Cluster ({detail.members.length})
+                            </button>
+                          )}
+                        </div>
+                        <p className="text-[0.65rem] text-gray-400 break-all">
+                          {focus.email} · Account: <strong className="uppercase text-gray-200">{focus.status}</strong> ·{' '}
+                          {focus.payoutHold ? (
+                            <span className="text-red-300 font-bold">Payout Hold Active</span>
+                          ) : (
+                            <span className="text-[#00ff88]">Payouts Allowed</span>
+                          )}
+                        </p>
+                        {detail.caseRecord.reviewedAt && (
+                          <p className="text-[0.6rem] text-gray-500">
+                            Last reviewed {fmtDate(detail.caseRecord.reviewedAt)} by{' '}
+                            {detail.caseRecord.reviewedByType || 'staff'}
+                            {detail.caseRecord.reviewNote ? ` · "${detail.caseRecord.reviewNote}"` : ''}
+                          </p>
                         )}
                       </div>
-                      <p className="text-[0.65rem] text-gray-400 break-all">
-                        {focus.email} · Account: <strong className="uppercase text-gray-200">{focus.status}</strong> ·{' '}
-                        {focus.payoutHold ? (
-                          <span className="text-red-300 font-bold">Payout Hold Active</span>
-                        ) : (
-                          <span className="text-[#00ff88]">Payouts Allowed</span>
-                        )}
-                      </p>
-                      {detail.caseRecord.reviewedAt && (
-                        <p className="text-[0.6rem] text-gray-500">
-                          Last reviewed {fmtDate(detail.caseRecord.reviewedAt)} by{' '}
-                          {detail.caseRecord.reviewedByType || 'staff'}
-                          {detail.caseRecord.reviewNote ? ` · "${detail.caseRecord.reviewNote}"` : ''}
-                        </p>
-                      )}
-                    </div>
+                    )}
 
-                    {onOpenUser && (
+                    {!isClusterMode && onOpenUser && (
                       <button
                         type="button"
                         onClick={() => onOpenUser(focus.id)}
@@ -709,14 +788,14 @@ export default function FraudInvestigationsPanel({
 
                   {/* Scope & Actions */}
                   <div className="space-y-2.5 pt-2 border-t border-white/10">
-                    {isCluster && (
+                    {isCluster && !isClusterMode && (
                       <div className="flex flex-wrap items-center gap-2 text-[0.6rem]">
                         <span className="uppercase font-bold text-gray-400">Apply action to:</span>
                         <button
                           type="button"
                           onClick={() => setActionScope('cluster')}
                           className={`min-h-[30px] px-2.5 py-1 rounded-lg border font-extrabold uppercase ${
-                            actionScope === 'cluster'
+                            effectiveScope === 'cluster'
                               ? 'bg-[#eb008b]/20 border-[#eb008b]/50 text-white'
                               : 'bg-black/40 border-white/10 text-gray-400'
                           }`}
@@ -727,7 +806,7 @@ export default function FraudInvestigationsPanel({
                           type="button"
                           onClick={() => setActionScope('single')}
                           className={`min-h-[30px] px-2.5 py-1 rounded-lg border font-extrabold uppercase ${
-                            actionScope === 'single'
+                            effectiveScope === 'single'
                               ? 'bg-[#00d4ff]/20 border-[#00d4ff]/50 text-white'
                               : 'bg-black/40 border-white/10 text-gray-400'
                           }`}
@@ -914,8 +993,9 @@ export default function FraudInvestigationsPanel({
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-white/5">
-                        {detail.members.map((m) => {
+                        {orderedMembers.map((m) => {
                           const mMeta = REVIEW_STATUS_META[m.reviewStatus] ?? REVIEW_STATUS_META.none;
+                          const isFocusedRow = !isClusterMode && m.isFocusUser;
                           const hi = (field: string) =>
                             m.matchedDemographicFields.includes(field)
                               ? 'text-[#eb008b] font-bold'
@@ -923,7 +1003,7 @@ export default function FraudInvestigationsPanel({
                           return (
                             <tr
                               key={m.id}
-                              className={m.isFocusUser ? 'bg-[#eb008b]/5' : 'hover:bg-white/[0.02]'}
+                              className={isFocusedRow ? 'bg-[#eb008b]/5' : 'hover:bg-white/[0.02]'}
                             >
                               <td className="py-2 pr-3 align-top">
                                 <button
@@ -931,7 +1011,7 @@ export default function FraudInvestigationsPanel({
                                   onClick={() => selectCase(m.id)}
                                   className="font-extrabold text-white hover:text-[#00d4ff] text-left"
                                 >
-                                  {m.username} {m.isFocusUser ? '★' : ''}
+                                  {m.username} {isFocusedRow ? '★' : ''}
                                 </button>
                                 <span className="block text-[0.56rem] text-gray-500">{m.email}</span>
                                 {m.matchTypes.length > 0 && (
