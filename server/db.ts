@@ -762,6 +762,15 @@ const CORE_SCHEMA_SQL = `
     onboarding_profile_mapping_json TEXT NOT NULL DEFAULT '{}',
     expires_at TEXT,
     is_active INTEGER NOT NULL DEFAULT 1,
+    is_community INTEGER NOT NULL DEFAULT 0,
+    is_boosted INTEGER NOT NULL DEFAULT 0,
+    host_spend_p INTEGER NOT NULL DEFAULT 0,
+    moderation_status TEXT NOT NULL DEFAULT 'active' CHECK (moderation_status IN ('active', 'flagged', 'hidden', 'removed')),
+    moderation_note TEXT,
+    moderated_by TEXT,
+    moderated_at TEXT,
+    flag_count INTEGER NOT NULL DEFAULT 0,
+    host_notified_at TEXT,
     created_by TEXT,
     created_at TEXT NOT NULL
   );
@@ -791,6 +800,18 @@ const CORE_SCHEMA_SQL = `
     xp_credited INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
     UNIQUE (survey_id, user_id)
+  );
+
+  CREATE TABLE IF NOT EXISTS community_survey_flags (
+    id TEXT PRIMARY KEY,
+    platform_id TEXT NOT NULL REFERENCES platforms(id) ON DELETE CASCADE,
+    survey_id TEXT NOT NULL REFERENCES internal_surveys(id) ON DELETE CASCADE,
+    reporter_user_id TEXT NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
+    reason TEXT NOT NULL CHECK (reason IN ('spam', 'phishing', 'inappropriate', 'harassment', 'other')),
+    details TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'dismissed', 'actioned')),
+    created_at TEXT NOT NULL,
+    UNIQUE (survey_id, reporter_user_id)
   );
 
   CREATE TABLE IF NOT EXISTS platform_treasury (
@@ -1195,6 +1216,9 @@ const CORE_INDEX_SQL = `
   CREATE INDEX IF NOT EXISTS idx_reward_inv_user_active ON user_reward_inventory (platform_id, user_id, item_type, status, expires_at);
   CREATE INDEX IF NOT EXISTS idx_drop_audit_plat_created ON drop_audit_log (platform_id, created_at DESC);
   CREATE INDEX IF NOT EXISTS idx_drop_audit_grant ON drop_audit_log (platform_id, grant_id);
+  CREATE INDEX IF NOT EXISTS idx_internal_surveys_community_mod ON internal_surveys (platform_id, is_community, moderation_status, is_active, created_at);
+  CREATE INDEX IF NOT EXISTS idx_internal_surveys_host_created ON internal_surveys (platform_id, is_community, created_by, created_at);
+  CREATE INDEX IF NOT EXISTS idx_comm_flags_plat_status ON community_survey_flags (platform_id, status, created_at);
 `;
 
 async function ensureColumn(tableName: string, columnName: string, alterSql: string): Promise<void> {
@@ -1232,6 +1256,7 @@ export const DEFAULT_GLOBAL_CONFIG: ConfigValues = {
     'feature.leaderboard': { type: 'display' },
     'feature.activity_feed': { type: 'display' },
     'feature.drops': { type: 'display' },
+    'feature.community_surveys': { type: 'display' },
     'feature.referral': { type: 'display' },
     'feature.arena_tile_blitz': { type: 'display' },
     'feature.arena_grid_recall': { type: 'display' },
@@ -1320,6 +1345,10 @@ export const DEFAULT_GLOBAL_CONFIG: ConfigValues = {
       paidHostMinSpendP: 50,
       blockExternalUrls: true,
       minHostLevel: 1,
+      boostRevenuePool: 'perks',
+      autoHideFlagThreshold: 3,
+      maxQuestionsFree: 5,
+      maxQuestionsBoosted: 10,
     },
     activityFeed: {
       enabled: true,
@@ -1934,6 +1963,15 @@ export async function initDatabase(): Promise<void> {
     await ensureColumn('platforms', 'maintenance_bypass_user_ids', `maintenance_bypass_user_ids TEXT NOT NULL DEFAULT '[]'`);
     await ensureColumn('internal_surveys', 'is_onboarding', `is_onboarding INTEGER NOT NULL DEFAULT 0`);
     await ensureColumn('internal_surveys', 'onboarding_profile_mapping_json', `onboarding_profile_mapping_json TEXT NOT NULL DEFAULT '{}'`);
+    await ensureColumn('internal_surveys', 'is_community', `is_community INTEGER NOT NULL DEFAULT 0`);
+    await ensureColumn('internal_surveys', 'is_boosted', `is_boosted INTEGER NOT NULL DEFAULT 0`);
+    await ensureColumn('internal_surveys', 'host_spend_p', `host_spend_p INTEGER NOT NULL DEFAULT 0`);
+    await ensureColumn('internal_surveys', 'moderation_status', `moderation_status TEXT NOT NULL DEFAULT 'active'`);
+    await ensureColumn('internal_surveys', 'moderation_note', `moderation_note TEXT`);
+    await ensureColumn('internal_surveys', 'moderated_by', `moderated_by TEXT`);
+    await ensureColumn('internal_surveys', 'moderated_at', `moderated_at TEXT`);
+    await ensureColumn('internal_surveys', 'flag_count', `flag_count INTEGER NOT NULL DEFAULT 0`);
+    await ensureColumn('internal_surveys', 'host_notified_at', `host_notified_at TEXT`);
     await ensureColumn('platform_users', 'onboarding_completed', `onboarding_completed INTEGER NOT NULL DEFAULT 1`);
     await ensureColumn('platform_users', 'activity_feed_opt_out', `activity_feed_opt_out INTEGER NOT NULL DEFAULT 0`);
 

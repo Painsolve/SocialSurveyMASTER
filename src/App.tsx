@@ -806,6 +806,8 @@ export default function App() {
                         }}
                         onboardingRequired={isOnboardingLocked}
                         onboardingSurveyId={user?.onboardingSurveyId ?? null}
+                        userBalanceP={user?.balance ?? 0}
+                        onUserUpdated={(updated) => setUser(updated)}
                       />
                     </DisplayWrapper>
                   </motion.div>

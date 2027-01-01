@@ -30,6 +30,7 @@ export const MIRROR_TABLE_ORDER = [
   'internal_surveys',
   'internal_survey_questions',
   'internal_survey_completions',
+  'community_survey_flags',
   'platform_treasury',
   'platform_financial_ledger',
   'arena_games',

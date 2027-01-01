@@ -3,6 +3,7 @@ import { ChevronDown, ChevronRight, Plus, ShieldCheck, Trash2 } from 'lucide-rea
 import type { SocialEconomyConfig, SparseSocialEconomyConfig } from '../../types';
 import InfoHint from './InfoHint';
 import DropsConfigPanel from './DropsConfigPanel';
+import CommunitySurveysModeration from './CommunitySurveysModeration';
 
 const DAY_OPTIONS = [
   { value: 0, label: 'Sunday' },
@@ -90,6 +91,10 @@ export const DEFAULT_SOCIAL_ECONOMY_CONFIG: SocialEconomyConfig = {
     paidHostMinSpendP: 50,
     blockExternalUrls: true,
     minHostLevel: 1,
+    boostRevenuePool: 'perks',
+    autoHideFlagThreshold: 3,
+    maxQuestionsFree: 5,
+    maxQuestionsBoosted: 10,
   },
   activityFeed: {
     enabled: true,
@@ -858,7 +863,52 @@ export default function SocialConfigSection({
                     1,
                     100,
                     (v) => patchSection('communitySurveys', { minHostLevel: v }),
-                    'Minimum user pass level required before a user can host Community Surveys (prevents throwaway spam accounts).'
+                    'Minimum user pass level required before a user can host Community Surveys (default: 1, range: 1–100). Prevents throwaway spam accounts.'
+                  )}
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <label className="block space-y-1">
+                    <span className="flex items-center gap-1 text-[0.68rem] font-semibold text-gray-300">
+                      Boost Fee Pool
+                      <InfoHint text="Destination treasury pool when members spend P to boost a Community Survey. Default: Perks Pool. Safe options: Perks, Reserve, or Surveys pool. Keeps double-entry master balance unchanged." />
+                    </span>
+                    <select
+                      value={communitySurveys.boostRevenuePool ?? 'perks'}
+                      onChange={(e) =>
+                        patchSection('communitySurveys', {
+                          boostRevenuePool: e.target.value as 'perks' | 'reserve' | 'surveys',
+                        })
+                      }
+                      className="w-full bg-black/50 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white outline-none focus:border-[#00d4ff]/50"
+                    >
+                      <option value="perks">Perks Pool (default)</option>
+                      <option value="reserve">Reserve Pool</option>
+                      <option value="surveys">Surveys Pool</option>
+                    </select>
+                  </label>
+                  {numberField(
+                    'Auto-Hide Flag Limit',
+                    communitySurveys.autoHideFlagThreshold ?? 3,
+                    1,
+                    25,
+                    (v) => patchSection('communitySurveys', { autoHideFlagThreshold: v }),
+                    'Number of unique member reports before a Community Survey is automatically hidden and moved to Flagged status for staff review (default: 3, safe range: 1–25). Logs a host notification hook.'
+                  )}
+                  {numberField(
+                    'Max Qs (Free)',
+                    communitySurveys.maxQuestionsFree ?? 5,
+                    1,
+                    50,
+                    (v) => patchSection('communitySurveys', { maxQuestionsFree: v }),
+                    'Maximum number of questions allowed in a free user-hosted Community Survey (default: 5, safe range: 1–50). Keeps free surveys quick and focused.'
+                  )}
+                  {numberField(
+                    'Max Qs (Boosted)',
+                    communitySurveys.maxQuestionsBoosted ?? 10,
+                    1,
+                    50,
+                    (v) => patchSection('communitySurveys', { maxQuestionsBoosted: v }),
+                    'Maximum number of questions allowed in a paid/boosted Community Survey (default: 10, safe range: 1–50). Rewards paying hosts with extra question slots.'
                   )}
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
@@ -896,6 +946,12 @@ export default function SocialConfigSection({
               </div>
             )}
           </div>
+
+          {/* 3b. Community Surveys Moderation Queue (temp home under Social & Guardrails) */}
+          <CommunitySurveysModeration
+            isGlobalScope={isGlobalScope}
+            selectedPlatform={selectedPlatform}
+          />
 
           {/* 4. Clean Surveys & Leaderboard Reversals */}
           <div className="glass-card p-4 rounded-xl space-y-3">

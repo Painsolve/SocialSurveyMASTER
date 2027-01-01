@@ -46,6 +46,16 @@ import {
   submitInternalSurveyResponse,
 } from '../internalSurveys.ts';
 import {
+  archiveOwnCommunitySurvey,
+  CommunitySurveyError,
+  createCommunitySurvey,
+  flagCommunitySurvey,
+  getCommunitySurveyDetail,
+  listCommunitySurveysForUser,
+  listMyHostedCommunitySurveys,
+  submitCommunitySurvey,
+} from '../communitySurveys.ts';
+import {
   ArenaCoreError,
   checkpointArenaEntrySession,
   enterArenaTierOrOpenRoom,
@@ -1631,4 +1641,153 @@ platformCoreRouter.post(
     }
   }
 );
+
+// Community Surveys (User-Created Internal Surveys)
+platformCoreRouter.get(
+  '/v1/community-surveys',
+  requireUserAuth,
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const data = await listCommunitySurveysForUser(req.platformId!, req.userClaims!.sub);
+      return sendOk(res, req, data);
+    } catch (err) {
+      if (err instanceof CommunitySurveyError) {
+        return sendError(res, req, err.status, err.code, err.message);
+      }
+      return next(err);
+    }
+  }
+);
+
+platformCoreRouter.get(
+  '/v1/community-surveys/mine',
+  requireUserAuth,
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const surveys = await listMyHostedCommunitySurveys(req.platformId!, req.userClaims!.sub);
+      return sendOk(res, req, { surveys });
+    } catch (err) {
+      if (err instanceof CommunitySurveyError) {
+        return sendError(res, req, err.status, err.code, err.message);
+      }
+      return next(err);
+    }
+  }
+);
+
+platformCoreRouter.get(
+  '/v1/community-surveys/:surveyId',
+  requireUserAuth,
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const survey = await getCommunitySurveyDetail(req.platformId!, req.userClaims!.sub, req.params.surveyId);
+      return sendOk(res, req, { survey });
+    } catch (err) {
+      if (err instanceof CommunitySurveyError) {
+        return sendError(res, req, err.status, err.code, err.message);
+      }
+      return next(err);
+    }
+  }
+);
+
+platformCoreRouter.post(
+  '/v1/community-surveys',
+  requireUserAuth,
+  rateLimitPlatform('community_survey_create', 20),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const result = await createCommunitySurvey({
+        platformId: req.platformId!,
+        userId: req.userClaims!.sub,
+        title: req.body?.title,
+        description: req.body?.description,
+        isBoosted: req.body?.isBoosted,
+        quota: req.body?.quota,
+        questions: req.body?.questions,
+      });
+      const updatedUserRow = (await db
+        .prepare(`SELECT * FROM platform_users WHERE id = ? AND platform_id = ?`)
+        .get(req.userClaims!.sub, req.platformId!)) as Record<string, unknown> | undefined;
+      const user = updatedUserRow ? await buildUserResponse(req.platformId!, updatedUserRow, req.platform?.cpx_app_id ?? null) : null;
+      return sendOk(res, req, { ...result, user }, 201);
+    } catch (err) {
+      if (err instanceof CommunitySurveyError) {
+        return sendError(res, req, err.status, err.code, err.message);
+      }
+      return next(err);
+    }
+  }
+);
+
+platformCoreRouter.post(
+  '/v1/community-surveys/:surveyId/submit',
+  requireUserAuth,
+  rateLimitPlatform('community_survey_submit', 30),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const answers =
+        req.body?.answers && typeof req.body.answers === 'object' && !Array.isArray(req.body.answers)
+          ? (req.body.answers as Record<string, unknown>)
+          : {};
+      const result = await submitCommunitySurvey({
+        platformId: req.platformId!,
+        userId: req.userClaims!.sub,
+        surveyId: req.params.surveyId,
+        answers,
+      });
+      const updatedUserRow = (await db
+        .prepare(`SELECT * FROM platform_users WHERE id = ? AND platform_id = ?`)
+        .get(req.userClaims!.sub, req.platformId!)) as Record<string, unknown> | undefined;
+      const user = updatedUserRow ? await buildUserResponse(req.platformId!, updatedUserRow, req.platform?.cpx_app_id ?? null) : null;
+      return sendOk(res, req, { ...result, user });
+    } catch (err) {
+      if (err instanceof CommunitySurveyError) {
+        return sendError(res, req, err.status, err.code, err.message);
+      }
+      return next(err);
+    }
+  }
+);
+
+platformCoreRouter.post(
+  '/v1/community-surveys/:surveyId/flag',
+  requireUserAuth,
+  rateLimitPlatform('community_survey_flag', 20),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const result = await flagCommunitySurvey({
+        platformId: req.platformId!,
+        userId: req.userClaims!.sub,
+        surveyId: req.params.surveyId,
+        reason: req.body?.reason,
+        details: req.body?.details,
+      });
+      return sendOk(res, req, result);
+    } catch (err) {
+      if (err instanceof CommunitySurveyError) {
+        return sendError(res, req, err.status, err.code, err.message);
+      }
+      return next(err);
+    }
+  }
+);
+
+platformCoreRouter.delete(
+  '/v1/community-surveys/:surveyId',
+  requireUserAuth,
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const result = await archiveOwnCommunitySurvey(req.platformId!, req.userClaims!.sub, req.params.surveyId);
+      return sendOk(res, req, result);
+    } catch (err) {
+      if (err instanceof CommunitySurveyError) {
+        return sendError(res, req, err.status, err.code, err.message);
+      }
+      return next(err);
+    }
+  }
+);
+
+
 

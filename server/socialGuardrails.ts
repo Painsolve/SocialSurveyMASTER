@@ -611,13 +611,14 @@ export async function getNetCleanWindowMetrics(params: {
 export function isCleanSurveyCompletion(params: {
   outcome: string;
   scope?: string | null;
+  isCommunity?: boolean;
   isReversed?: boolean;
   durationSeconds?: number | null;
   config: SocialEconomyConfig;
 }): boolean {
   const clean = params.config.cleanSurveys;
   if (params.isReversed) return false;
-  if (clean.excludeCommunitySurveys && params.scope === 'user') return false;
+  if (clean.excludeCommunitySurveys && params.isCommunity === true) return false;
   if (clean.excludeScreenouts && params.outcome === 'screened_out') return false;
   if (clean.excludeFailedQuality && params.outcome === 'failed_quality') return false;
   if (params.outcome !== 'completed' && clean.excludeScreenouts && clean.excludeFailedQuality) return false;
@@ -690,7 +691,7 @@ export async function evaluateCommunitySurveyXpCap(params: {
       INNER JOIN internal_surveys s ON s.id = c.survey_id
       WHERE c.platform_id = ?
         AND c.user_id = ?
-        AND s.scope = 'user'
+        AND COALESCE(s.is_community, 0) = 1
         AND c.created_at >= ?
         AND c.created_at < ?
     `)
@@ -705,7 +706,7 @@ export async function evaluateCommunitySurveyXpCap(params: {
       INNER JOIN internal_surveys s ON s.id = c.survey_id
       WHERE c.platform_id = ?
         AND c.user_id = ?
-        AND s.scope = 'user'
+        AND COALESCE(s.is_community, 0) = 1
         AND c.created_at >= ?
         AND c.created_at < ?
     `)
@@ -723,7 +724,7 @@ export async function evaluateCommunitySurveyXpCap(params: {
         INNER JOIN internal_surveys s ON s.id = c.survey_id
         WHERE c.platform_id = ?
           AND c.user_id = ?
-          AND s.scope = 'user'
+          AND COALESCE(s.is_community, 0) = 1
           AND s.created_by = ?
           AND c.xp_credited > 0
           AND c.created_at >= ?
@@ -740,7 +741,7 @@ export async function evaluateCommunitySurveyXpCap(params: {
         INNER JOIN internal_surveys s ON s.id = c.survey_id
         WHERE c.platform_id = ?
           AND c.user_id = ?
-          AND s.scope = 'user'
+          AND COALESCE(s.is_community, 0) = 1
           AND s.created_by = ?
           AND c.xp_credited > 0
       `)

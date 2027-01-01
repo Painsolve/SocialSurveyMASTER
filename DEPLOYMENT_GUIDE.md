@@ -1,6 +1,6 @@
 # Deployment Guide — 1 Repo, 2 Branches, 8 Targets
 
-> **App Version:** `v0.1.1.15` · **Last Audited:** `2027-01-01`
+> **App Version:** `v0.1.1.16` · **Last Audited:** `2027-01-01`
 
 One source of truth (edited in AI Studio, synced to GitHub) automatically powers **Test** and **Live**, each split into 4 independent deployments (**8 targets total**):
 

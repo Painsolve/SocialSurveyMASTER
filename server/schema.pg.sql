@@ -401,6 +401,15 @@ CREATE TABLE IF NOT EXISTS internal_surveys (
   onboarding_profile_mapping_json TEXT NOT NULL DEFAULT '{}',
   expires_at TEXT,
   is_active INTEGER NOT NULL DEFAULT 1,
+  is_community INTEGER NOT NULL DEFAULT 0,
+  is_boosted INTEGER NOT NULL DEFAULT 0,
+  host_spend_p INTEGER NOT NULL DEFAULT 0,
+  moderation_status TEXT NOT NULL DEFAULT 'active' CHECK (moderation_status IN ('active', 'flagged', 'hidden', 'removed')),
+  moderation_note TEXT,
+  moderated_by TEXT,
+  moderated_at TEXT,
+  flag_count INTEGER NOT NULL DEFAULT 0,
+  host_notified_at TEXT,
   created_by TEXT,
   created_at TEXT NOT NULL
 );
@@ -430,6 +439,18 @@ CREATE TABLE IF NOT EXISTS internal_survey_completions (
   xp_credited INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
   UNIQUE (survey_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS community_survey_flags (
+  id TEXT PRIMARY KEY,
+  platform_id TEXT NOT NULL REFERENCES platforms(id) ON DELETE CASCADE,
+  survey_id TEXT NOT NULL REFERENCES internal_surveys(id) ON DELETE CASCADE,
+  reporter_user_id TEXT NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
+  reason TEXT NOT NULL CHECK (reason IN ('spam', 'phishing', 'inappropriate', 'harassment', 'other')),
+  details TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'dismissed', 'actioned')),
+  created_at TEXT NOT NULL,
+  UNIQUE (survey_id, reporter_user_id)
 );
 
 CREATE TABLE IF NOT EXISTS platform_treasury (
@@ -838,6 +859,9 @@ CREATE INDEX IF NOT EXISTS idx_drop_grants_source ON drop_grants (platform_id, s
 CREATE INDEX IF NOT EXISTS idx_reward_inv_user_active ON user_reward_inventory (platform_id, user_id, item_type, status, expires_at);
 CREATE INDEX IF NOT EXISTS idx_drop_audit_plat_created ON drop_audit_log (platform_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_drop_audit_grant ON drop_audit_log (platform_id, grant_id);
+CREATE INDEX IF NOT EXISTS idx_internal_surveys_community_mod ON internal_surveys (platform_id, is_community, moderation_status, is_active, created_at);
+CREATE INDEX IF NOT EXISTS idx_internal_surveys_host_created ON internal_surveys (platform_id, is_community, created_by, created_at);
+CREATE INDEX IF NOT EXISTS idx_comm_flags_plat_status ON community_survey_flags (platform_id, status, created_at);
 
 
 

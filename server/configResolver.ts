@@ -180,6 +180,25 @@ export function normalizeSocialConfig(
       paidHostMinSpendP: clampInt(comm?.paidHostMinSpendP, base.communitySurveys.paidHostMinSpendP, 0, 1_000_000),
       blockExternalUrls: asBool(comm?.blockExternalUrls, base.communitySurveys.blockExternalUrls),
       minHostLevel: clampInt(comm?.minHostLevel, base.communitySurveys.minHostLevel, 1, 100),
+      boostRevenuePool:
+        comm?.boostRevenuePool === 'perks' ||
+        comm?.boostRevenuePool === 'reserve' ||
+        comm?.boostRevenuePool === 'surveys'
+          ? comm.boostRevenuePool
+          : base.communitySurveys.boostRevenuePool,
+      autoHideFlagThreshold: clampInt(
+        comm?.autoHideFlagThreshold,
+        base.communitySurveys.autoHideFlagThreshold,
+        1,
+        25
+      ),
+      maxQuestionsFree: clampInt(comm?.maxQuestionsFree, base.communitySurveys.maxQuestionsFree, 1, 50),
+      maxQuestionsBoosted: clampInt(
+        comm?.maxQuestionsBoosted,
+        base.communitySurveys.maxQuestionsBoosted,
+        1,
+        50
+      ),
     },
     activityFeed: {
       enabled: asBool(feed?.enabled, base.activityFeed.enabled),

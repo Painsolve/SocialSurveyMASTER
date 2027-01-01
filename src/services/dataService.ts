@@ -1961,6 +1961,136 @@ class DataService {
       this.staffToken
     );
   }
+
+  async getCommunitySurveys(): Promise<{
+    surveys: import('../types').CommunitySurveySummary[];
+    hostQuota: import('../types').CommunitySurveyHostQuota;
+    handleDisplayMode: 'masked' | 'public_username';
+  }> {
+    return this.request(
+      this.apiBase,
+      '/v1/community-surveys',
+      { method: 'GET' },
+      this.userToken,
+      'ss'
+    );
+  }
+
+  async getMyCommunitySurveys(): Promise<{
+    surveys: import('../types').CommunitySurveyMine[];
+  }> {
+    return this.request(
+      this.apiBase,
+      '/v1/community-surveys/mine',
+      { method: 'GET' },
+      this.userToken,
+      'ss'
+    );
+  }
+
+  async getCommunitySurveyDetail(surveyId: string): Promise<{
+    survey: import('../types').CommunitySurveyDetail;
+  }> {
+    return this.request(
+      this.apiBase,
+      `/v1/community-surveys/${encodeURIComponent(surveyId)}`,
+      { method: 'GET' },
+      this.userToken,
+      'ss'
+    );
+  }
+
+  async createCommunitySurvey(input: {
+    title: string;
+    description: string;
+    isBoosted: boolean;
+    quota?: number | null;
+    questions: import('../types').CommunitySurveyQuestionInput[];
+  }): Promise<{
+    survey: import('../types').CommunitySurveyMine;
+    hostQuota: import('../types').CommunitySurveyHostQuota;
+    user: UserProfile | null;
+  }> {
+    return this.request(
+      this.apiBase,
+      '/v1/community-surveys',
+      { method: 'POST', body: JSON.stringify(input) },
+      this.userToken,
+      'ss'
+    );
+  }
+
+  async submitCommunitySurvey(
+    surveyId: string,
+    answers: Record<string, string>
+  ): Promise<{
+    submitted: boolean;
+    xpAwarded: number;
+    silent: boolean;
+    capped: boolean;
+    message: string;
+    user: UserProfile | null;
+  }> {
+    return this.request(
+      this.apiBase,
+      `/v1/community-surveys/${encodeURIComponent(surveyId)}/submit`,
+      { method: 'POST', body: JSON.stringify({ answers }) },
+      this.userToken,
+      'ss'
+    );
+  }
+
+  async flagCommunitySurvey(
+    surveyId: string,
+    reason: import('../types').CommunitySurveyFlagReason,
+    details = ''
+  ): Promise<{ flagged: boolean; autoHidden: boolean; flagCount: number }> {
+    return this.request(
+      this.apiBase,
+      `/v1/community-surveys/${encodeURIComponent(surveyId)}/flag`,
+      { method: 'POST', body: JSON.stringify({ reason, details }) },
+      this.userToken,
+      'ss'
+    );
+  }
+
+  async archiveCommunitySurvey(surveyId: string): Promise<{ archived: boolean }> {
+    return this.request(
+      this.apiBase,
+      `/v1/community-surveys/${encodeURIComponent(surveyId)}`,
+      { method: 'DELETE' },
+      this.userToken,
+      'ss'
+    );
+  }
+
+  async getAdminCommunitySurveys(
+    platformId: string,
+    status?: string
+  ): Promise<{ surveys: import('../types').AdminCommunitySurvey[] }> {
+    const qs = status && status !== 'all' ? `?status=${encodeURIComponent(status)}` : '';
+    return this.request(
+      this.adminApiBase,
+      `/v1/admin/${encodeURIComponent(platformId)}/community-surveys${qs}`,
+      { method: 'GET' },
+      this.staffToken
+    );
+  }
+
+  async moderateAdminCommunitySurvey(
+    platformId: string,
+    surveyId: string,
+    action: 'approve' | 'restore' | 'hide' | 'remove',
+    note = ''
+  ): Promise<{ survey: import('../types').AdminCommunitySurvey }> {
+    return this.request(
+      this.adminApiBase,
+      `/v1/admin/${encodeURIComponent(platformId)}/community-surveys/${encodeURIComponent(surveyId)}/moderate`,
+      { method: 'POST', body: JSON.stringify({ action, note }) },
+      this.staffToken
+    );
+  }
 }
+
 
 export const dataService = new DataService();

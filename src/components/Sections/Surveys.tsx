@@ -1,8 +1,10 @@
+import { useState } from 'react';
 import { motion } from 'motion/react';
-import { Star, Clock, Zap, Sparkles, ArrowRight, ShieldCheck } from 'lucide-react';
-import { BoostInfo, DisplaySettings, FeatureSettings, InternalSurveySummary, Survey } from '../../types';
+import { Star, Clock, Zap, Sparkles, ArrowRight, ShieldCheck, Users } from 'lucide-react';
+import { BoostInfo, DisplaySettings, FeatureSettings, InternalSurveySummary, Survey, UserProfile } from '../../types';
 import DisplayWrapper from '../DisplayWrapper';
 import LiveWinsTicker from '../LiveWinsTicker';
+import CommunitySurveysView from './CommunitySurveysView';
 
 interface SurveysProps {
   onOpenSurvey: (url: string, id: string) => void;
@@ -17,6 +19,8 @@ interface SurveysProps {
   onGoToAccount?: () => void;
   onboardingRequired?: boolean;
   onboardingSurveyId?: string | null;
+  userBalanceP?: number;
+  onUserUpdated?: (user: UserProfile) => void;
 }
 
 const FUTURE_3P_PROVIDERS: Array<{
@@ -42,7 +46,13 @@ export default function Surveys({
   onGoToAccount,
   onboardingRequired = false,
   onboardingSurveyId = null,
+  userBalanceP = 0,
+  onUserUpdated,
 }: SurveysProps) {
+  const [surveyTab, setSurveyTab] = useState<'official' | 'community'>('official');
+  const communityFeature = displaySettings?.['feature.community_surveys'];
+  const showCommunityTab = isAuthenticated && !onboardingRequired && communityFeature?.type !== 'hidden';
+  const activeTab = showCommunityTab ? surveyTab : 'official';
   const handleStart = (survey: Survey) => {
     if (!isAuthenticated) {
       onRequireAuth();
@@ -149,6 +159,37 @@ export default function Surveys({
       {isAuthenticated && !onboardingRequired && (
         <LiveWinsTicker displaySettings={displaySettings} enabled={isAuthenticated && !onboardingRequired} />
       )}
+      {showCommunityTab && (
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setSurveyTab('official')}
+            className={`px-4 min-h-[42px] rounded-xl text-xs font-extrabold uppercase tracking-wider border transition-colors cursor-pointer ${
+              activeTab === 'official'
+                ? 'bg-[#eb008b]/20 border-[#eb008b]/60 text-white'
+                : 'bg-white/5 border-white/10 text-gray-400 hover:text-white'
+            }`}
+          >
+            Official Surveys
+          </button>
+          <button
+            type="button"
+            onClick={() => setSurveyTab('community')}
+            className={`inline-flex items-center gap-1.5 px-4 min-h-[42px] rounded-xl text-xs font-extrabold uppercase tracking-wider border transition-colors cursor-pointer ${
+              activeTab === 'community'
+                ? 'bg-[#00d4ff]/20 border-[#00d4ff]/60 text-[#7ae9ff]'
+                : 'bg-white/5 border-white/10 text-gray-400 hover:text-white'
+            }`}
+          >
+            <Users size={14} />
+            Community
+          </button>
+        </div>
+      )}
+      {activeTab === 'community' ? (
+        <CommunitySurveysView userBalanceP={userBalanceP} onUserUpdated={onUserUpdated} />
+      ) : (
+        <>
       {onboardingRequired && (
         <div className="glass-card-purple rounded-xl sm:rounded-2xl p-3.5 sm:p-5 border border-[#00ff88]/35 flex flex-wrap items-center justify-between gap-3 sm:gap-4">
           <div className="flex items-start gap-3">
@@ -351,6 +392,8 @@ export default function Surveys({
         ) : (
           threePLiveSection
         ))}
+        </>
+      )}
     </div>
   );
 }

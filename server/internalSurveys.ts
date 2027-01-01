@@ -454,7 +454,8 @@ export async function listAdminInternalSurveys(platformId: string): Promise<Admi
       `SELECT s.*, u.username AS target_username, u.email AS target_email
        FROM internal_surveys s
        LEFT JOIN platform_users u ON u.id = s.target_user_id
-       WHERE s.scope = 'global' OR s.platform_id = ?
+       WHERE COALESCE(s.is_community, 0) = 0
+         AND (s.scope = 'global' OR s.platform_id = ?)
        ORDER BY s.created_at DESC`
     )
     .all(platformId)) as Array<Record<string, unknown>>;
@@ -1100,6 +1101,7 @@ export async function listVisibleInternalSurveysForUser(
               (SELECT COUNT(*) FROM internal_survey_questions q WHERE q.survey_id = s.id AND q.question_type = 'screener') AS screener_count
        FROM internal_surveys s
        WHERE s.is_active = 1
+         AND COALESCE(s.is_community, 0) = 0
          AND (
            s.scope = 'global'
            OR (s.scope = 'platform' AND s.platform_id = ?)
@@ -1138,6 +1140,7 @@ async function getEligibleSurveyRowForUser(
       `SELECT *
        FROM internal_surveys
        WHERE id = ?
+         AND COALESCE(is_community, 0) = 0
          AND (
            scope = 'global'
            OR (scope = 'platform' AND platform_id = ?)

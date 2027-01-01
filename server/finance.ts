@@ -86,6 +86,7 @@ export const ALLOWED_FILTER_ENTRY_TYPES: FinanceEntryType[] = [
   'level_reward_payout',
   'leaderboard_prize_payout',
   'drop_reward_payout',
+  'community_survey_boost',
   'referral_payout',
   'arena_entry_hold',
   'arena_entry_refund',

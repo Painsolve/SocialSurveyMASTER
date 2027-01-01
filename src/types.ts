@@ -225,6 +225,117 @@ export interface SocialCommunitySurveyConfig {
   paidHostMinSpendP: number;
   blockExternalUrls: boolean;
   minHostLevel: number;
+  boostRevenuePool: 'perks' | 'reserve' | 'surveys';
+  autoHideFlagThreshold: number;
+  maxQuestionsFree: number;
+  maxQuestionsBoosted: number;
+}
+
+export type CommunitySurveyModerationStatus = 'active' | 'flagged' | 'hidden' | 'removed';
+export type CommunitySurveyFlagReason = 'spam' | 'phishing' | 'inappropriate' | 'harassment' | 'other';
+
+export interface CommunitySurveyQuestionInput {
+  questionText: string;
+  answerFormat: InternalSurveyAnswerFormat;
+  options?: string[];
+}
+
+export interface CommunitySurveyHostQuota {
+  eligibleToHost: boolean;
+  ineligibleReason: string | null;
+  minHostLevel: number;
+  userLevel: number;
+  freeHostQuotaPerWeek: number;
+  freeHostedThisWeek: number;
+  freeQuotaRemaining: number;
+  paidHostMinSpendP: number;
+  boostRevenuePool: 'perks' | 'reserve' | 'surveys';
+  maxQuestionsFree: number;
+  maxQuestionsBoosted: number;
+  freeXp: number;
+  paidBoostedXp: number;
+  blockExternalUrls: boolean;
+  silentCapEnforcement: boolean;
+  allowSubmitWhenCapped: boolean;
+  capNotice: string | null;
+}
+
+export interface CommunitySurveySummary {
+  id: string;
+  title: string;
+  description: string;
+  isBoosted: boolean;
+  hostUsername: string;
+  hostHandleMasked: string;
+  isMine: boolean;
+  xpRewardPreview: number | null;
+  questionCount: number;
+  estimatedMinutes: number;
+  completionsCount: number;
+  quota: number | null;
+  hasCompleted: boolean;
+  hasFlagged: boolean;
+  moderationStatus: CommunitySurveyModerationStatus;
+  createdAt: string;
+}
+
+export interface CommunitySurveyDetail extends CommunitySurveySummary {
+  questions: Array<{
+    id: string;
+    sortOrder: number;
+    questionText: string;
+    answerFormat: InternalSurveyAnswerFormat;
+    options: string[];
+  }>;
+}
+
+export interface CommunitySurveyMine extends CommunitySurveySummary {
+  isActive: boolean;
+  hostSpendP: number;
+  moderationNote: string | null;
+  results: Array<{
+    questionId: string;
+    questionText: string;
+    answerFormat: InternalSurveyAnswerFormat;
+    totalAnswers: number;
+    optionCounts: Array<{ option: string; count: number; pct: number }>;
+    recentTextAnswers: string[];
+  }>;
+}
+
+export interface AdminCommunitySurvey {
+  id: string;
+  platformId: string;
+  title: string;
+  description: string;
+  isBoosted: boolean;
+  hostSpendP: number;
+  isActive: boolean;
+  moderationStatus: CommunitySurveyModerationStatus;
+  moderationNote: string | null;
+  moderatedBy: string | null;
+  moderatedAt: string | null;
+  hostNotifiedAt: string | null;
+  flagCount: number;
+  completionsCount: number;
+  questionCount: number;
+  createdAt: string;
+  host: {
+    id: string;
+    username: string | null;
+    level: number;
+    status: string;
+    riskStatus: string;
+    reviewStatus: string;
+  };
+  flags: Array<{
+    id: string;
+    reporterUsername: string | null;
+    reason: CommunitySurveyFlagReason;
+    details: string;
+    status: 'open' | 'dismissed' | 'actioned';
+    createdAt: string;
+  }>;
 }
 
 export type ActivityFeedHandleDisplayMode = 'masked' | 'public_username';
@@ -1162,6 +1273,7 @@ export type FinanceEntryType =
   | 'level_reward_payout'
   | 'leaderboard_prize_payout'
   | 'drop_reward_payout'
+  | 'community_survey_boost'
   | 'referral_payout'
   | 'arena_entry_hold'
   | 'arena_entry_refund'

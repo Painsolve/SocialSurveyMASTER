@@ -14,6 +14,11 @@ import { listLeaderboardSettlements, settleClosedLeaderboardWindow } from '../le
 import { getEffectiveSocialConfig } from '../socialGuardrails.ts';
 import { emitActivityFeedEvent } from '../activityFeed.ts';
 import { getAdminDropAuditSnapshot, grantDropChest } from '../drops.ts';
+import {
+  CommunitySurveyError,
+  listAdminCommunitySurveys,
+  moderateCommunitySurvey,
+} from '../communitySurveys.ts';
 import { executeAtomicLedgerMutation, processAutoGrantedLevelRewards } from '../ledger.ts';
 import {
   adjustMasterTreasuryBalance,
@@ -4376,4 +4381,48 @@ coreAdminRouter.post(
     }
   }
 );
+
+// Community Surveys (Admin Moderation Queue)
+coreAdminRouter.get(
+  '/v1/admin/:platformId/community-surveys',
+  requireStaffAuth(undefined, 'platformId'),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId } = req.params;
+      const status = typeof req.query.status === 'string' ? req.query.status : undefined;
+      const surveys = await listAdminCommunitySurveys(platformId, status);
+      return sendOk(res, req, { surveys });
+    } catch (err) {
+      if (err instanceof CommunitySurveyError) {
+        return sendError(res, req, err.status, err.code, err.message);
+      }
+      return next(err);
+    }
+  }
+);
+
+coreAdminRouter.post(
+  '/v1/admin/:platformId/community-surveys/:surveyId/moderate',
+  requireStaffAuth(['super_admin', 'platform_admin'], 'platformId'),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId, surveyId } = req.params;
+      const survey = await moderateCommunitySurvey({
+        platformId,
+        staffId: req.staffClaims!.sub,
+        surveyId,
+        action: req.body?.action,
+        note: req.body?.note,
+      });
+      return sendOk(res, req, { survey });
+    } catch (err) {
+      if (err instanceof CommunitySurveyError) {
+        return sendError(res, req, err.status, err.code, err.message);
+      }
+      return next(err);
+    }
+  }
+);
+
+
 
