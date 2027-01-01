@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
   Clock,
   Gift,
@@ -8,7 +7,6 @@ import {
   Shield,
   Sparkles,
   Ticket,
-  X,
   Zap,
 } from 'lucide-react';
 import { ApiError, dataService } from '../services/dataService';
@@ -21,6 +19,7 @@ import type {
   UserProfile,
 } from '../types';
 import DisplayWrapper from './DisplayWrapper';
+import DropOpenModal from './DropOpenModal';
 
 interface MysteryDropsPanelProps {
   user: UserProfile;
@@ -29,31 +28,11 @@ interface MysteryDropsPanelProps {
   refreshTick?: number;
 }
 
-const RARITY_STYLES: Record<DropRarity, { border: string; bg: string; text: string; badge: string }> = {
-  common: {
-    border: 'border-white/15',
-    bg: 'bg-white/[0.04]',
-    text: 'text-gray-200',
-    badge: 'bg-white/10 text-gray-200 border-white/15',
-  },
-  uncommon: {
-    border: 'border-[#00ff88]/40',
-    bg: 'bg-[#00ff88]/10',
-    text: 'text-[#00ff88]',
-    badge: 'bg-[#00ff88]/15 text-[#00ff88] border-[#00ff88]/35',
-  },
-  rare: {
-    border: 'border-[#00d4ff]/45',
-    bg: 'bg-[#00d4ff]/10',
-    text: 'text-[#00d4ff]',
-    badge: 'bg-[#00d4ff]/15 text-[#00d4ff] border-[#00d4ff]/40',
-  },
-  epic: {
-    border: 'border-[#eb008b]/60',
-    bg: 'bg-gradient-to-br from-[#eb008b]/20 to-[#b500ff]/15',
-    text: 'text-[#ff7bc6]',
-    badge: 'bg-[#eb008b]/25 text-[#ff85cb] border-[#eb008b]/50',
-  },
+const RARITY_BADGE: Record<DropRarity, string> = {
+  common: 'bg-white/10 text-gray-200 border-white/15',
+  uncommon: 'bg-[#00ff88]/15 text-[#00ff88] border-[#00ff88]/35',
+  rare: 'bg-[#00d4ff]/15 text-[#00d4ff] border-[#00d4ff]/40',
+  epic: 'bg-[#eb008b]/25 text-[#ff85cb] border-[#eb008b]/50',
 };
 
 function formatSourceLabel(sourceType: DropGrant['sourceType']): string {
@@ -77,7 +56,44 @@ function formatSourceLabel(sourceType: DropGrant['sourceType']): string {
   }
 }
 
+function getChestCardTheme(tableKey: string) {
+  if (tableKey.includes('point') || tableKey.includes('cash') || tableKey.includes('coin')) {
+    return {
+      border: 'border-[#00ff88]/35',
+      iconBg: 'from-[#00ff88]/25 to-[#059669]/25 border-[#00ff88]/40',
+      iconColor: 'text-[#00ff88]',
+      button: 'from-[#059669] to-[#00d4ff]',
+    };
+  }
+  if (tableKey.includes('xp') || tableKey.includes('level')) {
+    return {
+      border: 'border-[#00d4ff]/35',
+      iconBg: 'from-[#00d4ff]/25 to-[#2563eb]/25 border-[#00d4ff]/40',
+      iconColor: 'text-[#00d4ff]',
+      button: 'from-[#00d4ff] to-[#b500ff]',
+    };
+  }
+  return {
+    border: 'border-[#eb008b]/35',
+    iconBg: 'from-[#eb008b]/30 to-[#b500ff]/30 border-[#eb008b]/40',
+    iconColor: 'text-[#ff85cb]',
+    button: 'from-[#eb008b] to-[#b500ff]',
+  };
+}
+
 function formatRollSummary(roll: DropRollResult): string {
+  if (roll.awardedItems && roll.awardedItems.length > 1) {
+    return roll.awardedItems
+      .map((item) => {
+        if (item.rewardType === 'bonus_p') return `+P${item.awardedValue.toLocaleString()}`;
+        if (item.rewardType === 'bonus_xp') return `+${item.awardedValue.toLocaleString()} XP`;
+        if (item.rewardType === 'boost_24h') return `+${item.awardedValue}% Boost`;
+        if (item.rewardType === 'streak_shield') return `${item.awardedValue}x Shield`;
+        if (item.rewardType === 'arena_ticket') return `P${item.awardedValue} Ticket`;
+        return item.label;
+      })
+      .join(' + ');
+  }
   switch (roll.rewardType) {
     case 'bonus_p':
       return `+P${roll.awardedValue.toLocaleString()}`;
@@ -128,12 +144,10 @@ export default function MysteryDropsPanel({
   onNotify,
   refreshTick = 0,
 }: MysteryDropsPanelProps) {
-  const prefersReducedMotion = useReducedMotion();
   const [summary, setSummary] = useState<UserDropsSummary | null>(null);
   const [loading, setLoading] = useState(true);
-  const [openingId, setOpeningId] = useState<string | null>(null);
   const [activatingId, setActivatingId] = useState<string | null>(null);
-  const [revealed, setRevealed] = useState<DropRollResult | null>(null);
+  const [activeModalChest, setActiveModalChest] = useState<DropGrant | null>(null);
   const [nowTick, setNowTick] = useState(0);
 
   const loadDrops = async () => {
@@ -167,26 +181,28 @@ export default function MysteryDropsPanel({
     return null;
   }
 
-  const handleOpenChest = async (grantId: string) => {
-    if (openingId) return;
-    setOpeningId(grantId);
+  const handleExecuteOpen = async (
+    grantId: string
+  ): Promise<{ rollResult: DropRollResult; nextSameTypeChest: DropGrant | null } | null> => {
     try {
       const res = await dataService.openDrop(grantId);
       setSummary(res.summary);
       if (res.user) onUserUpdated(res.user);
-      setRevealed(res.rollResult);
-      onNotify(`Chest opened: ${res.rollResult.label}!`, 'success');
+      const tableKey = res.grant.tableKey;
+      const nextSame = res.summary.sealedChests.find((c) => c.tableKey === tableKey) ?? null;
+      return {
+        rollResult: res.rollResult,
+        nextSameTypeChest: nextSame,
+      };
     } catch (err) {
       if (
         err instanceof ApiError &&
         (err.code === 'ACCOUNT_INACTIVE' || err.code === 'INVALID_TOKEN' || err.status === 401)
       ) {
-        return;
+        return null;
       }
-      onNotify(err instanceof Error ? err.message : 'Could not open Mystery Chest.', 'error');
       void loadDrops();
-    } finally {
-      setOpeningId(null);
+      throw err;
     }
   };
 
@@ -217,7 +233,26 @@ export default function MysteryDropsPanel({
     summary && summary.enabled && !summary.pausedBelowFloor && !dailyLimitReached && !weeklyLimitReached
   );
 
-  // Exclude the currently active boost from the stashed list so it doesn't show twice
+  const modalTablePreview = activeModalChest
+    ? summary?.tablePreviews?.[activeModalChest.tableKey] ?? summary?.tablePreviews?.default ?? null
+    : null;
+  const modalTableDisabled = modalTablePreview ? !modalTablePreview.enabled : false;
+  const modalCanOpen = canOpenChests && !modalTableDisabled;
+  const modalDisabledReason = !summary?.enabled
+    ? 'Mystery Chest openings are currently paused.'
+    : summary.pausedBelowFloor
+      ? 'Rewards are temporarily refreshing — please try again soon. Your sealed chest is safe!'
+      : modalTableDisabled
+        ? `${modalTablePreview?.label ?? 'This chest'} is temporarily paused.`
+        : dailyLimitReached
+          ? 'You reached your daily chest open limit. Come back tomorrow!'
+          : weeklyLimitReached
+            ? 'You reached your weekly chest open limit. Try again next week!'
+            : null;
+  const remainingSameType = activeModalChest
+    ? (summary?.sealedChests ?? []).filter((c) => c.tableKey === activeModalChest.tableKey).length
+    : 0;
+
   const storedInventory = (summary?.inventory ?? []).filter(
     (item) => item.status === 'active' && item.id !== summary?.activeBoostItem?.id
   );
@@ -233,7 +268,7 @@ export default function MysteryDropsPanel({
               Mystery Chests &amp; Items
             </h3>
             <p className="text-xs text-gray-400 mt-0.5">
-              Open earned reward chests and activate timed boosts from your inventory.
+              Tap any chest to inspect prizes &amp; exact odds, then unlock it with an animated roll.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -265,7 +300,7 @@ export default function MysteryDropsPanel({
             <div>
               <p className="font-bold">Rewards are temporarily refreshing — please try again soon.</p>
               <p className="text-amber-200/80 mt-0.5">
-                All of your sealed Mystery Chests are completely safe and waiting for you.
+                All of your sealed chests are completely safe and waiting for you.
               </p>
             </div>
           </div>
@@ -302,53 +337,6 @@ export default function MysteryDropsPanel({
           </div>
         )}
 
-        {/* Reward Reveal Banner */}
-        <AnimatePresence>
-          {revealed && (
-            <motion.div
-              key={`${revealed.entryKey}-${revealed.rolledAt}`}
-              initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, scale: 0.96, y: -6 }}
-              animate={prefersReducedMotion ? { opacity: 1 } : { opacity: 1, scale: 1, y: 0 }}
-              exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.96 }}
-              transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.25 }}
-              className={`rounded-2xl border p-4 flex items-center justify-between gap-3 ${RARITY_STYLES[revealed.rarity].border} ${RARITY_STYLES[revealed.rarity].bg}`}
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <Sparkles size={22} className={RARITY_STYLES[revealed.rarity].text} />
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span
-                      className={`text-[0.6rem] font-extrabold uppercase px-2 py-0.5 rounded-full border ${RARITY_STYLES[revealed.rarity].badge}`}
-                    >
-                      {revealed.rarity}
-                    </span>
-                    <span className="text-[0.65rem] uppercase font-bold text-gray-300">Chest Unlocked!</span>
-                  </div>
-                  <p className="text-base sm:text-lg font-extrabold text-white mt-0.5 truncate">
-                    {revealed.label}{' '}
-                    <span className={`tabular-nums ${RARITY_STYLES[revealed.rarity].text}`}>
-                      ({formatRollSummary(revealed)})
-                    </span>
-                  </p>
-                  {revealed.fallbackUsed && (
-                    <p className="text-[0.65rem] text-amber-200/90 mt-0.5">
-                      Alternative bonus reward awarded while pools refreshed.
-                    </p>
-                  )}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setRevealed(null)}
-                aria-label="Dismiss reward banner"
-                className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg bg-black/30 hover:bg-black/50 text-gray-300 transition-colors shrink-0"
-              >
-                <X size={15} />
-              </button>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
         {/* Sealed Chests */}
         {loading ? (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -377,39 +365,38 @@ export default function MysteryDropsPanel({
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                   {summary?.sealedChests.map((chest) => {
-                    const isOpening = openingId === chest.id;
+                    const theme = getChestCardTheme(chest.tableKey);
+                    const tPreview = summary.tablePreviews?.[chest.tableKey] ?? summary.tablePreviews?.default;
+                    const chestTitle =
+                      tPreview?.label || (chest.tableKey === 'default' ? 'Mystery Chest' : chest.tableKey);
+                    const prizeCount = tPreview?.entries.length ?? 0;
                     return (
                       <div
                         key={chest.id}
-                        className="bg-black/45 border border-[#eb008b]/35 rounded-xl p-3.5 flex flex-col justify-between gap-3"
+                        className={`bg-black/45 border ${theme.border} rounded-xl p-3.5 flex flex-col justify-between gap-3`}
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
                             <span className="text-[0.6rem] font-extrabold uppercase tracking-wider text-[#00d4ff] block">
                               {formatSourceLabel(chest.sourceType)}
                             </span>
-                            <p className="text-sm font-extrabold text-white mt-0.5 truncate">Mystery Chest</p>
-                            {chest.note && (
-                              <p className="text-[0.68rem] text-gray-400 mt-0.5 line-clamp-2">{chest.note}</p>
-                            )}
+                            <p className="text-sm font-extrabold text-white mt-0.5 truncate">{chestTitle}</p>
+                            <p className="text-[0.65rem] text-gray-400 mt-0.5">
+                              {prizeCount > 0 ? `${prizeCount} possible prizes` : chest.note || 'Tap to inspect odds'}
+                            </p>
                           </div>
-                          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#eb008b]/30 to-[#b500ff]/30 border border-[#eb008b]/40 flex items-center justify-center shrink-0">
-                            <Gift size={18} className="text-[#ff85cb]" />
+                          <div
+                            className={`w-10 h-10 rounded-xl bg-gradient-to-br ${theme.iconBg} border flex items-center justify-center shrink-0`}
+                          >
+                            <Gift size={18} className={theme.iconColor} />
                           </div>
                         </div>
                         <button
                           type="button"
-                          disabled={!canOpenChests || isOpening}
-                          onClick={() => void handleOpenChest(chest.id)}
-                          className="w-full min-h-[42px] rounded-xl bg-gradient-to-r from-[#eb008b] to-[#b500ff] text-white text-xs font-extrabold uppercase tracking-wider hover:opacity-90 disabled:opacity-40 transition-opacity"
+                          onClick={() => setActiveModalChest(chest)}
+                          className={`w-full min-h-[42px] rounded-xl bg-gradient-to-r ${theme.button} text-white text-xs font-extrabold uppercase tracking-wider hover:opacity-90 transition-opacity`}
                         >
-                          {isOpening
-                            ? 'Opening...'
-                            : summary?.pausedBelowFloor
-                              ? 'Refreshing Soon'
-                              : dailyLimitReached || weeklyLimitReached
-                                ? 'Cap Reached'
-                                : 'Open Chest'}
+                          {canOpenChests && (tPreview?.enabled ?? true) ? 'Open & View Odds' : 'View Prizes & Odds'}
                         </button>
                       </div>
                     );
@@ -495,20 +482,21 @@ export default function MysteryDropsPanel({
                 <div className="space-y-1">
                   {summary?.recentOpened.slice(0, 5).map((grant) => {
                     const roll = grant.rollResult;
-                    const style = roll ? RARITY_STYLES[roll.rarity] : RARITY_STYLES.common;
+                    const badge = roll ? RARITY_BADGE[roll.rarity] : RARITY_BADGE.common;
+                    const chestLabel =
+                      roll?.tableLabel || summary.tablePreviews?.[grant.tableKey]?.label || grant.tableKey;
                     return (
                       <div
                         key={grant.id}
                         className="flex flex-wrap items-center justify-between gap-2 text-xs bg-black/30 border border-white/5 rounded-lg px-3 py-2"
                       >
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span
-                            className={`text-[0.55rem] font-extrabold uppercase px-1.5 py-0.5 rounded border ${style.badge}`}
-                          >
+                        <div className="flex flex-wrap items-center gap-2 min-w-0">
+                          <span className={`text-[0.55rem] font-extrabold uppercase px-1.5 py-0.5 rounded border ${badge}`}>
                             {roll?.rarity ?? 'common'}
                           </span>
+                          <span className="text-[0.6rem] uppercase font-bold text-gray-400">{chestLabel}</span>
                           <span className="text-white font-semibold truncate">
-                            {roll ? `${roll.label} (${formatRollSummary(roll)})` : 'Opened'}
+                            {roll ? formatRollSummary(roll) : 'Opened'}
                           </span>
                         </div>
                         <span className="text-[0.65rem] text-gray-500 tabular-nums shrink-0">
@@ -523,6 +511,18 @@ export default function MysteryDropsPanel({
           </div>
         )}
       </section>
+
+      <DropOpenModal
+        chest={activeModalChest}
+        tablePreview={modalTablePreview}
+        sourceLabel={activeModalChest ? formatSourceLabel(activeModalChest.sourceType) : 'Mystery Chest'}
+        canOpen={modalCanOpen}
+        disabledReason={modalDisabledReason}
+        remainingSameType={remainingSameType}
+        onClose={() => setActiveModalChest(null)}
+        onExecuteOpen={handleExecuteOpen}
+        onSelectNextChest={(next) => setActiveModalChest(next)}
+      />
     </DisplayWrapper>
   );
 }

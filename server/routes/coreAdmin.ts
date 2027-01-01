@@ -2390,6 +2390,12 @@ async function buildAdminLevelsResponse(platformId: string) {
     .prepare(`SELECT id, slug, title, type, reward, exp, is_active FROM perk_definitions WHERE platform_id = ? ORDER BY created_at DESC`)
     .all(platformId)) as Array<Record<string, unknown>>;
 
+  const dropCfg = configSnapshot.effectivePlatform.social?.drops;
+  const availableDropTables =
+    dropCfg?.tables && dropCfg.tables.length > 0
+      ? dropCfg.tables.map((t) => ({ key: t.key, label: t.label, enabled: Boolean(t.enabled) }))
+      : [{ key: 'default', label: 'Mystery Chest', enabled: Boolean(dropCfg?.enabled ?? true) }];
+
   return {
     config,
     levels: defs.map((d) => ({
@@ -2406,6 +2412,7 @@ async function buildAdminLevelsResponse(platformId: string) {
       exp: Number(p.exp ?? 0),
       isActive: Boolean(p.is_active),
     })),
+    availableDropTables,
   };
 }
 

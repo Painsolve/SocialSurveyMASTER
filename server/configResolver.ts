@@ -243,13 +243,13 @@ function normalizeDropsConfig(
   ] as const;
   const validRarities = ['common', 'uncommon', 'rare', 'epic'] as const;
 
-  let entries = base.entries;
-  if (Array.isArray(raw?.entries)) {
+  const normalizeEntries = (rawList: unknown, fallbackEntries: SocialEconomyConfig['drops']['entries']) => {
+    if (!Array.isArray(rawList)) return fallbackEntries;
     const seenKeys = new Set<string>();
-    entries = raw.entries
+    return rawList
       .map((item, idx) => {
         if (!item || typeof item !== 'object') return null;
-        const obj = item as unknown as Record<string, unknown>;
+        const obj = item as Record<string, unknown>;
         const rawKey = typeof obj.key === 'string' ? obj.key.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '') : '';
         let key = (rawKey || `drop_${idx + 1}`).slice(0, 48);
         while (seenKeys.has(key)) {
@@ -271,12 +271,40 @@ function normalizeDropsConfig(
         const weight = clampInt(obj.weight, 0, 0, 100_000);
         const durationHours =
           rewardType === 'boost_24h' ? clampInt(obj.durationHours, 24, 1, 168) : undefined;
+
+        const bonusRewards = Array.isArray(obj.bonusRewards)
+          ? obj.bonusRewards
+              .map((br) => {
+                if (!br || typeof br !== 'object') return null;
+                const bObj = br as Record<string, unknown>;
+                const bType = validRewardTypes.includes(bObj.rewardType as (typeof validRewardTypes)[number])
+                  ? (bObj.rewardType as (typeof validRewardTypes)[number])
+                  : null;
+                if (!bType) return null;
+                const bVal = clampInt(bObj.value, 1, 0, 1_000_000);
+                const bDur = bType === 'boost_24h' ? clampInt(bObj.durationHours, 24, 1, 168) : undefined;
+                const bLabel =
+                  typeof bObj.label === 'string' && bObj.label.trim()
+                    ? bObj.label.trim().slice(0, 60)
+                    : undefined;
+                return {
+                  rewardType: bType,
+                  value: bVal,
+                  ...(bDur !== undefined ? { durationHours: bDur } : {}),
+                  ...(bLabel ? { label: bLabel } : {}),
+                };
+              })
+              .filter((x): x is NonNullable<typeof x> => Boolean(x))
+              .slice(0, 5)
+          : undefined;
+
         return {
           key,
           label,
           rewardType,
           value,
           ...(durationHours !== undefined ? { durationHours } : {}),
+          ...(bonusRewards && bonusRewards.length > 0 ? { bonusRewards } : {}),
           weight,
           rarity,
           enabled: asBool(obj.enabled, true),
@@ -285,6 +313,88 @@ function normalizeDropsConfig(
       })
       .filter((x): x is NonNullable<typeof x> => Boolean(x))
       .slice(0, 40);
+  };
+
+  let entries = normalizeEntries(raw?.entries, base.entries);
+  let tables: NonNullable<SocialEconomyConfig['drops']['tables']>;
+
+  if (Array.isArray(raw?.tables) && raw.tables.length > 0) {
+    const seenTableKeys = new Set<string>();
+    tables = raw.tables
+      .map((t, idx) => {
+        if (!t || typeof t !== 'object') return null;
+        const tObj = t as unknown as Record<string, unknown>;
+        const rawTKey = typeof tObj.key === 'string' ? tObj.key.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '') : '';
+        let tKey = (rawTKey || `table_${idx + 1}`).slice(0, 48);
+        while (seenTableKeys.has(tKey)) {
+          tKey = `${tKey.slice(0, 43)}_${idx + 1}`;
+        }
+        seenTableKeys.add(tKey);
+
+        const tLabel =
+          typeof tObj.label === 'string' && tObj.label.trim()
+            ? tObj.label.trim().slice(0, 60)
+            : tKey === 'default'
+              ? 'Mystery Chest'
+              : tKey;
+        const description =
+          typeof tObj.description === 'string' && tObj.description.trim()
+            ? tObj.description.trim().slice(0, 180)
+            : undefined;
+        const tPool =
+          tObj.fundingPool && validPools.includes(tObj.fundingPool as (typeof validPools)[number])
+            ? (tObj.fundingPool as 'perks' | 'reserve')
+            : undefined;
+        const tEntries = normalizeEntries(tObj.entries, tKey === 'default' ? entries : []);
+
+        return {
+          key: tKey,
+          label: tLabel,
+          ...(description ? { description } : {}),
+          enabled: asBool(tObj.enabled, true),
+          ...(tPool ? { fundingPool: tPool } : {}),
+          entries: tEntries,
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => Boolean(x))
+      .slice(0, 20);
+
+    const defTable = tables.find((t) => t.key === 'default');
+    if (defTable) {
+      entries = defTable.entries;
+    } else if (tables.length > 0) {
+      tables.unshift({
+        key: 'default',
+        label: 'Mystery Chest',
+        description: 'Balanced mix of bonus points, XP, boosts, and rare items.',
+        enabled: true,
+        entries,
+      });
+    }
+  } else if (Array.isArray(raw?.entries)) {
+    // Legacy config saved with only top-level entries
+    tables = [
+      {
+        key: 'default',
+        label: 'Mystery Chest',
+        description: 'Balanced mix of bonus points, XP, boosts, and rare items.',
+        enabled: true,
+        entries,
+      },
+    ];
+  } else {
+    tables =
+      base.tables && base.tables.length > 0
+        ? base.tables
+        : [
+            {
+              key: 'default',
+              label: 'Mystery Chest',
+              description: 'Balanced mix of bonus points, XP, boosts, and rare items.',
+              enabled: true,
+              entries,
+            },
+          ];
   }
 
   return {
@@ -297,6 +407,7 @@ function normalizeDropsConfig(
     emitToActivityFeed: asBool(raw?.emitToActivityFeed, base.emitToActivityFeed),
     minFeedPayoutP: clampInt(raw?.minFeedPayoutP, base.minFeedPayoutP, 0, 1_000_000),
     entries,
+    tables,
   };
 }
 

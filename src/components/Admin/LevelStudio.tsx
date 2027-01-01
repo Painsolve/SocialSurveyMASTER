@@ -41,6 +41,7 @@ interface EditableLevel {
     type: LevelRewardType;
     amount: number;
     perkId?: string;
+    dropTableKey?: string;
     title: string;
     grantMode: LevelRewardGrantMode;
   }>;
@@ -171,6 +172,9 @@ export default function LevelStudio({ selectedPlatform, onNotify }: LevelStudioP
 
   const [availableFeatures, setAvailableFeatures] = useState<string[]>([]);
   const [availablePerks, setAvailablePerks] = useState<AdminLevelsSnapshot['availablePerks']>([]);
+  const [availableDropTables, setAvailableDropTables] = useState<
+    Array<{ key: string; label: string; enabled: boolean }>
+  >([{ key: 'default', label: 'Mystery Chest', enabled: true }]);
 
   const [savedConfig, setSavedConfig] = useState({
     isEnabled: true,
@@ -208,6 +212,11 @@ export default function LevelStudio({ selectedPlatform, onNotify }: LevelStudioP
     setVisibleBonusKeysByLevel(bonusMap);
     setAvailableFeatures(snap.availableFeatures ?? []);
     setAvailablePerks(snap.availablePerks ?? []);
+    setAvailableDropTables(
+      snap.availableDropTables && snap.availableDropTables.length > 0
+        ? snap.availableDropTables
+        : [{ key: 'default', label: 'Mystery Chest', enabled: true }]
+    );
     setLevelResetTick((t) => t + 1);
   };
 
@@ -1242,6 +1251,10 @@ export default function LevelStudio({ selectedPlatform, onNotify }: LevelStudioP
                                       ...item,
                                       type: rType,
                                       perkId: rType === 'perk' ? item.perkId ?? availablePerks[0]?.id : undefined,
+                                      dropTableKey:
+                                        rType === 'drop'
+                                          ? item.dropTableKey ?? availableDropTables[0]?.key ?? 'default'
+                                          : undefined,
                                     }
                                   : item
                               ),
@@ -1323,9 +1336,49 @@ export default function LevelStudio({ selectedPlatform, onNotify }: LevelStudioP
                         </p>
                       )}
                       {rw.type === 'drop' && (
-                        <p className="text-[0.6rem] text-[#eb008b]">
-                          Grants 1–5 sealed Mystery Chest(s) rolled against the weighted table in Social &amp; Guardrails → Mystery / Chance Reward Drops.
-                        </p>
+                        <div className="space-y-1.5">
+                          <label className="block">
+                            <span className="text-[0.58rem] uppercase text-gray-400 inline-flex items-center gap-1 mb-1">
+                              <span>Chest / Drop Table</span>
+                              <InfoHint
+                                label="Level Drop Table info"
+                                text="Choose which configured drop table chest to issue at this level (e.g., Mystery Chest, Points Crate, or XP Capsule). Edit tables in Social & Guardrails → Mystery / Chance Reward Drops."
+                              />
+                            </span>
+                            <select
+                              value={rw.dropTableKey ?? 'default'}
+                              onChange={(e) => {
+                                const nextKey = e.target.value;
+                                const found = availableDropTables.find((t) => t.key === nextKey);
+                                updateLevel(selectedLevel.id, (prev) => ({
+                                  ...prev,
+                                  rewards: prev.rewards.map((item, idx) =>
+                                    idx === rIdx
+                                      ? {
+                                          ...item,
+                                          dropTableKey: nextKey,
+                                          title:
+                                            found && (!item.title || item.title === 'Mystery Chest' || availableDropTables.some((t) => t.label === item.title))
+                                              ? found.label
+                                              : item.title,
+                                        }
+                                      : item
+                                  ),
+                                }));
+                              }}
+                              className="w-full bg-black/70 border border-white/15 rounded px-2 py-1 text-[0.65rem] text-white outline-none"
+                            >
+                              {availableDropTables.map((t) => (
+                                <option key={t.key} value={t.key}>
+                                  {t.label} ({t.key}){!t.enabled ? ' — Off' : ''}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <p className="text-[0.6rem] text-[#eb008b]">
+                            Grants 1–5 sealed chests from the selected drop table (configured in Social &amp; Guardrails).
+                          </p>
+                        </div>
                       )}
 
                       <select

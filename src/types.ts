@@ -332,16 +332,33 @@ export type DropRarity = 'common' | 'uncommon' | 'rare' | 'epic';
 
 export type DropFloorFallbackMode = 'pay_full_then_pause' | 'reroll_non_cash' | 'partial_or_zero';
 
+export interface DropRewardItem {
+  rewardType: DropRewardType;
+  value: number;
+  durationHours?: number;
+  label?: string;
+}
+
 export interface DropTableEntry {
   key: string;
   label: string;
   rewardType: DropRewardType;
   value: number;
   durationHours?: number;
+  bonusRewards?: DropRewardItem[];
   weight: number;
   rarity: DropRarity;
   enabled: boolean;
   announceInFeed?: boolean;
+}
+
+export interface DropTableDefinition {
+  key: string;
+  label: string;
+  description?: string;
+  enabled: boolean;
+  fundingPool?: 'perks' | 'reserve';
+  entries: DropTableEntry[];
 }
 
 export interface SocialDropsConfig {
@@ -354,6 +371,17 @@ export interface SocialDropsConfig {
   emitToActivityFeed: boolean;
   minFeedPayoutP: number;
   entries: DropTableEntry[];
+  tables?: DropTableDefinition[];
+}
+
+export interface DropAwardedItem {
+  rewardType: DropRewardType;
+  label: string;
+  requestedValue: number;
+  awardedValue: number;
+  durationHours?: number;
+  inventoryItemId?: string | null;
+  ledgerTxId?: string | null;
 }
 
 export interface DropRollResult {
@@ -364,6 +392,9 @@ export interface DropRollResult {
   requestedValue: number;
   awardedValue: number;
   durationHours?: number;
+  tableKey?: string;
+  tableLabel?: string;
+  awardedItems?: DropAwardedItem[];
   cappedReasons: string[];
   fallbackUsed: boolean;
   poolBreachedFloor: boolean;
@@ -398,6 +429,21 @@ export interface UserInventoryItem {
   createdAt: string;
 }
 
+export interface UserDropTablePreview {
+  key: string;
+  label: string;
+  description: string;
+  enabled: boolean;
+  entries: Array<{
+    key: string;
+    label: string;
+    rarity: DropRarity;
+    weight: number;
+    probabilityPct: number;
+    rewards: DropRewardItem[];
+  }>;
+}
+
 export interface UserDropsSummary {
   enabled: boolean;
   pausedBelowFloor: boolean;
@@ -409,6 +455,7 @@ export interface UserDropsSummary {
   recentOpened: DropGrant[];
   inventory: UserInventoryItem[];
   activeBoostItem: UserInventoryItem | null;
+  tablePreviews: Record<string, UserDropTablePreview>;
 }
 
 export interface DropAuditLogEntry {
@@ -924,6 +971,11 @@ export interface AdminLevelsSnapshot {
     reward: number;
     exp: number;
     isActive: boolean;
+  }>;
+  availableDropTables?: Array<{
+    key: string;
+    label: string;
+    enabled: boolean;
   }>;
   usersRecomputed?: number;
 }
