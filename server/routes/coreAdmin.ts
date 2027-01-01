@@ -3,7 +3,22 @@ import { Router } from 'express';
 import { db, writeAuditLog } from '../db.ts';
 import { getRuntimeEnvSummary, isMirrorExportAllowed } from '../env.ts';
 import { exportTestMirrorSnapshot, getMirrorSyncStatus } from '../mirror.ts';
-import { getAdminPlatformConfigSnapshot, getGlobalConfigs, getPlatformConfigs, resolveConfigForUser } from '../configResolver.ts';
+import {
+  getAdminPlatformConfigSnapshot,
+  getGlobalConfigs,
+  getPlatformConfigs,
+  normalizeSocialConfig,
+  resolveConfigForUser,
+} from '../configResolver.ts';
+import { listLeaderboardSettlements, settleClosedLeaderboardWindow } from '../leaderboards.ts';
+import { getEffectiveSocialConfig } from '../socialGuardrails.ts';
+import { emitActivityFeedEvent } from '../activityFeed.ts';
+import { getAdminDropAuditSnapshot, grantDropChest } from '../drops.ts';
+import {
+  CommunitySurveyError,
+  listAdminCommunitySurveys,
+  moderateCommunitySurvey,
+} from '../communitySurveys.ts';
 import { executeAtomicLedgerMutation, processAutoGrantedLevelRewards } from '../ledger.ts';
 import {
   adjustMasterTreasuryBalance,
@@ -51,7 +66,13 @@ import {
 import { deleteAdminAlphaFeedback, listAdminAlphaFeedback } from '../alphaFeedback.ts';
 import { parseDemographics, parseSurveyTargeting } from '../profiling.ts';
 import { getGlobalAnalyticsSnapshot, getPlatformAnalyticsSnapshot } from '../analytics.ts';
-import { applyStaffRiskAction, getUserRiskSummaryForAdmin } from '../fraud.ts';
+import { applyStaffRiskAction, getUserRiskSummaryForAdmin, updateFraudPolicy } from '../fraud.ts';
+import {
+  applyBulkFraudAction,
+  getFraudCaseDetail,
+  getFraudOverview,
+  type BulkFraudAction,
+} from '../fraudInvestigations.ts';
 import {
   createInternalSurvey,
   getAdminInternalSurveyById,
@@ -1400,7 +1421,7 @@ coreAdminRouter.get('/v1/admin/configs/global', requireStaffAuth(), async (req: 
 
 coreAdminRouter.put('/v1/admin/configs/global', requireStaffAuth(['super_admin']), async (req: RequestWithContext, res, next) => {
   try {
-    const { features, rates } = req.body ?? {};
+    const { features, rates, social } = req.body ?? {};
     const now = new Date().toISOString();
 
     if (features && typeof features === 'object') {
@@ -1419,13 +1440,22 @@ coreAdminRouter.put('/v1/admin/configs/global', requireStaffAuth(['super_admin']
       `).run(JSON.stringify(rates), req.staffClaims!.sub, now);
     }
 
+    if (social && typeof social === 'object') {
+      const normalizedSocial = normalizeSocialConfig(social);
+      await db.prepare(`
+        INSERT INTO global_configs (key, value, updated_by, updated_at)
+        VALUES ('social', ?, ?, ?)
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at
+      `).run(JSON.stringify(normalizedSocial), req.staffClaims!.sub, now);
+    }
+
     await writeAuditLog({
       actorType: 'staff',
       actorId: req.staffClaims!.sub,
       action: 'config.global.update',
       targetType: 'global_configs',
       targetId: 'global',
-      diff: { featuresUpdated: Boolean(features), ratesUpdated: Boolean(rates) },
+      diff: { featuresUpdated: Boolean(features), ratesUpdated: Boolean(rates), socialUpdated: Boolean(social) },
     });
 
     return sendOk(res, req, await getGlobalConfigs());
@@ -1454,7 +1484,7 @@ coreAdminRouter.put(
   async (req: RequestWithContext, res, next) => {
     try {
       const { platformId } = req.params;
-      const { features, rates } = req.body ?? {};
+      const { features, rates, social } = req.body ?? {};
       const now = new Date().toISOString();
       const current = await getPlatformConfigs(platformId);
 
@@ -1500,6 +1530,35 @@ coreAdminRouter.put(
         }
       }
 
+      if (social && typeof social === 'object') {
+        const globalCfg = await getGlobalConfigs();
+        const nextSocial: Record<string, unknown> = { ...current.social };
+        for (const [k, v] of Object.entries(social)) {
+          if (v === null) {
+            delete nextSocial[k];
+          } else if (v && typeof v === 'object') {
+            nextSocial[k] = v;
+          }
+        }
+
+        if (Object.keys(nextSocial).length === 0) {
+          await db.prepare(`DELETE FROM platform_configs WHERE platform_id = ? AND key = 'social'`).run(platformId);
+        } else {
+          const normalizedFull = normalizeSocialConfig(nextSocial as any, globalCfg.social);
+          const sanitizedSparse: Record<string, unknown> = {};
+          for (const sectionKey of Object.keys(nextSocial) as Array<keyof typeof normalizedFull>) {
+            if (sectionKey in normalizedFull) {
+              sanitizedSparse[sectionKey] = normalizedFull[sectionKey];
+            }
+          }
+          await db.prepare(`
+            INSERT INTO platform_configs (platform_id, key, value, updated_by, updated_at)
+            VALUES (?, 'social', ?, ?, ?)
+            ON CONFLICT(platform_id, key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at
+          `).run(platformId, JSON.stringify(sanitizedSparse), req.staffClaims!.sub, now);
+        }
+      }
+
       await writeAuditLog({
         actorType: 'staff',
         actorId: req.staffClaims!.sub,
@@ -1507,7 +1566,7 @@ coreAdminRouter.put(
         action: 'config.platform.update',
         targetType: 'platform_configs',
         targetId: platformId,
-        diff: { featuresUpdated: Boolean(features), ratesUpdated: Boolean(rates) },
+        diff: { featuresUpdated: Boolean(features), ratesUpdated: Boolean(rates), socialUpdated: Boolean(social) },
       });
 
       return sendOk(res, req, await getAdminPlatformConfigSnapshot(platformId));
@@ -1551,6 +1610,22 @@ coreAdminRouter.delete(
         } else {
           await db.prepare(`UPDATE platform_configs SET value = ?, updated_by = ?, updated_at = ? WHERE platform_id = ? AND key = 'rates'`).run(
             JSON.stringify(nextRates),
+            req.staffClaims!.sub,
+            now,
+            platformId
+          );
+        }
+      } else if (key === 'social') {
+        await db.prepare(`DELETE FROM platform_configs WHERE platform_id = ? AND key = 'social'`).run(platformId);
+      } else if (key.startsWith('social.')) {
+        const socialKey = key.slice('social.'.length);
+        const nextSocial = { ...current.social } as Record<string, unknown>;
+        delete nextSocial[socialKey];
+        if (Object.keys(nextSocial).length === 0) {
+          await db.prepare(`DELETE FROM platform_configs WHERE platform_id = ? AND key = 'social'`).run(platformId);
+        } else {
+          await db.prepare(`UPDATE platform_configs SET value = ?, updated_by = ?, updated_at = ? WHERE platform_id = ? AND key = 'social'`).run(
+            JSON.stringify(nextSocial),
             req.staffClaims!.sub,
             now,
             platformId
@@ -1711,6 +1786,108 @@ coreAdminRouter.patch(
       });
 
       return sendOk(res, req, updatedSummary);
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+// Fraud & Investigations Console
+coreAdminRouter.get(
+  '/v1/admin/:platformId/fraud/overview',
+  requireStaffAuth(undefined, 'platformId'),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId } = req.params;
+      const overview = await getFraudOverview(platformId);
+      return sendOk(res, req, overview);
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+coreAdminRouter.get(
+  '/v1/admin/:platformId/fraud/cases/:userId',
+  requireStaffAuth(undefined, 'platformId'),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId, userId } = req.params;
+      const detail = await getFraudCaseDetail(platformId, userId);
+      if (!detail) {
+        return sendError(res, req, 404, 'USER_NOT_FOUND', 'User not found on this platform.');
+      }
+      return sendOk(res, req, detail);
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+coreAdminRouter.put(
+  '/v1/admin/:platformId/fraud/policy',
+  requireStaffAuth(['super_admin', 'platform_admin', 'maintainer'], 'platformId'),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId } = req.params;
+      const policy = await updateFraudPolicy(platformId, req.body ?? {}, req.staffClaims!.sub);
+      await writeAuditLog({
+        actorType: 'staff',
+        actorId: req.staffClaims!.sub,
+        platformId,
+        action: 'fraud.policy.update',
+        targetType: 'platform_config',
+        targetId: `${platformId}:fraud_policy`,
+        diff: { ...policy },
+      });
+      return sendOk(res, req, policy);
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+coreAdminRouter.post(
+  '/v1/admin/:platformId/fraud/bulk-action',
+  requireStaffAuth(['super_admin', 'platform_admin', 'maintainer'], 'platformId'),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId } = req.params;
+      const { userIds, action, reason } = req.body ?? {};
+      const validActions: BulkFraudAction[] = [
+        'approve_restore',
+        'approve_hold',
+        'confirm_block',
+        'clear_signals',
+        'whitelist',
+        'remove_whitelist',
+      ];
+      if (!validActions.includes(action)) {
+        return sendError(res, req, 400, 'INVALID_FRAUD_ACTION', 'Invalid fraud investigation action.');
+      }
+      if (!Array.isArray(userIds) || userIds.length === 0 || userIds.some((u) => typeof u !== 'string' || !u)) {
+        return sendError(res, req, 400, 'INVALID_USERS', 'Provide at least one valid user ID.');
+      }
+
+      const result = await applyBulkFraudAction({
+        platformId,
+        userIds,
+        action,
+        staffId: req.staffClaims!.sub,
+        reason: typeof reason === 'string' ? reason.trim() : '',
+      });
+
+      await writeAuditLog({
+        actorType: 'staff',
+        actorId: req.staffClaims!.sub,
+        platformId,
+        action: `fraud.case.${action}`,
+        targetType: 'fraud_cluster',
+        targetId: userIds.slice(0, 4).join(','),
+        diff: { userIds, action, reason: typeof reason === 'string' ? reason.trim() : '' },
+      });
+
+      return sendOk(res, req, result);
     } catch (err) {
       return next(err);
     }
@@ -2028,6 +2205,8 @@ coreAdminRouter.get(
             iconKey: String(r.icon_key),
             reward: Number(r.reward),
             exp: Number(r.exp),
+            dropTableKey: r.drop_table_key ? String(r.drop_table_key) : null,
+            dropCount: Number(r.drop_count ?? 0),
             isGlobalSlot: Boolean(r.is_global_slot),
             criteria: Array.isArray(parsedCriteria) ? parsedCriteria : [],
             loyaltyConfig: isLoyalty && !Array.isArray(parsedCriteria) ? parsedCriteria : undefined,
@@ -2070,9 +2249,10 @@ coreAdminRouter.post(
         await db.prepare(`
           INSERT INTO perk_definitions (
             id, platform_id, slug, type, title, description, icon_key, reward, exp,
-            is_global_slot, criteria, options, eligibility_rules, starts_at, expires_at, is_active, created_at
+            drop_table_key, drop_count, is_global_slot, criteria, options, eligibility_rules,
+            starts_at, expires_at, is_active, created_at
           )
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `).run(
           id,
           platformId,
@@ -2083,6 +2263,8 @@ coreAdminRouter.post(
           d.iconKey,
           d.reward,
           d.exp,
+          d.dropTableKey,
+          d.dropCount,
           d.isGlobalSlot ? 1 : 0,
           JSON.stringify(d.criteria),
           JSON.stringify(d.options),
@@ -2103,7 +2285,15 @@ coreAdminRouter.post(
         action: 'perk.create',
         targetType: 'perk_definition',
         targetId: id,
-        diff: { slug: safeSlug, type: d.type, title: d.title, reward: d.reward, exp: d.exp },
+        diff: {
+          slug: safeSlug,
+          type: d.type,
+          title: d.title,
+          reward: d.reward,
+          exp: d.exp,
+          dropTableKey: d.dropTableKey,
+          dropCount: d.dropCount,
+        },
       });
 
       return sendOk(res, req, { id, slug: safeSlug }, 201);
@@ -2136,7 +2326,8 @@ coreAdminRouter.patch(
       const d = validation.data;
       await db.prepare(`
         UPDATE perk_definitions
-        SET type = ?, title = ?, description = ?, icon_key = ?, reward = ?, exp = ?, is_global_slot = ?,
+        SET type = ?, title = ?, description = ?, icon_key = ?, reward = ?, exp = ?,
+            drop_table_key = ?, drop_count = ?, is_global_slot = ?,
             criteria = ?, options = ?, eligibility_rules = ?, starts_at = ?, expires_at = ?, is_active = ?
         WHERE platform_id = ? AND id = ?
       `).run(
@@ -2146,6 +2337,8 @@ coreAdminRouter.patch(
         d.iconKey,
         d.reward,
         d.exp,
+        d.dropTableKey,
+        d.dropCount,
         d.isGlobalSlot ? 1 : 0,
         JSON.stringify(d.criteria),
         JSON.stringify(d.options),
@@ -2218,6 +2411,12 @@ async function buildAdminLevelsResponse(platformId: string) {
     .prepare(`SELECT id, slug, title, type, reward, exp, is_active FROM perk_definitions WHERE platform_id = ? ORDER BY created_at DESC`)
     .all(platformId)) as Array<Record<string, unknown>>;
 
+  const dropCfg = configSnapshot.effectivePlatform.social?.drops;
+  const availableDropTables =
+    dropCfg?.tables && dropCfg.tables.length > 0
+      ? dropCfg.tables.map((t) => ({ key: t.key, label: t.label, enabled: Boolean(t.enabled) }))
+      : [{ key: 'default', label: 'Mystery Chest', enabled: Boolean(dropCfg?.enabled ?? true) }];
+
   return {
     config,
     levels: defs.map((d) => ({
@@ -2234,6 +2433,7 @@ async function buildAdminLevelsResponse(platformId: string) {
       exp: Number(p.exp ?? 0),
       isActive: Boolean(p.is_active),
     })),
+    availableDropTables,
   };
 }
 
@@ -2385,7 +2585,7 @@ coreAdminRouter.patch(
       const payout = (await db
         .prepare(`SELECT * FROM payout_requests WHERE platform_id = ? AND id = ?`)
         .get(platformId, payoutId)) as
-        | { id: string; user_id: string; amount: number; status: string }
+        | { id: string; user_id: string; amount: number; status: string; method?: string | null }
         | undefined;
 
       if (!payout) {
@@ -2464,6 +2664,22 @@ coreAdminRouter.patch(
             providerTxId: typeof providerTxId === 'string' && providerTxId.trim() ? providerTxId.trim() : null,
           },
         });
+
+        const socialConfig = await getEffectiveSocialConfig(platformId);
+        if (payout.amount >= socialConfig.activityFeed.minPayoutEventP) {
+          await emitActivityFeedEvent({
+            platformId,
+            userId: payout.user_id,
+            eventType: 'payout_paid',
+            amountP: payout.amount,
+            label: `cashed out P${payout.amount}`,
+            metadata: {
+              methodCategory: payout.method ? String(payout.method).slice(0, 40) : 'payout',
+            },
+            dedupeKey: `payout_paid_${payout.id}`,
+            configOverride: socialConfig,
+          });
+        }
       }
 
       await writeAuditLog({
@@ -3988,3 +4204,195 @@ coreAdminRouter.delete(
     }
   }
 );
+
+// Tiered Leaderboard Settlements (Admin Inspection & Manual Settle)
+coreAdminRouter.get(
+  '/v1/admin/:platformId/leaderboards/settlements',
+  requireStaffAuth(undefined, 'platformId'),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId } = req.params;
+      const limit = Number(req.query.limit ?? 25);
+      return sendOk(res, req, await listLeaderboardSettlements(platformId, limit));
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+coreAdminRouter.post(
+  '/v1/admin/:platformId/leaderboards/settle',
+  requireStaffAuth(['super_admin', 'platform_admin'], 'platformId'),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId } = req.params;
+      const { period, windowStartIso, windowEndIso } = (req.body ?? {}) as {
+        period?: 'daily' | 'weekly' | 'monthly';
+        windowStartIso?: string;
+        windowEndIso?: string;
+      };
+      if (period !== 'daily' && period !== 'weekly' && period !== 'monthly') {
+        return sendError(res, req, 400, 'INVALID_PERIOD', 'Period must be daily, weekly, or monthly.');
+      }
+      const result = await settleClosedLeaderboardWindow({
+        platformId,
+        period,
+        windowStartIso,
+        windowEndIso,
+        triggeredBy: req.staffClaims!.sub,
+      });
+      return sendOk(res, req, result);
+    } catch (err) {
+      if (err instanceof Error && err.message === 'WINDOW_NOT_CLOSED') {
+        return sendError(res, req, 400, 'WINDOW_NOT_CLOSED', 'Cannot settle a leaderboard window before it closes.');
+      }
+      return next(err);
+    }
+  }
+);
+
+// Mystery / Chance Reward Drops (Admin Audit & Manual Grant)
+coreAdminRouter.get(
+  '/v1/admin/:platformId/drops/audit',
+  requireStaffAuth(undefined, 'platformId'),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId } = req.params;
+      const limit = Number(req.query.limit ?? 50);
+      return sendOk(res, req, await getAdminDropAuditSnapshot(platformId, limit));
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+coreAdminRouter.post(
+  '/v1/admin/:platformId/drops/grant',
+  requireStaffAuth(['super_admin', 'platform_admin'], 'platformId'),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId } = req.params;
+      const { userIdentifier, quantity, note, tableKey } = (req.body ?? {}) as {
+        userIdentifier?: string;
+        quantity?: number;
+        note?: string;
+        tableKey?: string;
+      };
+      const rawTarget = typeof userIdentifier === 'string' ? userIdentifier.trim() : '';
+      if (!rawTarget) {
+        return sendError(res, req, 400, 'USER_REQUIRED', 'Enter a username, email, or user ID.');
+      }
+
+      const targetUser = (await db
+        .prepare(`
+          SELECT id, username FROM platform_users
+          WHERE platform_id = ? AND (id = ? OR LOWER(username) = LOWER(?) OR LOWER(email) = LOWER(?))
+          LIMIT 1
+        `)
+        .get(platformId, rawTarget, rawTarget, rawTarget)) as { id: string; username: string } | undefined;
+
+      if (!targetUser) {
+        return sendError(res, req, 404, 'USER_NOT_FOUND', `No user matched "${rawTarget}" on this platform.`);
+      }
+
+      const safeQty = Math.max(1, Math.min(10, Math.floor(Number(quantity ?? 1) || 1)));
+      const batchId = crypto.randomUUID().slice(0, 8);
+      const grantedIds: string[] = [];
+      let blockedReason: string | null = null;
+
+      for (let i = 0; i < safeQty; i += 1) {
+        const result = await grantDropChest({
+          platformId,
+          userId: targetUser.id,
+          sourceType: 'admin_grant',
+          sourceRefId: `staff_${req.staffClaims!.sub}_${batchId}`,
+          tableKey: typeof tableKey === 'string' && tableKey.trim() ? tableKey.trim().slice(0, 48) : 'default',
+          idempotencyKey: `admin_drop_${batchId}_${targetUser.id}_${i + 1}`,
+          grantedBy: req.staffClaims!.sub,
+          note: typeof note === 'string' && note.trim() ? note.trim().slice(0, 200) : 'Staff Mystery Chest grant',
+        });
+        if (!result.granted) {
+          blockedReason = result.reason ?? 'not_granted';
+          break;
+        }
+        if (result.grantId) grantedIds.push(result.grantId);
+      }
+
+      if (grantedIds.length === 0) {
+        return sendError(
+          res,
+          req,
+          403,
+          'DROP_GRANT_BLOCKED',
+          blockedReason === 'drops_disabled'
+            ? 'Mystery Drops are currently disabled in Social & Guardrails.'
+            : 'This account is currently ineligible to receive Mystery Drops.'
+        );
+      }
+
+      await writeAuditLog({
+        actorType: 'staff',
+        actorId: req.staffClaims!.sub,
+        platformId,
+        action: 'drops.manual_grant',
+        targetType: 'platform_user',
+        targetId: targetUser.id,
+        diff: { username: targetUser.username, quantity: grantedIds.length, note: note ?? '' },
+      });
+
+      return sendOk(res, req, {
+        userId: targetUser.id,
+        username: targetUser.username,
+        grantedCount: grantedIds.length,
+        grantIds: grantedIds,
+      });
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+// Community Surveys (Admin Moderation Queue)
+coreAdminRouter.get(
+  '/v1/admin/:platformId/community-surveys',
+  requireStaffAuth(undefined, 'platformId'),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId } = req.params;
+      const status = typeof req.query.status === 'string' ? req.query.status : undefined;
+      const surveys = await listAdminCommunitySurveys(platformId, status);
+      return sendOk(res, req, { surveys });
+    } catch (err) {
+      if (err instanceof CommunitySurveyError) {
+        return sendError(res, req, err.status, err.code, err.message);
+      }
+      return next(err);
+    }
+  }
+);
+
+coreAdminRouter.post(
+  '/v1/admin/:platformId/community-surveys/:surveyId/moderate',
+  requireStaffAuth(['super_admin', 'platform_admin'], 'platformId'),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId, surveyId } = req.params;
+      const survey = await moderateCommunitySurvey({
+        platformId,
+        staffId: req.staffClaims!.sub,
+        surveyId,
+        action: req.body?.action,
+        note: req.body?.note,
+      });
+      return sendOk(res, req, { survey });
+    } catch (err) {
+      if (err instanceof CommunitySurveyError) {
+        return sendError(res, req, err.status, err.code, err.message);
+      }
+      return next(err);
+    }
+  }
+);
+
+
+

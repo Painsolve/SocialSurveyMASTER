@@ -254,6 +254,14 @@ export async function resolveRewardValue(
   platformId: string,
   reward: LevelRewardDefinition
 ): Promise<{ creditAmount: number; creditXp: number; resolvedTitle: string }> {
+  if (reward.type === 'drop') {
+    return {
+      creditAmount: 0,
+      creditXp: 0,
+      resolvedTitle: reward.title || 'Mystery Chest',
+    };
+  }
+
   if (reward.type === 'xp') {
     return {
       creditAmount: 0,
@@ -566,12 +574,24 @@ export async function validateAndSavePlatformLevels(params: {
       if (!rawR || typeof rawR !== 'object') continue;
       const r = rawR as Record<string, unknown>;
       const rType: LevelRewardType =
-        r.type === 'xp' ? 'xp' : r.type === 'perk' ? 'perk' : 'currency';
+        r.type === 'xp'
+          ? 'xp'
+          : r.type === 'perk'
+            ? 'perk'
+            : r.type === 'drop'
+              ? 'drop'
+              : 'currency';
       const grantMode: LevelRewardGrantMode =
         r.grantMode === 'auto_grant' ? 'auto_grant' : 'manual_claim';
-      const amount = Math.max(0, Math.trunc(Number(r.amount ?? 0)));
+      const amount = Math.max(0, Math.trunc(Number(r.amount ?? (rType === 'drop' ? 1 : 0))));
       const perkId =
         rType === 'perk' && typeof r.perkId === 'string' && r.perkId.trim() ? r.perkId.trim() : undefined;
+      const dropTableKey =
+        rType === 'drop'
+          ? typeof r.dropTableKey === 'string' && r.dropTableKey.trim()
+            ? r.dropTableKey.trim().slice(0, 48)
+            : 'default'
+          : undefined;
       const rTitle =
         typeof r.title === 'string' && r.title.trim()
           ? r.title.trim().slice(0, 80)
@@ -579,7 +599,9 @@ export async function validateAndSavePlatformLevels(params: {
             ? `+${amount} Bonus XP`
             : rType === 'perk'
               ? 'Bonus Perk'
-              : `+P${amount} Level Reward`;
+              : rType === 'drop'
+                ? 'Mystery Chest'
+                : `+P${amount} Level Reward`;
       let rid =
         typeof r.id === 'string' && r.id.trim()
           ? r.id.trim().slice(0, 64)
@@ -591,8 +613,9 @@ export async function validateAndSavePlatformLevels(params: {
       rewards.push({
         id: rid,
         type: rType,
-        amount: Number.isFinite(amount) ? amount : 0,
+        amount: rType === 'drop' ? Math.max(1, Math.min(5, amount || 1)) : Number.isFinite(amount) ? amount : 0,
         ...(perkId ? { perkId } : {}),
+        ...(dropTableKey ? { dropTableKey } : {}),
         title: rTitle,
         grantMode,
       });

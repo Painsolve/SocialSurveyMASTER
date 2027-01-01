@@ -3,7 +3,7 @@ import { getAppEnv, getDatabaseEngine, getMirrorConfig, isDevSeedsEnabled, isMir
 import { applyDevSeedPrefillsOnStartup } from './ledger.ts';
 
 // Strictly ordered parent-to-child table allowlist excluding secrets and ephemeral session/nonce tables
-// Excluded: platform_api_keys, request_nonces, user_sessions
+// Excluded: platform_api_keys, platform_external_keys, request_nonces, user_sessions
 export const MIRROR_TABLE_ORDER = [
   'platforms',
   'staff_users',
@@ -26,10 +26,13 @@ export const MIRROR_TABLE_ORDER = [
   'user_security_events',
   'user_risk_profiles',
   'fraud_signals',
+  'fraud_cases',
+  'fraud_whitelist',
   'audit_logs',
   'internal_surveys',
   'internal_survey_questions',
   'internal_survey_completions',
+  'community_survey_flags',
   'platform_treasury',
   'platform_financial_ledger',
   'arena_games',
@@ -40,6 +43,15 @@ export const MIRROR_TABLE_ORDER = [
   'arena_tournaments',
   'arena_entries',
   'arena_replays',
+  'moderation_meta',
+  'moderation_blocked_words',
+  'alpha_feedback_submissions',
+  'leaderboard_window_settlements',
+  'leaderboard_podium_awards',
+  'activity_feed_events',
+  'drop_grants',
+  'user_reward_inventory',
+  'drop_audit_log',
 ] as const;
 
 export type MirrorTableName = (typeof MIRROR_TABLE_ORDER)[number];

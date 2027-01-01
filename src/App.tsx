@@ -437,8 +437,17 @@ export default function App() {
       perks.some((p) => !p.isGlobal && p.isClaimable && p.meetsEligibility !== false)
   );
   useEffect(() => {
-    if (user && !effectiveSections.includes(activeSection)) {
-      setActiveSection(effectiveSections[0]);
+    if (!user) return;
+    const isHidden = !effectiveSections.includes(activeSection);
+    const isDisabled = user.displaySettings?.[`section.${activeSection}`]?.type === 'disabled';
+    if (isHidden || isDisabled) {
+      const firstEnabled =
+        effectiveSections.find(
+          (sec) => user.displaySettings?.[`section.${sec}`]?.type !== 'disabled'
+        ) ?? (isHidden ? effectiveSections[0] : undefined);
+      if (firstEnabled && firstEnabled !== activeSection) {
+        setActiveSection(firstEnabled);
+      }
     }
   }, [user, activeSection, effectiveSections.join('|')]);
 
@@ -487,11 +496,15 @@ export default function App() {
         setPerks((prev) => prev.filter((p) => p.id !== res.removedPerkId));
       }
 
-      const message = data?.value
+      const baseMessage = data?.value
         ? `Answer "${data.value}" recorded! ${RESPONSES.INCENTIVE_CLAIMED(res.creditedReward, res.creditedExp)}`
         : RESPONSES.INCENTIVE_CLAIMED(res.creditedReward, res.creditedExp);
+      const chestNote =
+        (res.grantedDropsCount ?? 0) > 0
+          ? ` + ${res.grantedDropsCount} Mystery Chest${(res.grantedDropsCount ?? 0) > 1 ? 's' : ''} (open in Account → Mystery Drops)!`
+          : '';
 
-      showNotification(message, 'success');
+      showNotification(`${baseMessage}${chestNote}`, 'success');
       if (globalPopup.isOpen) {
         setGlobalPopup({ ...globalPopup, isOpen: false });
       }
@@ -797,6 +810,8 @@ export default function App() {
                         }}
                         onboardingRequired={isOnboardingLocked}
                         onboardingSurveyId={user?.onboardingSurveyId ?? null}
+                        userBalanceP={user?.balance ?? 0}
+                        onUserUpdated={(updated) => setUser(updated)}
                       />
                     </DisplayWrapper>
                   </motion.div>

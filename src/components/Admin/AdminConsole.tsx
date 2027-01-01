@@ -21,12 +21,14 @@ import {
   Search,
   Shield,
   ShieldAlert,
+  ShieldCheck,
   Sliders,
   Trophy,
   Users,
   Wallet,
   X,
 } from 'lucide-react';
+import InfoHint from './InfoHint';
 import { ApiError, dataService } from '../../services/dataService';
 import { APP_VERSION } from '../../version';
 import type {
@@ -40,9 +42,12 @@ import type {
   PayoutRecord,
   PlatformFinanceSummary,
   PoolThresholdState,
+  SocialEconomyConfig,
+  SparseSocialEconomyConfig,
   StaffProfile,
   UserRiskSummary,
 } from '../../types';
+import SocialConfigSection, { DEFAULT_SOCIAL_ECONOMY_CONFIG } from './SocialConfigSection';
 import FloatingSaveBar from '../FloatingSaveBar';
 import LevelStudio from './LevelStudio';
 import PerkStudio from './PerkStudio';
@@ -55,6 +60,7 @@ import PlatformSecurityPanel from './PlatformSecurityPanel';
 import ModerationPanel from './ModerationPanel';
 import AlphaFeedbackPanel from './AlphaFeedbackPanel';
 import ArenaStudio from './ArenaStudio';
+import FraudInvestigationsPanel from './FraudInvestigationsPanel';
 
 function formatRiskLabel(status?: string): string {
   switch (status) {
@@ -92,6 +98,7 @@ const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Frid
 
 type AdminTabId =
   | 'configs'
+  | 'social'
   | 'finance'
   | 'analytics'
   | 'arena'
@@ -99,6 +106,7 @@ type AdminTabId =
   | 'perks'
   | 'levels'
   | 'users'
+  | 'fraud'
   | 'payouts'
   | 'moderation'
   | 'alpha_feedback'
@@ -107,6 +115,7 @@ type AdminTabId =
 
 const ADMIN_TABS: Array<{ id: AdminTabId; label: string; description: string; icon: typeof Sliders }> = [
   { id: 'configs', label: 'Features & Global Rates', description: 'Global defaults and per-platform overrides', icon: Sliders },
+  { id: 'social', label: 'Social & Guardrails', description: 'Reset cadences, stacking ceilings, pool floors, community caps & leaderboards', icon: ShieldCheck },
   { id: 'finance', label: 'Finance & Treasury', description: 'Master balance, liabilities, 3P splits & low-balance alerts', icon: Landmark },
   { id: 'analytics', label: 'Analytics & Telemetry', description: 'Global & platform survey funnel, earnings & retention metrics', icon: BarChart3 },
   { id: 'arena', label: 'Arena Studio', description: 'Skill competition games, modes, entry tiers, legal CMS & live rooms', icon: Trophy },
@@ -114,6 +123,7 @@ const ADMIN_TABS: Array<{ id: AdminTabId; label: string; description: string; ic
   { id: 'perks', label: 'Perks & Missions', description: 'Gifts, polls, missions, and loyalty streaks', icon: Gift },
   { id: 'levels', label: 'Level Studio', description: 'XP curve, milestone pass levels, unlocks & rewards', icon: Award },
   { id: 'users', label: 'Users & Per-User Overrides', description: 'Accounts, risk telemetry, and ledger adjustments', icon: Users },
+  { id: 'fraud', label: 'Fraud & Investigations', description: 'Cluster review queue, profile overlap & bulk decisions', icon: ShieldAlert },
   { id: 'payouts', label: 'Payout Queue', description: 'Approve, pay, or reject cashout requests', icon: Wallet },
   { id: 'moderation', label: 'Moderation', description: 'Maintenance mode, access gates, kill switch & word filter', icon: ShieldAlert },
   { id: 'alpha_feedback', label: 'Alpha Feedback', description: 'Temporary 1-time alpha tester responses & bulk export', icon: MessageSquareText },
@@ -153,6 +163,7 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
 
   // Workspace navigation
   const [tab, setTab] = useState<AdminTabId>('configs');
+  const [fraudFocusUserId, setFraudFocusUserId] = useState<string | null>(null);
   const [surveysSubTab, setSurveysSubTab] = useState<'internal' | 'third_party'>('internal');
   const [isTabMenuOpen, setIsTabMenuOpen] = useState(false);
   const tabMenuRef = useRef<HTMLDivElement | null>(null);
@@ -172,16 +183,20 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
   const [savedGlobalFeatures, setSavedGlobalFeatures] = useState<DisplaySettings>({});
   const [globalRates, setGlobalRates] = useState<any>(defaultRates);
   const [savedGlobalRates, setSavedGlobalRates] = useState<any>(defaultRates);
+  const [globalSocial, setGlobalSocial] = useState<SocialEconomyConfig>(DEFAULT_SOCIAL_ECONOMY_CONFIG);
+  const [savedGlobalSocial, setSavedGlobalSocial] = useState<SocialEconomyConfig>(DEFAULT_SOCIAL_ECONOMY_CONFIG);
 
   // Platform sparse override state & saved baseline
   const [platformOverrides, setPlatformOverrides] = useState<{
     features: DisplaySettings;
     rates: Record<string, any>;
-  }>({ features: {}, rates: {} });
+    social: SparseSocialEconomyConfig;
+  }>({ features: {}, rates: {}, social: {} });
   const [savedPlatformOverrides, setSavedPlatformOverrides] = useState<{
     features: DisplaySettings;
     rates: Record<string, any>;
-  }>({ features: {}, rates: {} });
+    social: SparseSocialEconomyConfig;
+  }>({ features: {}, rates: {}, social: {} });
   const [loadedScope, setLoadedScope] = useState<string | null>(null);
   const [savingConfig, setSavingConfig] = useState(false);
   const ratesScope = useNumericValidationScope();
@@ -324,6 +339,9 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
         setSavedGlobalFeatures(cloneValue(g.features));
         setGlobalRates(cloneValue(g.rates));
         setSavedGlobalRates(cloneValue(g.rates));
+        const nextSocial = cloneValue(g.social ?? DEFAULT_SOCIAL_ECONOMY_CONFIG);
+        setGlobalSocial(nextSocial);
+        setSavedGlobalSocial(cloneValue(nextSocial));
         setLoadedScope('global');
       } else {
         const res = await dataService.getPlatformConfig(scope);
@@ -331,9 +349,13 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
         setSavedGlobalFeatures(cloneValue(res.global.features));
         setGlobalRates(cloneValue(res.global.rates));
         setSavedGlobalRates(cloneValue(res.global.rates));
+        const nextGlobalSocial = cloneValue(res.global.social ?? DEFAULT_SOCIAL_ECONOMY_CONFIG);
+        setGlobalSocial(nextGlobalSocial);
+        setSavedGlobalSocial(cloneValue(nextGlobalSocial));
         const nextOverrides = {
           features: res.platformOverrides?.features ?? {},
           rates: res.platformOverrides?.rates ?? {},
+          social: res.platformOverrides?.social ?? {},
         };
         setPlatformOverrides(cloneValue(nextOverrides));
         setSavedPlatformOverrides(cloneValue(nextOverrides));
@@ -355,7 +377,7 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
   }, [staff, selectedPlatform]);
 
   useEffect(() => {
-    if (staff && tab === 'configs') {
+    if (staff && (tab === 'configs' || tab === 'social')) {
       loadConfigForScope(configScope);
     }
     if (staff && tab === 'perks') {
@@ -408,13 +430,20 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
     setSavingConfig(true);
     try {
       if (configScope === 'global') {
-        const saved = await dataService.updateGlobalConfig({ features: globalFeatures, rates: globalRates });
+        const saved = await dataService.updateGlobalConfig({
+          features: globalFeatures,
+          rates: globalRates,
+          social: globalSocial,
+        });
         const nextF = cloneValue(saved?.features ?? globalFeatures);
         const nextR = cloneValue(saved?.rates ?? globalRates);
+        const nextS = cloneValue(saved?.social ?? globalSocial);
         setGlobalFeatures(nextF);
         setSavedGlobalFeatures(cloneValue(nextF));
         setGlobalRates(nextR);
         setSavedGlobalRates(cloneValue(nextR));
+        setGlobalSocial(nextS);
+        setSavedGlobalSocial(cloneValue(nextS));
         onNotify('Saved Global Default configuration!', 'success');
       } else {
         const featuresPayload: Record<string, unknown> = { ...platformOverrides.features };
@@ -429,14 +458,22 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
             ratesPayload[k] = null;
           }
         }
+        const socialPayload: Record<string, unknown> = { ...platformOverrides.social };
+        for (const k of Object.keys(savedPlatformOverrides.social)) {
+          if (!(k in platformOverrides.social)) {
+            socialPayload[k] = null;
+          }
+        }
 
         const res = await dataService.updatePlatformConfig(configScope, {
           features: featuresPayload,
           rates: ratesPayload,
+          social: socialPayload,
         });
         const nextOverrides = {
           features: res.platformOverrides?.features ?? {},
           rates: res.platformOverrides?.rates ?? {},
+          social: res.platformOverrides?.social ?? {},
         };
         setPlatformOverrides(cloneValue(nextOverrides));
         setSavedPlatformOverrides(cloneValue(nextOverrides));
@@ -454,6 +491,7 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
     if (configScope === 'global') {
       setGlobalFeatures(cloneValue(savedGlobalFeatures));
       setGlobalRates(cloneValue(savedGlobalRates));
+      setGlobalSocial(cloneValue(savedGlobalSocial));
     } else {
       setPlatformOverrides(cloneValue(savedPlatformOverrides));
     }
@@ -841,14 +879,16 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
   const isGlobalDirty =
     loadedScope === 'global' &&
     (stableStringify(globalFeatures) !== stableStringify(savedGlobalFeatures) ||
-      stableStringify(globalRates) !== stableStringify(savedGlobalRates));
+      stableStringify(globalRates) !== stableStringify(savedGlobalRates) ||
+      stableStringify(globalSocial) !== stableStringify(savedGlobalSocial));
   const isPlatformDirty =
     loadedScope !== null &&
     loadedScope !== 'global' &&
     loadedScope === configScope &&
     stableStringify(platformOverrides) !== stableStringify(savedPlatformOverrides);
   const hasUnsavedConfigChanges =
-    tab === 'configs' && ((isGlobalScope ? isGlobalDirty : isPlatformDirty) || ratesScope.hasDirtyInvalid);
+    (tab === 'configs' || tab === 'social') &&
+    ((isGlobalScope ? isGlobalDirty : isPlatformDirty) || (tab === 'configs' && ratesScope.hasDirtyInvalid));
   const hasUnsavedUserChanges =
     tab === 'users' &&
     Boolean(selectedUserDetail) &&
@@ -878,18 +918,24 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
                   admin.api.domain · {staff.role.replace('_', ' ')}
                 </span>
                 {envStatus && (
-                  <span
-                    title={envStatus.mirrorStatus.note}
-                    className={`px-1.5 py-0.5 rounded border font-mono text-[0.55rem] font-extrabold uppercase ${
-                      envStatus.appEnv === 'live'
-                        ? 'bg-[#00ff88]/15 border-[#00ff88]/40 text-[#00ff88]'
-                        : envStatus.appEnv === 'test'
-                          ? 'bg-[#00d4ff]/15 border-[#00d4ff]/40 text-[#00d4ff]'
-                          : 'bg-amber-500/15 border-amber-500/40 text-amber-300'
-                    }`}
-                  >
-                    ENV: {envStatus.appEnv.toUpperCase()}
-                    {envStatus.mirrorStatus.state === 'synced_from_test' ? ' · Test Mirror' : ''}
+                  <span className="inline-flex items-center gap-1">
+                    <span
+                      title={envStatus.mirrorStatus.note}
+                      className={`px-1.5 py-0.5 rounded border font-mono text-[0.55rem] font-extrabold uppercase ${
+                        envStatus.appEnv === 'live'
+                          ? 'bg-[#00ff88]/15 border-[#00ff88]/40 text-[#00ff88]'
+                          : envStatus.appEnv === 'test'
+                            ? 'bg-[#00d4ff]/15 border-[#00d4ff]/40 text-[#00d4ff]'
+                            : 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                      }`}
+                    >
+                      ENV: {envStatus.appEnv.toUpperCase()}
+                      {envStatus.mirrorStatus.state === 'synced_from_test' ? ' · Test Mirror' : ''}
+                    </span>
+                    <InfoHint
+                      label="Runtime environment badge info"
+                      text="Shows active server environment (DEV, TEST, or LIVE) and whether LIVE schema/config was mirrored from TEST. Full deployment controls live in Gateway & API Keys."
+                    />
                   </span>
                 )}
                 <span className="px-1.5 py-0.5 rounded border border-white/15 bg-white/5 font-mono text-[0.55rem] font-extrabold text-gray-300 tracking-wide">
@@ -903,20 +949,26 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
           </div>
 
           <div className="w-full md:w-auto flex flex-col gap-2.5 md:items-end">
-            <select
-              value={selectedPlatform}
-              onChange={(e) => {
-                setSelectedPlatform(e.target.value);
-                if (configScope !== 'global') setConfigScope(e.target.value);
-              }}
-              className="w-full md:w-auto min-w-0 bg-black/50 border border-white/15 rounded-xl px-3 py-2 text-xs font-bold uppercase text-white outline-none"
-            >
-              {platforms.map((p) => (
-                <option key={p.id} value={p.id}>
-                  Platform: {p.id.toUpperCase()} ({p.name})
-                </option>
-              ))}
-            </select>
+            <div className="flex items-center gap-1.5 w-full md:w-auto">
+              <select
+                value={selectedPlatform}
+                onChange={(e) => {
+                  setSelectedPlatform(e.target.value);
+                  if (configScope !== 'global') setConfigScope(e.target.value);
+                }}
+                className="w-full md:w-auto min-w-0 bg-black/50 border border-white/15 rounded-xl px-3 py-2 text-xs font-bold uppercase text-white outline-none"
+              >
+                {platforms.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    Platform: {p.id.toUpperCase()} ({p.name})
+                  </option>
+                ))}
+              </select>
+              <InfoHint
+                label="Platform selector info"
+                text="Scopes all admin tabs (Finance, Surveys, Arena, Users, Payouts, Moderation, and Platform Overrides) to the selected platform tenant."
+              />
+            </div>
 
             <div className="flex flex-wrap items-center gap-2">
               {staff.role === 'super_admin' && (
@@ -1154,7 +1206,7 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
         {tab === 'configs' && (
           <div className="space-y-6">
             <div className="flex flex-wrap justify-between items-center gap-3">
-              <div className="flex gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 {staff.role === 'super_admin' && (
                   <button
                     onClick={() => setConfigScope('global')}
@@ -1177,6 +1229,10 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
                 >
                   Platform Overrides ({selectedPlatform.toUpperCase()})
                 </button>
+                <InfoHint
+                  label="Config inheritance scope info"
+                  text="Global Defaults apply across every platform unless overridden. Platform Overrides let you customize individual rates or feature gates just for the selected platform."
+                />
               </div>
 
               <div className="flex items-center gap-2">
@@ -1186,12 +1242,12 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
                     <button
                       type="button"
                       onClick={() => {
-                        setPlatformOverrides({ features: {}, rates: {} });
+                        setPlatformOverrides((prev) => ({ ...prev, features: {}, rates: {} }));
                         setRatesResetTick((t) => t + 1);
                       }}
                       className="glass-card px-3 py-2 rounded-xl text-xs font-bold uppercase text-gray-300 flex items-center gap-1"
                     >
-                      <RotateCcw size={13} /> Sync All to Global
+                      <RotateCcw size={13} /> Sync Rates &amp; Gates to Global
                     </button>
                   )}
               </div>
@@ -1201,8 +1257,12 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
               {/* Boosts & Rates Card */}
               <NumericScopeProvider scope={ratesScope}>
               <div className="glass-card-purple p-5 rounded-2xl space-y-4">
-                <h3 className="text-sm font-extrabold uppercase text-[#00d4ff]">
-                  {isGlobalScope ? 'Global Boosts & Economy Rates' : `${selectedPlatform.toUpperCase()} Rate Overrides (Global Sync by Default)`}
+                <h3 className="text-sm font-extrabold uppercase text-[#00d4ff] flex items-center gap-1.5">
+                  <span>{isGlobalScope ? 'Global Boosts & Economy Rates' : `${selectedPlatform.toUpperCase()} Rate Overrides (Global Sync by Default)`}</span>
+                  <InfoHint
+                    label="Boosts and Economy Rates info"
+                    text="Controls baseline survey earning multipliers, referral commission percentages, promotional schedule days, and minimum cashout amounts."
+                  />
                 </h3>
 
                 {/* Base Boost & Referral % */}
@@ -1210,7 +1270,13 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
                   {/* Base Boost */}
                   <div className="glass-card p-3 rounded-xl space-y-2">
                     <div className="flex justify-between items-center">
-                      <span className="text-[0.6rem] uppercase font-bold text-gray-400">Base Boost %</span>
+                      <span className="text-[0.6rem] uppercase font-bold text-gray-400 inline-flex items-center gap-1">
+                        <span>Base Boost %</span>
+                        <InfoHint
+                          label="Base Boost percentage info"
+                          text="Always-on bonus percentage added to survey payouts before Scheduled Boost, Level passive perks, or User overrides (capped by Max Total Boost % in Social & Guardrails)."
+                        />
+                      </span>
                       {!isGlobalScope && (
                         hasBaseBoostOverride ? (
                           <button
@@ -1258,7 +1324,13 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
                   {/* Referral % */}
                   <div className="glass-card p-3 rounded-xl space-y-2">
                     <div className="flex justify-between items-center">
-                      <span className="text-[0.6rem] uppercase font-bold text-gray-400">Referral %</span>
+                      <span className="text-[0.6rem] uppercase font-bold text-gray-400 inline-flex items-center gap-1">
+                        <span>Referral %</span>
+                        <InfoHint
+                          label="Referral commission percentage info"
+                          text="Percentage of a referred friend's clean survey earnings credited to their referrer from the Referrals treasury pool."
+                        />
+                      </span>
                       {!isGlobalScope && (
                         hasReferralOverride ? (
                           <button
@@ -1307,7 +1379,13 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
                 {/* Scheduled Boost */}
                 <div className="glass-card p-4 rounded-xl space-y-3 border border-[#eb008b]/20">
                   <div className="flex justify-between items-center">
-                    <span className="text-xs font-extrabold uppercase text-[#eb008b]">Scheduled Boost</span>
+                    <span className="text-xs font-extrabold uppercase text-[#eb008b] inline-flex items-center gap-1">
+                      <span>Scheduled Boost</span>
+                      <InfoHint
+                        label="Scheduled Boost info"
+                        text="Automatic recurring weekly promo boost on a chosen day (evaluated in the platform's configured Social timezone)."
+                      />
+                    </span>
                     {!isGlobalScope ? (
                       hasScheduleOverride ? (
                         <button
@@ -1372,7 +1450,10 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
                         )}
                         <div className="grid grid-cols-2 gap-3">
                           <div>
-                            <label className="text-[0.6rem] uppercase text-gray-400 block mb-1">Day of Week</label>
+                            <label className="text-[0.6rem] uppercase text-gray-400 flex items-center gap-1 mb-1">
+                              <span>Day of Week</span>
+                              <InfoHint label="Scheduled boost day info" text="Calendar day when the weekly scheduled boost banner and multiplier activate." />
+                            </label>
                             <select
                               value={sched?.dayOfWeek ?? 1}
                               onChange={(e) => updateSched({ dayOfWeek: Number(e.target.value) })}
@@ -1386,7 +1467,10 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
                             </select>
                           </div>
                           <div>
-                            <label className="text-[0.6rem] uppercase text-gray-400 block mb-1">Scheduled Boost %</label>
+                            <label className="text-[0.6rem] uppercase text-gray-400 flex items-center gap-1 mb-1">
+                              <span>Scheduled Boost %</span>
+                              <InfoHint label="Scheduled boost percentage info" text="Extra percentage added on the active day for users meeting Min Eligible Level." />
+                            </label>
                             <NumericInput
                               min={0}
                               max={500}
@@ -1401,7 +1485,10 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
                         </div>
                         <div className="grid grid-cols-2 gap-3">
                           <div>
-                            <label className="text-[0.6rem] uppercase text-gray-400 block mb-1">Promo Label</label>
+                            <label className="text-[0.6rem] uppercase text-gray-400 flex items-center gap-1 mb-1">
+                              <span>Promo Label</span>
+                              <InfoHint label="Promo Label info" text="Short badge text displayed to users in the Earn header while the scheduled boost is active." />
+                            </label>
                             <input
                               value={sched?.label ?? ''}
                               onChange={(e) => updateSched({ label: e.target.value })}
@@ -1409,7 +1496,10 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
                             />
                           </div>
                           <div>
-                            <label className="text-[0.6rem] uppercase text-gray-400 block mb-1">Min Eligible Level</label>
+                            <label className="text-[0.6rem] uppercase text-gray-400 flex items-center gap-1 mb-1">
+                              <span>Min Eligible Level</span>
+                              <InfoHint label="Scheduled boost min level info" text="Minimum user pass level required to receive the scheduled boost." />
+                            </label>
                             <NumericInput
                               min={1}
                               max={100}
@@ -1429,7 +1519,13 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
                 {/* Payout Minimums */}
                 <div className="glass-card p-4 rounded-xl space-y-2">
                   <div className="flex justify-between items-center">
-                    <span className="text-[0.6rem] uppercase font-bold text-gray-400">Minimum Payout Thresholds (P)</span>
+                    <span className="text-[0.6rem] uppercase font-bold text-gray-400 inline-flex items-center gap-1">
+                      <span>Minimum Payout Thresholds (P)</span>
+                      <InfoHint
+                        label="Minimum Payout Thresholds info"
+                        text="Minimum points balance required to submit a withdrawal request per method (before any active Level Studio cashout-threshold discounts)."
+                      />
+                    </span>
                     {!isGlobalScope && (
                       hasMinsOverride ? (
                         <button
@@ -1507,13 +1603,33 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
                     Open 3P Surveys
                   </button>
                 </div>
+                {/* Social & Guardrails shortcut */}
+                <div className="glass-card p-4 rounded-xl flex items-center justify-between gap-3 border border-white/10">
+                  <div>
+                    <span className="text-xs font-bold text-white block">Social &amp; Guardrails</span>
+                    <span className="text-xs text-gray-400">
+                      Reset cadences, stacking ceilings, pool floors, community caps &amp; leaderboards live in their own tab.
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setTab('social')}
+                    className="px-3 py-1.5 rounded-lg bg-[#00d4ff]/15 text-[#00d4ff] text-xs font-semibold hover:bg-[#00d4ff]/25 transition-colors whitespace-nowrap shrink-0"
+                  >
+                    Open Guardrails
+                  </button>
+                </div>
               </div>
               </NumericScopeProvider>
 
               {/* Feature Display Controls Card */}
               <div className="glass-card-purple p-5 rounded-2xl space-y-3">
-                <h3 className="text-sm font-extrabold uppercase text-[#00d4ff]">
-                  {isGlobalScope ? 'Global Feature Gates' : `${selectedPlatform.toUpperCase()} Feature Gates (Global Sync by Default)`}
+                <h3 className="text-sm font-extrabold uppercase text-[#00d4ff] flex items-center gap-1.5">
+                  <span>{isGlobalScope ? 'Global Feature Gates' : `${selectedPlatform.toUpperCase()} Feature Gates (Global Sync by Default)`}</span>
+                  <InfoHint
+                    label="Feature Gates info"
+                    text="Controls UI visibility per section or tool: Display = unlocked & usable, Disabled = visible with an optional Lock Message banner, Hidden = completely removed from navigation."
+                  />
                 </h3>
                 <div className="space-y-2 max-h-[460px] overflow-y-auto pr-1">
                   {(Object.entries(globalFeatures) as [string, FeatureSettings][]).map(([key, gSetting]) => {
@@ -1598,6 +1714,71 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
                 </div>
               </div>
             </div>
+          </div>
+        )}
+
+        {/* TAB 1A-2: DEDICATED SOCIAL & GUARDRAILS PAGE */}
+        {tab === 'social' && (
+          <div className="space-y-6">
+            <div className="flex flex-wrap justify-between items-center gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                {staff.role === 'super_admin' && (
+                  <button
+                    type="button"
+                    onClick={() => setConfigScope('global')}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold uppercase flex items-center gap-1.5 border ${
+                      isGlobalScope
+                        ? 'bg-[#00d4ff]/20 border-[#00d4ff] text-[#00d4ff]'
+                        : 'glass-card border-white/10 text-gray-400'
+                    }`}
+                  >
+                    <Globe size={13} /> Global Defaults
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setConfigScope(selectedPlatform)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold uppercase border ${
+                    !isGlobalScope
+                      ? 'bg-[#b500ff]/20 border-[#b500ff] text-white'
+                      : 'glass-card border-white/10 text-gray-400'
+                  }`}
+                >
+                  Platform Overrides ({selectedPlatform.toUpperCase()})
+                </button>
+                <InfoHint
+                  label="Social & Guardrails inheritance info"
+                  text="Global Defaults set baseline guardrails across every platform. Platform Overrides let you override specific Social & Guardrails cards just for the active platform."
+                />
+              </div>
+
+              <div className="flex items-center gap-2">
+                {!isGlobalScope && Object.keys(platformOverrides.social).length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setPlatformOverrides((prev) => ({ ...prev, social: {} }))}
+                    className="glass-card px-3 py-2 rounded-xl text-xs font-bold uppercase text-gray-300 flex items-center gap-1"
+                  >
+                    <RotateCcw size={13} /> Sync Social to Global
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <SocialConfigSection
+              defaultExpanded
+              isGlobalScope={isGlobalScope}
+              selectedPlatform={selectedPlatform}
+              globalSocial={globalSocial}
+              platformSocialOverrides={platformOverrides.social}
+              onChangeGlobalSocial={setGlobalSocial}
+              onChangePlatformSocial={(nextSocial) =>
+                setPlatformOverrides((prev) => ({
+                  ...prev,
+                  social: nextSocial,
+                }))
+              }
+            />
           </div>
         )}
 
@@ -1691,6 +1872,11 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
           <PerkStudio
             selectedPlatform={selectedPlatform}
             perks={perks}
+            availableDropTables={(
+              platformOverrides.social?.drops?.tables ??
+              globalSocial.drops?.tables ??
+              []
+            ).map((t) => ({ key: t.key, label: t.label }))}
             arenaEnabled={
               (platformOverrides.features?.['section.arena']?.type ??
                 globalFeatures?.['section.arena']?.type ??
@@ -1888,34 +2074,57 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
                         <div className="flex flex-wrap justify-between items-center gap-2 border-b border-white/10 pb-3">
                           <div className="flex items-center gap-2">
                             <ShieldAlert size={15} className="text-[#eb008b]" />
-                            <span className="text-xs font-extrabold uppercase text-white">
-                              Risk & Fraud Telemetry
+                            <span className="text-xs font-extrabold uppercase text-white inline-flex items-center gap-1.5">
+                              <span>Risk &amp; Fraud Telemetry</span>
+                              <InfoHint
+                                label="Risk and Fraud Telemetry info"
+                                text="Live risk profile (Score, IP/device matches, and automated fraud signals). Watchlist and Held accounts can still be inspected or promoted to Fraud Investigations."
+                              />
                             </span>
                           </div>
-                          <div className="flex flex-wrap gap-2 text-[0.6rem] font-mono text-gray-400">
+                          <div className="flex flex-wrap items-center gap-2 text-[0.6rem] font-mono text-gray-400">
                             <span>Country: {risk.profile.lastCountry || '—'}</span>
                             <span>TZ: {risk.profile.lastTimezone || '—'}</span>
                             <span>Subnet: {risk.profile.lastIpSubnet || '—'}</span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setFraudFocusUserId(selectedUserDetail.user.id);
+                                setTab('fraud');
+                              }}
+                              className="px-2 py-0.5 rounded bg-[#eb008b]/15 border border-[#eb008b]/30 text-[#eb008b] font-sans font-extrabold uppercase hover:bg-[#eb008b]/25"
+                            >
+                              Investigate →
+                            </button>
                           </div>
                         </div>
 
                         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                           <div className="bg-black/40 border border-white/10 rounded-lg p-2.5">
-                            <span className="text-[0.55rem] uppercase text-gray-400 block">Known IPs</span>
-                            <span className="text-sm font-extrabold font-mono tabular-nums text-white">
+                            <span className="text-[0.55rem] uppercase text-gray-400 inline-flex items-center gap-1">
+                              <span>Known IPs</span>
+                              <InfoHint label="Known IPs info" text="Distinct hashed/observed IP addresses recorded for this account." />
+                            </span>
+                            <span className="text-sm font-extrabold font-mono tabular-nums text-white block">
                               {risk.counters.knownIps}
                             </span>
                           </div>
                           <div className="bg-black/40 border border-white/10 rounded-lg p-2.5">
-                            <span className="text-[0.55rem] uppercase text-gray-400 block">Devices</span>
-                            <span className="text-sm font-extrabold font-mono tabular-nums text-white">
+                            <span className="text-[0.55rem] uppercase text-gray-400 inline-flex items-center gap-1">
+                              <span>Devices</span>
+                              <InfoHint label="Devices info" text="Distinct browser/device fingerprint hashes linked to this user's sessions." />
+                            </span>
+                            <span className="text-sm font-extrabold font-mono tabular-nums text-white block">
                               {risk.counters.knownDevices}
                             </span>
                           </div>
                           <div className="bg-black/40 border border-white/10 rounded-lg p-2.5">
-                            <span className="text-[0.55rem] uppercase text-gray-400 block">Matched Accts</span>
+                            <span className="text-[0.55rem] uppercase text-gray-400 inline-flex items-center gap-1">
+                              <span>Matched Accts</span>
+                              <InfoHint label="Matched accounts info" text="Other platform accounts sharing at least one IP, subnet, or device fingerprint with this user." />
+                            </span>
                             <span
-                              className={`text-sm font-extrabold font-mono tabular-nums ${
+                              className={`text-sm font-extrabold font-mono tabular-nums block ${
                                 risk.counters.matchedAccounts > 0 ? 'text-amber-300' : 'text-white'
                               }`}
                             >
@@ -1923,9 +2132,12 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
                             </span>
                           </div>
                           <div className="bg-black/40 border border-white/10 rounded-lg p-2.5">
-                            <span className="text-[0.55rem] uppercase text-gray-400 block">Active Signals</span>
+                            <span className="text-[0.55rem] uppercase text-gray-400 inline-flex items-center gap-1">
+                              <span>Active Signals</span>
+                              <InfoHint label="Active Signals info" text="Unresolved automated fraud or velocity flags contributing to this account's Risk Score." />
+                            </span>
                             <span
-                              className={`text-sm font-extrabold font-mono tabular-nums ${
+                              className={`text-sm font-extrabold font-mono tabular-nums block ${
                                 risk.counters.activeSignals > 0 ? 'text-[#eb008b]' : 'text-white'
                               }`}
                             >
@@ -1936,6 +2148,15 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
 
                         {/* Staff Risk Controls */}
                         <div className="space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[0.6rem] uppercase font-bold text-gray-400 inline-flex items-center gap-1">
+                              <span>Risk Actions</span>
+                              <InfoHint
+                                label="User Risk Actions info"
+                                text="Clear Signals resets unresolved flags to Clear; Watchlist marks for monitoring; Hold Payouts blocks cashouts while letting the account earn; Block Account suspends login and access."
+                              />
+                            </span>
+                          </div>
                           <input
                             value={riskActionReason}
                             onChange={(e) => setRiskActionReason(e.target.value)}
@@ -2109,7 +2330,13 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
                   {/* Boost Override (Platform Sync by Default) */}
                   <div className="glass-card p-4 rounded-xl space-y-3">
                     <div className="flex justify-between items-center gap-2">
-                      <span className="text-xs font-extrabold uppercase text-[#00d4ff]">User Boost %</span>
+                      <span className="text-xs font-extrabold uppercase text-[#00d4ff] inline-flex items-center gap-1.5">
+                        <span>User Boost %</span>
+                        <InfoHint
+                          label="Per-user Boost % override info"
+                          text="Overrides the platform Base Boost % specifically for this user (for VIP rewards or support compensation). Still respects Max Total Boost % ceiling."
+                        />
+                      </span>
                       <div className="flex items-center gap-2">
                         <span
                           className={`text-[0.6rem] font-extrabold uppercase px-2 py-0.5 rounded ${
@@ -2184,8 +2411,12 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
 
                   {/* Per-User Feature Overrides (Platform Sync by Default) */}
                   <div className="glass-card p-4 rounded-xl space-y-2">
-                    <span className="text-xs font-extrabold uppercase text-[#00d4ff] block mb-2">
-                      Feature Access (Platform Sync by Default)
+                    <span className="text-xs font-extrabold uppercase text-[#00d4ff] inline-flex items-center gap-1.5 mb-2">
+                      <span>Feature Access (Platform Sync by Default)</span>
+                      <InfoHint
+                        label="Per-user Feature Access info"
+                        text="Overrides Global/Platform feature gates just for this account. Platform Sync follows normal platform rules; Disabled shows a Lock Message; Hidden removes the tab/tool."
+                      />
                     </span>
                     <div className="space-y-1.5 max-h-64 overflow-y-auto">
                       {Object.entries(selectedUserDetail.config.annotated.displaySettings).map(([key, info]: [string, any]) => {
@@ -2246,7 +2477,13 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
                   {/* Manual Ledger Adjustment */}
                   <div className="glass-card p-4 rounded-xl space-y-2.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-xs font-extrabold uppercase text-[#00d4ff] block">Manual Balance Adjustment</span>
+                      <span className="text-xs font-extrabold uppercase text-[#00d4ff] inline-flex items-center gap-1.5">
+                        <span>Manual Balance Adjustment</span>
+                        <InfoHint
+                          label="Manual Balance Adjustment info"
+                          text="Posts a double-entry ledger transaction between the selected treasury pool and the user's balance. Positive credits (+500) debit the chosen pool; negative debits (-200) refund back to that pool."
+                        />
+                      </span>
                       <span className="text-[0.65rem] font-mono text-gray-400">
                         {(() => {
                           const poolNames: Record<FinancePoolKey, string> = {
@@ -2312,11 +2549,31 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
           </div>
         )}
 
+        {/* TAB: FRAUD & INVESTIGATIONS */}
+        {tab === 'fraud' && (
+          <FraudInvestigationsPanel
+            platformId={selectedPlatform}
+            initialFocusUserId={fraudFocusUserId}
+            onClearFocusUser={() => setFraudFocusUserId(null)}
+            onOpenUser={(userId) => {
+              setTab('users');
+              inspectUser(userId);
+            }}
+            onNotify={onNotify}
+          />
+        )}
+
         {/* TAB 4: PAYOUT QUEUE */}
         {tab === 'payouts' && (
           <div className="glass-card-purple p-5 rounded-2xl space-y-3">
             <div className="flex justify-between items-center">
-              <h3 className="text-sm font-extrabold uppercase text-[#00d4ff]">Payout Review Queue</h3>
+              <h3 className="text-sm font-extrabold uppercase text-[#00d4ff] inline-flex items-center gap-1.5">
+                <span>Payout Review Queue</span>
+                <InfoHint
+                  label="Payout Review Queue info"
+                  text="Requests move funds from Users into Cashout escrow. Approve clears compliance review; Mark Paid settles escrow after sending external funds; Reject & Refund returns points to the user's balance."
+                />
+              </h3>
               <button
                 onClick={() => dataService.getAdminPayouts(selectedPlatform).then(setPayouts)}
                 className="glass-card p-2 rounded-lg text-gray-300"
@@ -2344,6 +2601,18 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
                           <span className="px-2 py-0.5 rounded border bg-red-500/15 border-red-500/30 text-red-300 text-[0.55rem] font-extrabold uppercase">
                             Risk Hold
                           </span>
+                        )}
+                        {p.user_id && ((p.risk_score ?? 0) > 0 || p.payout_hold || p.risk_status !== 'clear') && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setFraudFocusUserId(p.user_id!);
+                              setTab('fraud');
+                            }}
+                            className="px-2 py-0.5 rounded border bg-[#eb008b]/15 border-[#eb008b]/30 text-[#eb008b] text-[0.55rem] font-extrabold uppercase hover:bg-[#eb008b]/25"
+                          >
+                            Investigate →
+                          </button>
                         )}
                       </div>
                       <span className="text-gray-400 block">
@@ -2424,7 +2693,13 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
         {/* TAB 6: AUDIT LOGS */}
         {tab === 'audit' && (
           <div className="glass-card-purple p-5 rounded-2xl space-y-3">
-            <h3 className="text-sm font-extrabold uppercase text-[#00d4ff]">Immutable Staff Audit Trail</h3>
+            <h3 className="text-sm font-extrabold uppercase text-[#00d4ff] inline-flex items-center gap-1.5">
+              <span>Immutable Staff Audit Trail</span>
+              <InfoHint
+                label="Immutable Staff Audit Trail info"
+                text="Append-only security log recording every admin configuration save, treasury move, user risk verdict, payout decision, and moderation change."
+              />
+            </h3>
             <div className="space-y-2 max-h-[450px] overflow-y-auto">
               {auditLogs.map((log) => (
                 <div key={log.id} className="glass-card p-3 rounded-xl text-xs flex justify-between gap-4">

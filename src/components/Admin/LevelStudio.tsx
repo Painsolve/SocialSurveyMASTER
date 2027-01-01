@@ -10,6 +10,7 @@ import type {
 } from '../../types';
 import FloatingSaveBar from '../FloatingSaveBar';
 import MobileTileDropdown from '../Common/MobileTileDropdown';
+import InfoHint from './InfoHint';
 import NumericInput, { NumericScopeProvider, useNumericValidationScope } from './NumericInput';
 
 interface LevelStudioProps {
@@ -40,6 +41,7 @@ interface EditableLevel {
     type: LevelRewardType;
     amount: number;
     perkId?: string;
+    dropTableKey?: string;
     title: string;
     grantMode: LevelRewardGrantMode;
   }>;
@@ -170,6 +172,9 @@ export default function LevelStudio({ selectedPlatform, onNotify }: LevelStudioP
 
   const [availableFeatures, setAvailableFeatures] = useState<string[]>([]);
   const [availablePerks, setAvailablePerks] = useState<AdminLevelsSnapshot['availablePerks']>([]);
+  const [availableDropTables, setAvailableDropTables] = useState<
+    Array<{ key: string; label: string; enabled: boolean }>
+  >([{ key: 'default', label: 'Mystery Chest', enabled: true }]);
 
   const [savedConfig, setSavedConfig] = useState({
     isEnabled: true,
@@ -207,6 +212,11 @@ export default function LevelStudio({ selectedPlatform, onNotify }: LevelStudioP
     setVisibleBonusKeysByLevel(bonusMap);
     setAvailableFeatures(snap.availableFeatures ?? []);
     setAvailablePerks(snap.availablePerks ?? []);
+    setAvailableDropTables(
+      snap.availableDropTables && snap.availableDropTables.length > 0
+        ? snap.availableDropTables
+        : [{ key: 'default', label: 'Mystery Chest', enabled: true }]
+    );
     setLevelResetTick((t) => t + 1);
   };
 
@@ -564,8 +574,12 @@ export default function LevelStudio({ selectedPlatform, onNotify }: LevelStudioP
               onChange={(e) => setIsEnabled(e.target.checked)}
               className="accent-[#00ff88]"
             />
-            <span className="text-xs font-extrabold uppercase text-white">
+            <span className="text-xs font-extrabold uppercase text-white inline-flex items-center gap-1">
               {isEnabled ? 'Progression Active' : 'Progression Paused'}
+              <InfoHint
+                label="Level Progression Engine"
+                text="When paused, level bars, passive level rate bonuses, and Milestone Pass unlocks are suspended on this platform without deleting user XP."
+              />
             </span>
           </label>
         </div>
@@ -573,8 +587,12 @@ export default function LevelStudio({ selectedPlatform, onNotify }: LevelStudioP
         {/* Base XP + Merged Multiplier & Quick-Pick Presets */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
           <div className="bg-black/40 border border-white/10 rounded-xl p-3.5 space-y-1.5">
-            <label className="text-[0.6rem] font-extrabold uppercase tracking-wider text-gray-400 block">
+            <label className="text-[0.6rem] font-extrabold uppercase tracking-wider text-gray-400 flex items-center gap-1">
               Base XP (Level 1 &rarr; 2)
+              <InfoHint
+                label="Base XP Step"
+                text="Cumulative XP needed to advance from Level 1 to Level 2. Every subsequent level multiplies this step by the Difficulty Multiplier below."
+              />
             </label>
             <NumericInput
               min={25}
@@ -590,8 +608,12 @@ export default function LevelStudio({ selectedPlatform, onNotify }: LevelStudioP
 
           <div className="lg:col-span-2 bg-black/40 border border-white/10 rounded-xl p-3.5 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <label className="text-[0.6rem] font-extrabold uppercase tracking-wider text-gray-400">
+              <label className="text-[0.6rem] font-extrabold uppercase tracking-wider text-gray-400 flex items-center gap-1">
                 Difficulty Multiplier Per Level &amp; Curve Presets
+                <InfoHint
+                  label="Exponential Growth Factor"
+                  text="Multiplies the XP step size on each higher level (1.0x = flat steps; 1.35x = balanced RPG curve). Rounded to nearest 25 XP."
+                />
               </label>
               <span className="text-[0.6rem] text-gray-500 font-mono tabular-nums">
                 Current: {curveGrowthFactor.toFixed(2)}x per level
@@ -951,8 +973,12 @@ export default function LevelStudio({ selectedPlatform, onNotify }: LevelStudioP
                 return (
                   <div className="flex-1 min-w-[160px]">
                     <div className="flex items-center justify-between gap-2 mb-1">
-                      <label className="text-[0.58rem] font-extrabold uppercase text-gray-400">
+                      <label className="text-[0.58rem] font-extrabold uppercase text-gray-400 flex items-center gap-1">
                         Tier / Rank Title
+                        <InfoHint
+                          label="Rank Title Inheritance"
+                          text="Optional display rank shown on badges & profiles. Leaving it blank automatically inherits the nearest lower level's title."
+                        />
                       </label>
                       {inherited && isOverriding && !isLockedLevelOne && (
                         <button
@@ -985,10 +1011,16 @@ export default function LevelStudio({ selectedPlatform, onNotify }: LevelStudioP
               })()}
 
               <div className="w-48">
-                <label className="text-[0.58rem] font-extrabold uppercase text-gray-400 block mb-1">
+                <label className="text-[0.58rem] font-extrabold uppercase text-gray-400 flex items-center gap-1 mb-1">
                   {isLockedLevelOne
                     ? 'XP Required (Fixed)'
                     : `Custom XP (Curve: ${(thresholdsMap.get(selectedLevel.levelNumber) ?? 0).toLocaleString()})`}
+                  {!isLockedLevelOne && (
+                    <InfoHint
+                      label="Custom XP Threshold"
+                      text="Overrides the formula's total cumulative XP requirement for this specific level. Must stay at least +25 XP above the previous level."
+                    />
+                  )}
                 </label>
                 <NumericInput
                   allowEmpty={true}
@@ -1059,6 +1091,10 @@ export default function LevelStudio({ selectedPlatform, onNotify }: LevelStudioP
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[0.65rem] font-extrabold uppercase tracking-wider text-[#00d4ff] flex items-center gap-1.5">
                   <Lock size={12} /> Feature Unlocks
+                  <InfoHint
+                    label="Level-Gated Feature Unlocks"
+                    text="Locks selected features until the user reaches this level. Disabled Overlay shows a teaser lock prompt; Hidden conceals the feature completely."
+                  />
                 </span>
                 <button
                   type="button"
@@ -1153,6 +1189,10 @@ export default function LevelStudio({ selectedPlatform, onNotify }: LevelStudioP
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[0.65rem] font-extrabold uppercase tracking-wider text-[#eb008b] flex items-center gap-1.5">
                   <Gift size={12} /> Rewards
+                  <InfoHint
+                    label="Milestone Level Rewards"
+                    text="Pays P, bonus XP, or grants a Linked Perk upon reaching this level. Manual Claim lets users claim from Milestone Pass; Auto-Grant credits automatically on level-up."
+                  />
                 </span>
                 <button
                   type="button"
@@ -1211,6 +1251,10 @@ export default function LevelStudio({ selectedPlatform, onNotify }: LevelStudioP
                                       ...item,
                                       type: rType,
                                       perkId: rType === 'perk' ? item.perkId ?? availablePerks[0]?.id : undefined,
+                                      dropTableKey:
+                                        rType === 'drop'
+                                          ? item.dropTableKey ?? availableDropTables[0]?.key ?? 'default'
+                                          : undefined,
                                     }
                                   : item
                               ),
@@ -1221,6 +1265,7 @@ export default function LevelStudio({ selectedPlatform, onNotify }: LevelStudioP
                           <option value="currency">Reward Points (P)</option>
                           <option value="xp">Bonus XP</option>
                           <option value="perk">Linked Perk</option>
+                          <option value="drop">Mystery Chest (Drop)</option>
                         </select>
 
                         {rw.type === 'perk' ? (
@@ -1254,19 +1299,32 @@ export default function LevelStudio({ selectedPlatform, onNotify }: LevelStudioP
                           </select>
                         ) : (
                           <NumericInput
-                            min={0}
-                            label={rw.type === 'xp' ? 'Reward XP Amount' : 'Reward Coins (P)'}
+                            min={rw.type === 'drop' ? 1 : 0}
+                            label={
+                              rw.type === 'xp'
+                                ? 'Reward XP Amount'
+                                : rw.type === 'drop'
+                                  ? 'Mystery Chest Count (1–5)'
+                                  : 'Reward Coins (P)'
+                            }
                             resetToken={`${selectedPlatform}-${selectedLevel.id}-${rw.id}-${levelResetTick}`}
-                            value={rw.amount}
+                            value={rw.type === 'drop' ? Math.max(1, Math.min(5, rw.amount || 1)) : rw.amount}
                             onChangeValue={(amount) => {
                               updateLevel(selectedLevel.id, (prev) => ({
                                 ...prev,
                                 rewards: prev.rewards.map((item, idx) =>
-                                  idx === rIdx ? { ...item, amount } : item
+                                  idx === rIdx
+                                    ? {
+                                        ...item,
+                                        amount: rw.type === 'drop' ? Math.max(1, Math.min(5, amount || 1)) : amount,
+                                      }
+                                    : item
                                 ),
                               }));
                             }}
-                            placeholder={rw.type === 'xp' ? 'XP amount' : 'P amount'}
+                            placeholder={
+                              rw.type === 'xp' ? 'XP amount' : rw.type === 'drop' ? 'Chests (1–5)' : 'P amount'
+                            }
                             className="bg-black/50 border border-white/10 rounded px-2 py-1 text-xs font-mono tabular-nums text-white outline-none"
                           />
                         )}
@@ -1276,6 +1334,51 @@ export default function LevelStudio({ selectedPlatform, onNotify }: LevelStudioP
                         <p className="text-[0.6rem] text-gray-400">
                           Linked perks come from Perks &amp; Missions and credit that perk&apos;s P &amp; XP payout.
                         </p>
+                      )}
+                      {rw.type === 'drop' && (
+                        <div className="space-y-1.5">
+                          <label className="block">
+                            <span className="text-[0.58rem] uppercase text-gray-400 inline-flex items-center gap-1 mb-1">
+                              <span>Chest / Drop Table</span>
+                              <InfoHint
+                                label="Level Drop Table info"
+                                text="Choose which configured drop table chest to issue at this level (e.g., Mystery Chest, Points Crate, or XP Capsule). Edit tables in Social & Guardrails → Mystery / Chance Reward Drops."
+                              />
+                            </span>
+                            <select
+                              value={rw.dropTableKey ?? 'default'}
+                              onChange={(e) => {
+                                const nextKey = e.target.value;
+                                const found = availableDropTables.find((t) => t.key === nextKey);
+                                updateLevel(selectedLevel.id, (prev) => ({
+                                  ...prev,
+                                  rewards: prev.rewards.map((item, idx) =>
+                                    idx === rIdx
+                                      ? {
+                                          ...item,
+                                          dropTableKey: nextKey,
+                                          title:
+                                            found && (!item.title || item.title === 'Mystery Chest' || availableDropTables.some((t) => t.label === item.title))
+                                              ? found.label
+                                              : item.title,
+                                        }
+                                      : item
+                                  ),
+                                }));
+                              }}
+                              className="w-full bg-black/70 border border-white/15 rounded px-2 py-1 text-[0.65rem] text-white outline-none"
+                            >
+                              {availableDropTables.map((t) => (
+                                <option key={t.key} value={t.key}>
+                                  {t.label} ({t.key}){!t.enabled ? ' — Off' : ''}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <p className="text-[0.6rem] text-[#eb008b]">
+                            Grants 1–5 sealed chests from the selected drop table (configured in Social &amp; Guardrails).
+                          </p>
+                        </div>
                       )}
 
                       <select
@@ -1309,22 +1412,28 @@ export default function LevelStudio({ selectedPlatform, onNotify }: LevelStudioP
               return (
                 <div className="bg-black/35 border border-white/10 rounded-xl p-3.5 space-y-3">
                   <div className="flex items-center justify-between gap-2">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setPassiveCollapsedByLevel((prev) => ({
-                          ...prev,
-                          [selectedLevel.id]: !isCollapsed,
-                        }))
-                      }
-                      className="text-[0.65rem] font-extrabold uppercase tracking-wider text-[#00ff88] flex items-center gap-1.5 text-left"
-                    >
-                      <Sliders size={12} /> Passive Rate Bonuses
-                      {activeKeys.length > 0 && (
-                        <span className="text-[0.58rem] text-gray-400 font-mono">({activeKeys.length})</span>
-                      )}
-                      {isCollapsed ? <ChevronDown size={12} /> : <ChevronUp size={12} />}
-                    </button>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPassiveCollapsedByLevel((prev) => ({
+                            ...prev,
+                            [selectedLevel.id]: !isCollapsed,
+                          }))
+                        }
+                        className="text-[0.65rem] font-extrabold uppercase tracking-wider text-[#00ff88] flex items-center gap-1.5 text-left"
+                      >
+                        <Sliders size={12} /> Passive Rate Bonuses
+                        {activeKeys.length > 0 && (
+                          <span className="text-[0.58rem] text-gray-400 font-mono">({activeKeys.length})</span>
+                        )}
+                        {isCollapsed ? <ChevronDown size={12} /> : <ChevronUp size={12} />}
+                      </button>
+                      <InfoHint
+                        label="Cumulative Passive Bonuses"
+                        text="Permanent rate bonuses unlocked at this level that stack across levels (up to platform Social Guardrail ceilings). Min Cashout Discount lowers the P threshold required to withdraw."
+                      />
+                    </div>
 
                     <button
                       type="button"

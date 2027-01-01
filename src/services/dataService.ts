@@ -29,13 +29,18 @@ import type {
   DisplaySettings,
   FinanceCategory,
   FinancePoolKey,
+  FraudCaseDetail,
+  FraudOverviewResponse,
+  FraudPolicyConfig,
+  BulkFraudAction,
   GlobalAnalyticsSnapshot,
   InternalSurveyDetail,
   InternalSurveyStepCheckResult,
   InternalSurveySubmitResult,
   InternalSurveySummary,
-  LeaderboardResponse,
+  LeaderboardPeriod,
   LedgerEntry,
+  TieredLeaderboardResponse,
   LevelDefinition,
   OnboardingFundingSource,
   PayoutRecord,
@@ -480,6 +485,7 @@ class DataService {
   async updateProfile(input: {
     location?: string;
     demographics?: Partial<StructuredDemographics>;
+    activityFeedOptOut?: boolean;
   }): Promise<UserProfile> {
     return this.request<UserProfile>(
       this.apiBase,
@@ -538,6 +544,8 @@ class DataService {
     removedPerkId: string;
     creditedReward: number;
     creditedExp: number;
+    grantedDropsCount?: number;
+    dropTableKey?: string | null;
     balance: number;
     xp: number;
     level: number;
@@ -551,8 +559,25 @@ class DataService {
     );
   }
 
-  async getLeaderboard(): Promise<LeaderboardResponse> {
-    return this.request<LeaderboardResponse>(this.apiBase, '/v1/leaderboard', {}, this.userToken, 'ss');
+  async getLeaderboard(period?: LeaderboardPeriod): Promise<TieredLeaderboardResponse> {
+    const query = period ? `?period=${encodeURIComponent(period)}` : '';
+    return this.request<TieredLeaderboardResponse>(
+      this.apiBase,
+      `/v1/leaderboard${query}`,
+      {},
+      this.userToken,
+      'ss'
+    );
+  }
+
+  async getActivityFeed(): Promise<import('../types').ActivityFeedResponse> {
+    return this.request<import('../types').ActivityFeedResponse>(
+      this.apiBase,
+      '/v1/activity-feed',
+      {},
+      this.userToken,
+      'ss'
+    );
   }
 
   async getArenaHallOfFame(): Promise<import('../types').ArenaHallOfFameResponse> {
@@ -903,11 +928,19 @@ class DataService {
     );
   }
 
-  async getGlobalConfig(): Promise<{ features: DisplaySettings; rates: PlatformRates & { defaultBoostPct: number; boostSchedule?: any } }> {
+  async getGlobalConfig(): Promise<{
+    features: DisplaySettings;
+    rates: PlatformRates & { defaultBoostPct: number; boostSchedule?: any };
+    social?: import('../types').SocialEconomyConfig;
+  }> {
     return this.request(this.adminApiBase, '/v1/admin/configs/global', {}, this.staffToken);
   }
 
-  async updateGlobalConfig(input: { features?: DisplaySettings; rates?: unknown }): Promise<any> {
+  async updateGlobalConfig(input: {
+    features?: DisplaySettings;
+    rates?: unknown;
+    social?: import('../types').SocialEconomyConfig;
+  }): Promise<any> {
     return this.request(
       this.adminApiBase,
       '/v1/admin/configs/global',
@@ -922,7 +955,11 @@ class DataService {
 
   async updatePlatformConfig(
     platformId: string,
-    input: { features?: Record<string, unknown>; rates?: Record<string, unknown> }
+    input: {
+      features?: Record<string, unknown>;
+      rates?: Record<string, unknown>;
+      social?: Record<string, unknown>;
+    }
   ): Promise<any> {
     return this.request(
       this.adminApiBase,
@@ -977,6 +1014,48 @@ class DataService {
       this.adminApiBase,
       `/v1/admin/${platformId}/users/${userId}/risk`,
       { method: 'PATCH', body: JSON.stringify({ action, reason }) },
+      this.staffToken
+    );
+  }
+
+  async getFraudOverview(platformId: string): Promise<FraudOverviewResponse> {
+    return this.request<FraudOverviewResponse>(
+      this.adminApiBase,
+      `/v1/admin/${encodeURIComponent(platformId)}/fraud/overview`,
+      {},
+      this.staffToken
+    );
+  }
+
+  async getFraudCaseDetail(platformId: string, userId: string): Promise<FraudCaseDetail> {
+    return this.request<FraudCaseDetail>(
+      this.adminApiBase,
+      `/v1/admin/${encodeURIComponent(platformId)}/fraud/cases/${encodeURIComponent(userId)}`,
+      {},
+      this.staffToken
+    );
+  }
+
+  async updateFraudPolicy(
+    platformId: string,
+    patch: Partial<FraudPolicyConfig>
+  ): Promise<FraudPolicyConfig> {
+    return this.request<FraudPolicyConfig>(
+      this.adminApiBase,
+      `/v1/admin/${encodeURIComponent(platformId)}/fraud/policy`,
+      { method: 'PUT', body: JSON.stringify(patch) },
+      this.staffToken
+    );
+  }
+
+  async applyBulkFraudAction(
+    platformId: string,
+    input: { userIds: string[]; action: BulkFraudAction; reason?: string }
+  ): Promise<{ affectedCount: number; action: BulkFraudAction }> {
+    return this.request<{ affectedCount: number; action: BulkFraudAction }>(
+      this.adminApiBase,
+      `/v1/admin/${encodeURIComponent(platformId)}/fraud/bulk-action`,
+      { method: 'POST', body: JSON.stringify(input) },
       this.staffToken
     );
   }
@@ -1813,6 +1892,207 @@ class DataService {
       this.staffToken
     );
   }
+
+  async getDrops(): Promise<import('../types').UserDropsSummary> {
+    return this.request<import('../types').UserDropsSummary>(
+      this.apiBase,
+      '/v1/drops',
+      {},
+      this.userToken,
+      'ss'
+    );
+  }
+
+  async openDrop(grantId: string): Promise<{
+    grant: import('../types').DropGrant;
+    rollResult: import('../types').DropRollResult;
+    alreadyOpened: boolean;
+    user: UserProfile | null;
+    summary: import('../types').UserDropsSummary;
+  }> {
+    return this.request(
+      this.apiBase,
+      `/v1/drops/${encodeURIComponent(grantId)}/open`,
+      { method: 'POST' },
+      this.userToken,
+      'ss'
+    );
+  }
+
+  async activateDropBoost(itemId: string): Promise<{
+    item: import('../types').UserInventoryItem;
+    user: UserProfile | null;
+    summary: import('../types').UserDropsSummary;
+  }> {
+    return this.request(
+      this.apiBase,
+      `/v1/drops/inventory/${encodeURIComponent(itemId)}/activate-boost`,
+      { method: 'POST' },
+      this.userToken,
+      'ss'
+    );
+  }
+
+  async getAdminDropAudit(
+    platformId: string,
+    limit = 50
+  ): Promise<{
+    poolKey: 'perks' | 'reserve';
+    poolBalanceP: number;
+    poolFloorP: number;
+    pausedBelowFloor: boolean;
+    recentBreachCount: number;
+    logs: import('../types').DropAuditLogEntry[];
+  }> {
+    return this.request(
+      this.adminApiBase,
+      `/v1/admin/${encodeURIComponent(platformId)}/drops/audit?limit=${encodeURIComponent(String(limit))}`,
+      { method: 'GET' },
+      this.staffToken
+    );
+  }
+
+  async grantAdminDrop(
+    platformId: string,
+    input: { userIdentifier: string; quantity?: number; note?: string; tableKey?: string }
+  ): Promise<{ userId: string; username: string; grantedCount: number; grantIds: string[] }> {
+    return this.request(
+      this.adminApiBase,
+      `/v1/admin/${encodeURIComponent(platformId)}/drops/grant`,
+      { method: 'POST', body: JSON.stringify(input) },
+      this.staffToken
+    );
+  }
+
+  async getCommunitySurveys(): Promise<{
+    surveys: import('../types').CommunitySurveySummary[];
+    hostQuota: import('../types').CommunitySurveyHostQuota;
+    handleDisplayMode: 'masked' | 'public_username';
+  }> {
+    return this.request(
+      this.apiBase,
+      '/v1/community-surveys',
+      { method: 'GET' },
+      this.userToken,
+      'ss'
+    );
+  }
+
+  async getMyCommunitySurveys(): Promise<{
+    surveys: import('../types').CommunitySurveyMine[];
+  }> {
+    return this.request(
+      this.apiBase,
+      '/v1/community-surveys/mine',
+      { method: 'GET' },
+      this.userToken,
+      'ss'
+    );
+  }
+
+  async getCommunitySurveyDetail(surveyId: string): Promise<{
+    survey: import('../types').CommunitySurveyDetail;
+  }> {
+    return this.request(
+      this.apiBase,
+      `/v1/community-surveys/${encodeURIComponent(surveyId)}`,
+      { method: 'GET' },
+      this.userToken,
+      'ss'
+    );
+  }
+
+  async createCommunitySurvey(input: {
+    title: string;
+    description: string;
+    isBoosted: boolean;
+    quota?: number | null;
+    questions: import('../types').CommunitySurveyQuestionInput[];
+  }): Promise<{
+    survey: import('../types').CommunitySurveyMine;
+    hostQuota: import('../types').CommunitySurveyHostQuota;
+    user: UserProfile | null;
+  }> {
+    return this.request(
+      this.apiBase,
+      '/v1/community-surveys',
+      { method: 'POST', body: JSON.stringify(input) },
+      this.userToken,
+      'ss'
+    );
+  }
+
+  async submitCommunitySurvey(
+    surveyId: string,
+    answers: Record<string, string>
+  ): Promise<{
+    submitted: boolean;
+    xpAwarded: number;
+    silent: boolean;
+    capped: boolean;
+    message: string;
+    user: UserProfile | null;
+  }> {
+    return this.request(
+      this.apiBase,
+      `/v1/community-surveys/${encodeURIComponent(surveyId)}/submit`,
+      { method: 'POST', body: JSON.stringify({ answers }) },
+      this.userToken,
+      'ss'
+    );
+  }
+
+  async flagCommunitySurvey(
+    surveyId: string,
+    reason: import('../types').CommunitySurveyFlagReason,
+    details = ''
+  ): Promise<{ flagged: boolean; autoHidden: boolean; flagCount: number }> {
+    return this.request(
+      this.apiBase,
+      `/v1/community-surveys/${encodeURIComponent(surveyId)}/flag`,
+      { method: 'POST', body: JSON.stringify({ reason, details }) },
+      this.userToken,
+      'ss'
+    );
+  }
+
+  async archiveCommunitySurvey(surveyId: string): Promise<{ archived: boolean }> {
+    return this.request(
+      this.apiBase,
+      `/v1/community-surveys/${encodeURIComponent(surveyId)}`,
+      { method: 'DELETE' },
+      this.userToken,
+      'ss'
+    );
+  }
+
+  async getAdminCommunitySurveys(
+    platformId: string,
+    status?: string
+  ): Promise<{ surveys: import('../types').AdminCommunitySurvey[] }> {
+    const qs = status && status !== 'all' ? `?status=${encodeURIComponent(status)}` : '';
+    return this.request(
+      this.adminApiBase,
+      `/v1/admin/${encodeURIComponent(platformId)}/community-surveys${qs}`,
+      { method: 'GET' },
+      this.staffToken
+    );
+  }
+
+  async moderateAdminCommunitySurvey(
+    platformId: string,
+    surveyId: string,
+    action: 'approve' | 'restore' | 'hide' | 'remove',
+    note = ''
+  ): Promise<{ survey: import('../types').AdminCommunitySurvey }> {
+    return this.request(
+      this.adminApiBase,
+      `/v1/admin/${encodeURIComponent(platformId)}/community-surveys/${encodeURIComponent(surveyId)}/moderate`,
+      { method: 'POST', body: JSON.stringify({ action, note }) },
+      this.staffToken
+    );
+  }
 }
+
 
 export const dataService = new DataService();

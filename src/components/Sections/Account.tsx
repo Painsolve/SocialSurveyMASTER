@@ -12,6 +12,7 @@ import {
   Calendar,
   Globe,
   Sparkles,
+  Shield,
 } from 'lucide-react';
 import { ApiError, dataService, UserProfile } from '../../services/dataService';
 import type { LedgerEntry } from '../../types';
@@ -130,6 +131,7 @@ export default function Account({ user, isActive = true, onUserUpdated, onNotify
   const [savedSnapshot, setSavedSnapshot] = useState('');
 
   const [saving, setSaving] = useState(false);
+  const [updatingFeedPrivacy, setUpdatingFeedPrivacy] = useState(false);
   const [ledger, setLedger] = useState<LedgerEntry[]>([]);
 
   const serializeProfileFields = (fields: {
@@ -284,6 +286,33 @@ export default function Account({ user, isActive = true, onUserUpdated, onNotify
   const handleCancel = () => {
     syncFormFromUser(user);
     setEditing(false);
+  };
+
+  const handleToggleActivityFeedVisibility = async (showInFeed: boolean) => {
+    if (updatingFeedPrivacy) return;
+    setUpdatingFeedPrivacy(true);
+    try {
+      const updated = await dataService.updateProfile({
+        activityFeedOptOut: !showInFeed,
+      });
+      onUserUpdated(updated);
+      onNotify(
+        showInFeed
+          ? 'Your eligible wins can now appear in the Live Wins ticker.'
+          : 'You opted out of the Live Wins ticker. Past and future events are hidden immediately.',
+        'success'
+      );
+    } catch (err) {
+      if (
+        err instanceof ApiError &&
+        (err.code === 'ACCOUNT_INACTIVE' || err.code === 'INVALID_TOKEN' || err.status === 401)
+      ) {
+        return;
+      }
+      onNotify(err instanceof Error ? err.message : 'Failed to update privacy preference.', 'error');
+    } finally {
+      setUpdatingFeedPrivacy(false);
+    }
   };
 
   return (
@@ -696,6 +725,30 @@ export default function Account({ user, isActive = true, onUserUpdated, onNotify
               )}
             </div>
           </div>
+        </section>
+
+        <hr className="border-white/5" />
+
+        <section>
+          <div className="flex items-center gap-2 mb-3">
+            <Shield size={15} className="text-[#00d4ff]" />
+            <h3 className="text-[#00d4ff] text-[0.8rem] font-extrabold uppercase">Privacy</h3>
+          </div>
+          <label className="glass-card p-3.5 sm:p-4 rounded-xl sm:rounded-2xl flex items-start justify-between gap-4 cursor-pointer">
+            <div className="min-w-0">
+              <span className="text-sm font-bold text-white block">Show my wins in Live Wins ticker</span>
+              <span className="text-xs text-gray-400 mt-0.5 block leading-relaxed">
+                Eligible survey milestones, Arena win streaks, podium finishes, and paid cashouts appear on the home ticker. Opting out immediately hides both your past and future events.
+              </span>
+            </div>
+            <input
+              type="checkbox"
+              checked={!Boolean(user.activityFeedOptOut)}
+              disabled={updatingFeedPrivacy}
+              onChange={(e) => handleToggleActivityFeedVisibility(e.target.checked)}
+              className="mt-1 w-5 h-5 accent-[#00d4ff] shrink-0 cursor-pointer disabled:opacity-50"
+            />
+          </label>
         </section>
 
         {ledger.length > 0 && (

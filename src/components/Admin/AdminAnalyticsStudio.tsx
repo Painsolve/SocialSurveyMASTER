@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { BarChart3, Globe, Layers, RefreshCw, ShieldAlert, Swords, TrendingUp, Users } from 'lucide-react';
 import { dataService } from '../../services/dataService';
+import InfoHint from './InfoHint';
 import type {
   AnalyticsTimeframe,
   GlobalAnalyticsSnapshot,
@@ -134,33 +135,39 @@ export default function AdminAnalyticsStudio({
           <div className="flex flex-wrap items-center gap-2">
             {/* Scope Toggle (Super Admin Only) */}
             {isSuperAdmin && (
-              <div
-                role="tablist"
-                aria-label="Analytics scope"
-                className="inline-flex items-center gap-1 p-1 bg-black/50 border border-white/10 rounded-xl"
-              >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={scope === 'global'}
-                  onClick={() => setScope('global')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap ${
-                    scope === 'global' ? 'bg-[#00d4ff] text-black' : 'text-gray-300 hover:text-white'
-                  }`}
+              <div className="flex items-center gap-1.5">
+                <InfoHint
+                  label="Analytics Scope"
+                  text="Global aggregates metrics across every tenant platform; Platform isolates users, revenue, surveys, and treasury reserve for the selected site."
+                />
+                <div
+                  role="tablist"
+                  aria-label="Analytics scope"
+                  className="inline-flex items-center gap-1 p-1 bg-black/50 border border-white/10 rounded-xl"
                 >
-                  <Globe size={13} /> Global
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={scope === 'platform'}
-                  onClick={() => setScope('platform')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap ${
-                    scope === 'platform' ? 'bg-[#b500ff] text-white' : 'text-gray-300 hover:text-white'
-                  }`}
-                >
-                  <Layers size={13} /> {selectedPlatform.toUpperCase()}
-                </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={scope === 'global'}
+                    onClick={() => setScope('global')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                      scope === 'global' ? 'bg-[#00d4ff] text-black' : 'text-gray-300 hover:text-white'
+                    }`}
+                  >
+                    <Globe size={13} /> Global
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={scope === 'platform'}
+                    onClick={() => setScope('platform')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                      scope === 'platform' ? 'bg-[#b500ff] text-white' : 'text-gray-300 hover:text-white'
+                    }`}
+                  >
+                    <Layers size={13} /> {selectedPlatform.toUpperCase()}
+                  </button>
+                </div>
               </div>
             )}
 
@@ -230,6 +237,10 @@ export default function AdminAnalyticsStudio({
               <span className="text-[0.65rem] uppercase tracking-wider text-gray-400 flex items-center gap-1">
                 <Users size={11} className="text-[#00d4ff]" />
                 {scope === 'global' ? 'Global Users' : 'Platform Users'}
+                <InfoHint
+                  label="Active User Cohorts"
+                  text="DAU = unique members active in the last 24h; WAU = last 7 days; MAU = last 30 days. '+new' counts registrations inside the selected timeframe."
+                />
               </span>
               <span className="text-xl font-extrabold font-mono tabular-nums text-white block">
                 {activeData.summary.totalUsers.toLocaleString()}
@@ -252,8 +263,12 @@ export default function AdminAnalyticsStudio({
               const liveOkPct = liveAttempts > 0 ? Math.round((liveCompleted / liveAttempts) * 1000) / 10 : 0;
               return (
                 <div className="space-y-1">
-                  <span className="text-[0.65rem] uppercase tracking-wider text-gray-400 block">
+                  <span className="text-[0.65rem] uppercase tracking-wider text-gray-400 flex items-center gap-1">
                     Survey Collective
+                    <InfoHint
+                      label="Survey Collective"
+                      text="Combined live funnel across Internal Surveys and 3rd-Party CPX callbacks (excludes simulated catalog demos). ok% = Completed / Total Attempts."
+                    />
                   </span>
                   <span className="text-xl font-extrabold font-mono tabular-nums text-[#00ff88] block">
                     {liveCompleted.toLocaleString()}
@@ -271,8 +286,12 @@ export default function AdminAnalyticsStudio({
             })()}
 
             <div className="space-y-1">
-              <span className="text-[0.65rem] uppercase tracking-wider text-gray-400 block">
+              <span className="text-[0.65rem] uppercase tracking-wider text-gray-400 flex items-center gap-1">
                 Period Economy Flow
+                <InfoHint
+                  label="Period Economy Flow"
+                  text="'user' shows net P credited to users in this timeframe across surveys, boosters, and rewards. 'Platform Rev' is net margin retained from 3P callbacks and Arena rake."
+                />
               </span>
               <span className="text-xl font-extrabold font-mono tabular-nums text-[#00d4ff] block">
                 {formatP(activeData.summary.totalUserEarnedP, sym)}
@@ -284,8 +303,12 @@ export default function AdminAnalyticsStudio({
             </div>
 
             <div className="space-y-1">
-              <span className="text-[0.65rem] uppercase tracking-wider text-gray-400 block">
+              <span className="text-[0.65rem] uppercase tracking-wider text-gray-400 flex items-center gap-1">
                 {scope === 'global' ? 'Global Reserves & Payouts' : 'Treasury & Payouts'}
+                <InfoHint
+                  label="Reserves & Master Balance"
+                  text="Top figure is Available Reserve (Master Balance minus all user wallets, cashout queue, and Arena escrow). Health status compares against your warning thresholds."
+                />
               </span>
               {scope === 'global' && globalData ? (
                 <>
@@ -329,10 +352,18 @@ export default function AdminAnalyticsStudio({
                   Aggregated across Internal Surveys and 3rd-Party Partner (CPX ready).
                 </p>
               </div>
-              <span className="text-xs font-mono tabular-nums text-gray-400">
+              <span className="text-xs font-mono tabular-nums text-gray-400 inline-flex items-center gap-1 flex-wrap">
                 Active Cohort: <strong className="text-white">{activeData.summary.activeUsersInRange}</strong> users
                 {scope === 'platform' && platformData
-                  ? ` · Avg Profile ${platformData.summary.avgProfileCompletenessPct}%`
+                  ? (
+                    <>
+                      <span>· Avg Profile {platformData.summary.avgProfileCompletenessPct}%</span>
+                      <InfoHint
+                        label="Avg Profile Completeness"
+                        text="Mean percentage of demographic research fields filled across users on this platform (boosted by onboarding & profile setup)."
+                      />
+                    </>
+                  )
                   : globalData
                     ? ` · ${globalData.summary.activePlatforms}/${globalData.summary.totalPlatforms} platforms active`
                     : ''}
@@ -391,11 +422,43 @@ export default function AdminAnalyticsStudio({
                     <th className="py-2 pr-3">Survey Channel</th>
                     <th className="py-2 px-2 text-right">Attempts</th>
                     <th className="py-2 px-2 text-right">Successful</th>
-                    <th className="py-2 px-2 text-right">Screen Out</th>
-                    <th className="py-2 px-2 text-right">Quality Fail</th>
-                    <th className="py-2 px-2 text-right">Success %</th>
+                    <th className="py-2 px-2 text-right">
+                      <span className="inline-flex items-center justify-end gap-1">
+                        Screen Out
+                        <InfoHint
+                          label="Screen Out"
+                          text="Respondent failed demographic or screener targeting criteria; may still earn partial screen-out P/XP."
+                        />
+                      </span>
+                    </th>
+                    <th className="py-2 px-2 text-right">
+                      <span className="inline-flex items-center justify-end gap-1">
+                        Quality Fail
+                        <InfoHint
+                          label="Quality Fail"
+                          text="Submission rejected for failing attention traps / QC heat threshold or triggering a partner reversal."
+                        />
+                      </span>
+                    </th>
+                    <th className="py-2 px-2 text-right">
+                      <span className="inline-flex items-center justify-end gap-1">
+                        Success %
+                        <InfoHint
+                          label="Success Rate"
+                          text="Percentage of total attempts resulting in a clean paid completion."
+                        />
+                      </span>
+                    </th>
                     <th className="py-2 px-2 text-right">User Paid</th>
-                    <th className="py-2 pl-2 text-right">Platform Rev</th>
+                    <th className="py-2 pl-2 text-right">
+                      <span className="inline-flex items-center justify-end gap-1">
+                        Platform Rev
+                        <InfoHint
+                          label="Platform Revenue"
+                          text="Gross platform share earned from 3rd-party partner payouts minus user rewards credited."
+                        />
+                      </span>
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/5 font-mono tabular-nums">
@@ -436,6 +499,91 @@ export default function AdminAnalyticsStudio({
               </table>
             </div>
           </div>
+
+          {/* Community Surveys Telemetry */}
+          {activeData.communitySurveys && (
+            <div className="glass-card rounded-2xl p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-extrabold uppercase tracking-wider text-white flex items-center gap-1.5">
+                    <Users size={14} className="text-[#00d4ff]" /> Community Surveys Telemetry
+                    <InfoHint
+                      label="Community Surveys Telemetry"
+                      text="Overview of member-hosted Community Surveys: total hosted vs Free/Boosted split, current moderation queue status, completions in range, and host Boost spend credited to the configured boost revenue pool."
+                    />
+                  </h3>
+                  <p className="text-xs text-gray-400 mt-0.5">
+                    Member-created survey volume, moderation health, and boost economy metrics.
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="p-3.5 rounded-xl bg-black/40 border border-white/10 space-y-1">
+                  <div className="flex items-center justify-between text-[0.65rem] uppercase tracking-wider text-gray-400 font-bold">
+                    <span>Hosted Surveys</span>
+                    <InfoHint
+                      label="Hosted Surveys"
+                      text="All-time member-created Community Surveys split between Free weekly quota slots and Paid Boosted slots."
+                    />
+                  </div>
+                  <div className="text-xl font-black font-mono tabular-nums text-white">
+                    {activeData.communitySurveys.hostedTotal.toLocaleString()}
+                  </div>
+                  <div className="text-[0.7rem] font-mono tabular-nums text-gray-400">
+                    <span className="text-gray-200">{activeData.communitySurveys.hostedFree}</span> Free &middot;{' '}
+                    <span className="text-[#b500ff] font-semibold">{activeData.communitySurveys.hostedBoosted}</span> Boosted
+                  </div>
+                </div>
+
+                <div className="p-3.5 rounded-xl bg-black/40 border border-white/10 space-y-1">
+                  <div className="flex items-center justify-between text-[0.65rem] uppercase tracking-wider text-gray-400 font-bold">
+                    <span>Moderation Health</span>
+                    <InfoHint
+                      label="Moderation Health"
+                      text="Live Community Survey statuses: Active (live to members), Flagged (awaiting staff review), and Hidden/Removed by staff or auto-hide threshold."
+                    />
+                  </div>
+                  <div className="text-xl font-black font-mono tabular-nums text-[#00ff88]">
+                    {activeData.communitySurveys.activeCount.toLocaleString()}{' '}
+                    <span className="text-xs font-bold text-gray-300">Active</span>
+                  </div>
+                  <div className="text-[0.7rem] font-mono tabular-nums text-gray-400">
+                    <span className="text-amber-300">{activeData.communitySurveys.flaggedCount}</span> Flagged &middot;{' '}
+                    <span className="text-red-300">{activeData.communitySurveys.hiddenOrRemovedCount}</span> Hidden/Removed
+                  </div>
+                </div>
+
+                <div className="p-3.5 rounded-xl bg-black/40 border border-white/10 space-y-1">
+                  <div className="flex items-center justify-between text-[0.65rem] uppercase tracking-wider text-gray-400 font-bold">
+                    <span>Completions (Range)</span>
+                    <InfoHint
+                      label="Member Completions"
+                      text="Total Community Survey responses submitted within the selected timeframe."
+                    />
+                  </div>
+                  <div className="text-xl font-black font-mono tabular-nums text-[#00d4ff]">
+                    {activeData.communitySurveys.completionsInRange.toLocaleString()}
+                  </div>
+                  <div className="text-[0.7rem] text-gray-400">Submitted responses in window</div>
+                </div>
+
+                <div className="p-3.5 rounded-xl bg-black/40 border border-white/10 space-y-1">
+                  <div className="flex items-center justify-between text-[0.65rem] uppercase tracking-wider text-gray-400 font-bold">
+                    <span>Host Boost Spend (Range)</span>
+                    <InfoHint
+                      label="Host Boost Revenue"
+                      text="Total P spent by hosts upgrading Community Surveys to Boosted visibility & higher caps during the selected timeframe."
+                    />
+                  </div>
+                  <div className="text-xl font-black font-mono tabular-nums text-[#eb008b]">
+                    {formatP(activeData.communitySurveys.boostSpendPInRange, sym)}
+                  </div>
+                  <div className="text-[0.7rem] text-gray-400">Paid P boost fees collected</div>
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Daily Trend Chart */}
           <div className="glass-card rounded-2xl p-5 space-y-4">
@@ -681,7 +829,13 @@ export default function AdminAnalyticsStudio({
                       </div>
 
                       <div className="space-y-0.5">
-                        <span className="text-[0.65rem] text-gray-400 uppercase block font-sans">Entry Fees vs Prizes</span>
+                        <span className="text-[0.65rem] text-gray-400 uppercase font-sans flex items-center gap-1">
+                          Entry Fees vs Prizes
+                          <InfoHint
+                            label="Entry Fees vs Prizes"
+                            text="Total P wagered into Arena rooms (cyan) compared against total P prizes awarded to winners (green), excluding XP bonuses."
+                          />
+                        </span>
                         <strong className="text-[#00d4ff] text-base block">
                           {formatP(a.totalWageredP, sym)}
                           <span className="text-xs font-normal text-gray-400 mx-1">/</span>
@@ -693,7 +847,13 @@ export default function AdminAnalyticsStudio({
                       </div>
 
                       <div className="space-y-0.5">
-                        <span className="text-[0.65rem] text-gray-400 uppercase block font-sans">Arena Margin</span>
+                        <span className="text-[0.65rem] text-gray-400 uppercase font-sans flex items-center gap-1">
+                          Arena Margin
+                          <InfoHint
+                            label="Arena Net Margin"
+                            text="Rake collected minus any platform Arena Pot subsidies paid out on under-filled or guaranteed prize rooms. Negative means platform subsidized prizes."
+                          />
+                        </span>
                         <strong className={`text-base block ${netMarginP >= 0 ? 'text-[#00ff88]' : 'text-red-400'}`}>
                           {formatP(netMarginP, sym)}
                         </strong>
@@ -703,7 +863,13 @@ export default function AdminAnalyticsStudio({
                       </div>
 
                       <div className="space-y-0.5">
-                        <span className="text-[0.65rem] text-gray-400 uppercase block font-sans">Rooms &amp; Refunds</span>
+                        <span className="text-[0.65rem] text-gray-400 uppercase font-sans flex items-center gap-1">
+                          Rooms &amp; Refunds
+                          <InfoHint
+                            label="Fill Rate & Refunds"
+                            text="Average percentage of Arena room slots filled before launch, plus entries refunded when rooms expired unfilled or matches were voided."
+                          />
+                        </span>
                         <strong className="text-white text-base block">
                           {avgFill}% <span className="text-xs font-normal text-gray-400">fill rate</span>
                         </strong>
@@ -718,6 +884,10 @@ export default function AdminAnalyticsStudio({
                       <span className="font-sans font-bold uppercase tracking-wider text-[0.65rem] text-gray-300 flex items-center gap-1.5">
                         <ShieldAlert size={13} className={flaggedReplays > 0 || scoreMismatches > 0 ? 'text-amber-300' : 'text-[#00ff88]'} />
                         Fair Play &amp; Replays
+                        <InfoHint
+                          label="Replay Integrity Signals"
+                          text="Flagged = replay failed timing/input anomaly checks; Mismatches = client score differed from deterministic server re-simulation; Held Review = room prize payout paused pending moderator review."
+                        />
                       </span>
                       <div className="flex flex-wrap items-center gap-4 text-[0.7rem]">
                         <span className={flaggedReplays > 0 ? 'text-amber-300' : 'text-gray-300'}>
@@ -849,7 +1019,13 @@ export default function AdminAnalyticsStudio({
 
                         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono tabular-nums">
                           <div className="rounded-xl bg-black/30 border border-white/10 p-3">
-                            <span className="text-[0.6rem] uppercase font-sans text-gray-400 block">Scores (Avg / Med)</span>
+                            <span className="text-[0.6rem] uppercase font-sans text-gray-400 flex items-center gap-1">
+                              Scores (Avg / Med)
+                              <InfoHint
+                                label="Score Distribution"
+                                text="Mean and 50th-percentile scores across verified runs. P90 shows the top 10% threshold score."
+                              />
+                            </span>
                             <strong className="text-white text-sm">
                               {tb.avgScore.toLocaleString()} / {tb.medianScore.toLocaleString()}
                             </strong>
@@ -858,7 +1034,13 @@ export default function AdminAnalyticsStudio({
                             </span>
                           </div>
                           <div className="rounded-xl bg-black/30 border border-white/10 p-3">
-                            <span className="text-[0.6rem] uppercase font-sans text-gray-400 block">Multipliers &amp; Chain</span>
+                            <span className="text-[0.6rem] uppercase font-sans text-gray-400 flex items-center gap-1">
+                              Multipliers &amp; Chain
+                              <InfoHint
+                                label="Multipliers & Max Chain"
+                                text="Average and peak combo multiplier reached before misclicking or stalling; Max Chain is consecutive clean clears."
+                              />
+                            </span>
                             <strong className="text-[#eb008b] text-sm">
                               {tb.avgMultiplier.toFixed(2)}x avg
                             </strong>
@@ -867,7 +1049,13 @@ export default function AdminAnalyticsStudio({
                             </span>
                           </div>
                           <div className="rounded-xl bg-black/30 border border-white/10 p-3">
-                            <span className="text-[0.6rem] uppercase font-sans text-gray-400 block">Move Accuracy</span>
+                            <span className="text-[0.6rem] uppercase font-sans text-gray-400 flex items-center gap-1">
+                              Move Accuracy
+                              <InfoHint
+                                label="Move Accuracy & Reshuffles"
+                                text="Percentage of tile taps/swipes resulting in valid clears; Reshuffles counts automatic board resets when no valid moves remained."
+                              />
+                            </span>
                             <strong className="text-[#00ff88] text-sm">{tb.moveAccuracyPct}%</strong>
                             <span className="text-[0.6rem] text-gray-400 block">
                               Avg {tb.avgClearedTiles} tiles &middot; {tb.avgReshuffles} reshuffles
@@ -887,7 +1075,15 @@ export default function AdminAnalyticsStudio({
                             <table className="w-full text-left text-xs">
                               <thead>
                                 <tr className="text-[0.6rem] uppercase tracking-wider text-gray-400 border-b border-white/10">
-                                  <th className="py-1.5 pr-3">Control Mode</th>
+                                  <th className="py-1.5 pr-3">
+                                    <span className="inline-flex items-center gap-1">
+                                      Control Mode
+                                      <InfoHint
+                                        label="Control Modes"
+                                        text="Breaks down score balance between Click/Tap vs Keyboard/Swipe input modes to spot input fairness gaps."
+                                      />
+                                    </span>
+                                  </th>
                                   <th className="py-1.5 px-2 text-right">Runs</th>
                                   <th className="py-1.5 px-2 text-right">Avg Score</th>
                                   <th className="py-1.5 px-2 text-right">Best Score</th>

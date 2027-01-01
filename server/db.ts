@@ -462,6 +462,7 @@ const CORE_SCHEMA_SQL = `
     demographics TEXT NOT NULL DEFAULT '{}',
     profile_completeness_pct INTEGER NOT NULL DEFAULT 0,
     onboarding_completed INTEGER NOT NULL DEFAULT 1,
+    activity_feed_opt_out INTEGER NOT NULL DEFAULT 0,
     balance BIGINT NOT NULL DEFAULT 0 CHECK (balance >= 0),
     xp BIGINT NOT NULL DEFAULT 0 CHECK (xp >= 0),
     level INTEGER NOT NULL DEFAULT 1,
@@ -565,6 +566,8 @@ const CORE_SCHEMA_SQL = `
     icon_key TEXT NOT NULL DEFAULT 'gift',
     reward INTEGER NOT NULL DEFAULT 0,
     exp INTEGER NOT NULL DEFAULT 0,
+    drop_table_key TEXT,
+    drop_count INTEGER NOT NULL DEFAULT 0,
     is_global_slot INTEGER NOT NULL DEFAULT 0,
     criteria TEXT NOT NULL DEFAULT '[]',
     options TEXT NOT NULL DEFAULT '[]',
@@ -689,7 +692,7 @@ const CORE_SCHEMA_SQL = `
     id TEXT PRIMARY KEY,
     platform_id TEXT NOT NULL REFERENCES platforms(id) ON DELETE CASCADE,
     user_id TEXT NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
-    source TEXT NOT NULL CHECK (source IN ('auth', 'survey', 'referral', 'payout', 'battle')),
+    source TEXT NOT NULL,
     signal_code TEXT NOT NULL,
     severity TEXT NOT NULL CHECK (severity IN ('low', 'medium', 'high', 'critical')),
     score_delta INTEGER NOT NULL DEFAULT 0,
@@ -697,6 +700,36 @@ const CORE_SCHEMA_SQL = `
     resolved_at TEXT,
     resolved_by TEXT,
     created_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS fraud_cases (
+    platform_id TEXT NOT NULL REFERENCES platforms(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
+    review_status TEXT NOT NULL DEFAULT 'pending_review' CHECK (review_status IN ('none', 'pending_review', 'approved', 'approved_hold', 'confirmed_blocked', 'cleared', 'whitelisted')),
+    cluster_key TEXT NOT NULL DEFAULT '',
+    trigger_reason TEXT NOT NULL DEFAULT '',
+    review_note TEXT NOT NULL DEFAULT '',
+    reviewed_by TEXT,
+    reviewed_by_type TEXT NOT NULL DEFAULT '',
+    reviewed_at TEXT,
+    ai_verdict TEXT,
+    ai_confidence REAL,
+    ai_summary TEXT,
+    ai_recommended_action TEXT,
+    ai_reviewed_at TEXT,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (platform_id, user_id)
+  );
+
+  CREATE TABLE IF NOT EXISTS fraud_whitelist (
+    id TEXT PRIMARY KEY,
+    platform_id TEXT NOT NULL REFERENCES platforms(id) ON DELETE CASCADE,
+    user_a_id TEXT NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
+    user_b_id TEXT NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
+    reason TEXT NOT NULL DEFAULT '',
+    created_by TEXT,
+    created_at TEXT NOT NULL,
+    UNIQUE (platform_id, user_a_id, user_b_id)
   );
 
   CREATE TABLE IF NOT EXISTS audit_logs (
@@ -731,6 +764,15 @@ const CORE_SCHEMA_SQL = `
     onboarding_profile_mapping_json TEXT NOT NULL DEFAULT '{}',
     expires_at TEXT,
     is_active INTEGER NOT NULL DEFAULT 1,
+    is_community INTEGER NOT NULL DEFAULT 0,
+    is_boosted INTEGER NOT NULL DEFAULT 0,
+    host_spend_p INTEGER NOT NULL DEFAULT 0,
+    moderation_status TEXT NOT NULL DEFAULT 'active' CHECK (moderation_status IN ('active', 'flagged', 'hidden', 'removed')),
+    moderation_note TEXT,
+    moderated_by TEXT,
+    moderated_at TEXT,
+    flag_count INTEGER NOT NULL DEFAULT 0,
+    host_notified_at TEXT,
     created_by TEXT,
     created_at TEXT NOT NULL
   );
@@ -760,6 +802,18 @@ const CORE_SCHEMA_SQL = `
     xp_credited INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
     UNIQUE (survey_id, user_id)
+  );
+
+  CREATE TABLE IF NOT EXISTS community_survey_flags (
+    id TEXT PRIMARY KEY,
+    platform_id TEXT NOT NULL REFERENCES platforms(id) ON DELETE CASCADE,
+    survey_id TEXT NOT NULL REFERENCES internal_surveys(id) ON DELETE CASCADE,
+    reporter_user_id TEXT NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
+    reason TEXT NOT NULL CHECK (reason IN ('spam', 'phishing', 'inappropriate', 'harassment', 'other')),
+    details TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'dismissed', 'actioned')),
+    created_at TEXT NOT NULL,
+    UNIQUE (survey_id, reporter_user_id)
   );
 
   CREATE TABLE IF NOT EXISTS platform_treasury (
@@ -1020,6 +1074,117 @@ const CORE_SCHEMA_SQL = `
     created_at TEXT NOT NULL,
     UNIQUE (platform_id, user_id)
   );
+
+  CREATE TABLE IF NOT EXISTS leaderboard_window_settlements (
+    id TEXT PRIMARY KEY,
+    platform_id TEXT NOT NULL REFERENCES platforms(id) ON DELETE CASCADE,
+    period TEXT NOT NULL CHECK (period IN ('daily', 'weekly', 'monthly')),
+    window_start_iso TEXT NOT NULL,
+    window_end_iso TEXT NOT NULL,
+    funding_pool TEXT NOT NULL DEFAULT 'perks',
+    winners_count INTEGER NOT NULL DEFAULT 0,
+    total_awarded_p BIGINT NOT NULL DEFAULT 0,
+    total_awarded_xp INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'settled',
+    triggered_by TEXT NOT NULL DEFAULT 'auto',
+    settled_at TEXT NOT NULL,
+    UNIQUE (platform_id, period, window_start_iso)
+  );
+
+  CREATE TABLE IF NOT EXISTS leaderboard_podium_awards (
+    id TEXT PRIMARY KEY,
+    settlement_id TEXT NOT NULL REFERENCES leaderboard_window_settlements(id) ON DELETE CASCADE,
+    platform_id TEXT NOT NULL REFERENCES platforms(id) ON DELETE CASCADE,
+    period TEXT NOT NULL CHECK (period IN ('daily', 'weekly', 'monthly')),
+    window_start_iso TEXT NOT NULL,
+    window_end_iso TEXT NOT NULL,
+    rank INTEGER NOT NULL,
+    user_id TEXT NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
+    username TEXT NOT NULL,
+    net_earnings_p BIGINT NOT NULL DEFAULT 0,
+    net_surveys_completed INTEGER NOT NULL DEFAULT 0,
+    requested_p BIGINT NOT NULL DEFAULT 0,
+    awarded_p BIGINT NOT NULL DEFAULT 0,
+    awarded_xp INTEGER NOT NULL DEFAULT 0,
+    drop_table_key TEXT,
+    awarded_drop_count INTEGER NOT NULL DEFAULT 0,
+    badge_key TEXT,
+    capped_reasons_json TEXT NOT NULL DEFAULT '[]',
+    settled_at TEXT NOT NULL,
+    UNIQUE (platform_id, period, window_start_iso, user_id)
+  );
+
+  CREATE TABLE IF NOT EXISTS activity_feed_events (
+    id TEXT PRIMARY KEY,
+    platform_id TEXT NOT NULL REFERENCES platforms(id) ON DELETE CASCADE,
+    user_id TEXT REFERENCES platform_users(id) ON DELETE CASCADE,
+    event_type TEXT NOT NULL,
+    actor_handle TEXT NOT NULL,
+    amount_p BIGINT,
+    amount_xp INTEGER,
+    metric_value INTEGER,
+    label TEXT NOT NULL,
+    metadata_json TEXT NOT NULL DEFAULT '{}',
+    dedupe_key TEXT NOT NULL,
+    visible_after TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE (platform_id, dedupe_key)
+  );
+
+  CREATE TABLE IF NOT EXISTS drop_grants (
+    id TEXT PRIMARY KEY,
+    platform_id TEXT NOT NULL REFERENCES platforms(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
+    table_key TEXT NOT NULL DEFAULT 'default',
+    source_type TEXT NOT NULL,
+    source_ref_id TEXT,
+    status TEXT NOT NULL DEFAULT 'sealed' CHECK (status IN ('sealed', 'opened', 'expired', 'revoked')),
+    idempotency_key TEXT NOT NULL,
+    granted_by TEXT,
+    note TEXT,
+    roll_result_json TEXT,
+    expires_at TEXT,
+    opened_at TEXT,
+    created_at TEXT NOT NULL,
+    UNIQUE (platform_id, idempotency_key)
+  );
+
+  CREATE TABLE IF NOT EXISTS user_reward_inventory (
+    id TEXT PRIMARY KEY,
+    platform_id TEXT NOT NULL REFERENCES platforms(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
+    item_type TEXT NOT NULL CHECK (item_type IN ('boost_24h', 'fee_free_payout_voucher', 'streak_shield', 'arena_ticket')),
+    label TEXT NOT NULL,
+    value_num INTEGER NOT NULL DEFAULT 0,
+    quantity INTEGER NOT NULL DEFAULT 1,
+    remaining_uses INTEGER NOT NULL DEFAULT 1,
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'consumed', 'expired', 'revoked')),
+    source_grant_id TEXT,
+    metadata_json TEXT NOT NULL DEFAULT '{}',
+    activated_at TEXT,
+    expires_at TEXT,
+    consumed_at TEXT,
+    created_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS drop_audit_log (
+    id TEXT PRIMARY KEY,
+    platform_id TEXT NOT NULL REFERENCES platforms(id) ON DELETE CASCADE,
+    grant_id TEXT NOT NULL,
+    user_id TEXT NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
+    table_key TEXT NOT NULL,
+    source_type TEXT NOT NULL,
+    action TEXT NOT NULL,
+    rolled_entry_key TEXT,
+    reward_type TEXT,
+    requested_value INTEGER,
+    awarded_value INTEGER,
+    weight_snapshot_json TEXT NOT NULL DEFAULT '{}',
+    capped_reasons_json TEXT NOT NULL DEFAULT '[]',
+    pool_balance_after_p BIGINT,
+    rng_ticket INTEGER,
+    created_at TEXT NOT NULL
+  );
 `;
 
 const CORE_INDEX_SQL = `
@@ -1046,6 +1211,18 @@ const CORE_INDEX_SQL = `
   CREATE INDEX IF NOT EXISTS idx_arena_replays_platform_created ON arena_replays (platform_id, created_at);
   CREATE INDEX IF NOT EXISTS idx_moderation_blocked_words_active ON moderation_blocked_words (is_active, category);
   CREATE INDEX IF NOT EXISTS idx_alpha_feedback_platform_time ON alpha_feedback_submissions (platform_id, created_at);
+  CREATE INDEX IF NOT EXISTS idx_lb_settlements_plat_period ON leaderboard_window_settlements (platform_id, period, settled_at);
+  CREATE INDEX IF NOT EXISTS idx_lb_podium_plat_period ON leaderboard_podium_awards (platform_id, period, window_start_iso, rank);
+  CREATE INDEX IF NOT EXISTS idx_activity_feed_visible ON activity_feed_events (platform_id, visible_after DESC);
+  CREATE INDEX IF NOT EXISTS idx_activity_feed_user ON activity_feed_events (platform_id, user_id);
+  CREATE INDEX IF NOT EXISTS idx_drop_grants_user_status ON drop_grants (platform_id, user_id, status, created_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_drop_grants_source ON drop_grants (platform_id, source_type, created_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_reward_inv_user_active ON user_reward_inventory (platform_id, user_id, item_type, status, expires_at);
+  CREATE INDEX IF NOT EXISTS idx_drop_audit_plat_created ON drop_audit_log (platform_id, created_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_drop_audit_grant ON drop_audit_log (platform_id, grant_id);
+  CREATE INDEX IF NOT EXISTS idx_internal_surveys_community_mod ON internal_surveys (platform_id, is_community, moderation_status, is_active, created_at);
+  CREATE INDEX IF NOT EXISTS idx_internal_surveys_host_created ON internal_surveys (platform_id, is_community, created_by, created_at);
+  CREATE INDEX IF NOT EXISTS idx_comm_flags_plat_status ON community_survey_flags (platform_id, status, created_at);
 `;
 
 async function ensureColumn(tableName: string, columnName: string, alterSql: string): Promise<void> {
@@ -1081,6 +1258,9 @@ export const DEFAULT_GLOBAL_CONFIG: ConfigValues = {
     'provider.inbrain': { type: 'disabled', unlockRequirement: 'InBrain integration in Closed Alpha roadmap' },
     'provider.pollfish': { type: 'disabled', unlockRequirement: 'Pollfish integration in Closed Alpha roadmap' },
     'feature.leaderboard': { type: 'display' },
+    'feature.activity_feed': { type: 'display' },
+    'feature.drops': { type: 'display' },
+    'feature.community_surveys': { type: 'display' },
     'feature.referral': { type: 'display' },
     'feature.arena_tile_blitz': { type: 'display' },
     'feature.arena_grid_recall': { type: 'display' },
@@ -1105,6 +1285,271 @@ export const DEFAULT_GLOBAL_CONFIG: ConfigValues = {
     thirdPartyXp: {
       successXp: 25,
       screenoutXp: 5,
+    },
+  },
+  social: {
+    cadences: {
+      timezone: 'Europe/London',
+      dailyResetHour: 0,
+      dailyResetMinute: 0,
+      weeklyResetDayOfWeek: 1, // Monday
+      weeklyResetHour: 0,
+      weeklyResetMinute: 0,
+      monthlyResetDayOfMonth: 1,
+      monthlyResetHour: 0,
+      monthlyResetMinute: 0,
+      friendStreakSettlementDayOfWeek: 0, // Configurable; default Sunday 20:00
+      friendStreakSettlementHour: 20,
+      friendStreakSettlementMinute: 0,
+      friendVaultSettlementDayOfWeek: 0, // Configurable; default Sunday 20:00
+      friendVaultSettlementHour: 20,
+      friendVaultSettlementMinute: 0,
+    },
+    ceilings: {
+      maxTotalBoostPct: 100,
+      maxReferralBonusPct: 50,
+      maxWeeklyPairBonusP: 500,
+      maxDailyUserSocialBonusP: 500,
+      maxWeeklyUserSocialBonusP: 2000,
+      minPoolFloorsP: {
+        perks: 5000,
+        booster: 5000,
+        referrals: 5000,
+        reserve: 10000,
+      },
+    },
+    cleanSurveys: {
+      excludeAdminAdjust: true,
+      excludeCommunitySurveys: true,
+      excludeScreenouts: true,
+      excludeFailedQuality: true,
+      subtractReversals: true,
+      deductReversalsInCurrentWindow: true,
+      allowNegativeWindowScore: true,
+      hideNegativeFromPublicLeaderboard: true,
+      includeReferralBonusInLeaderboard: false,
+      includeLevelRewardsInLeaderboard: false,
+      includePerkCreditsInLeaderboard: false,
+      minCleanSurveySeconds: 0,
+    },
+    communitySurveys: {
+      freeXp: 10,
+      paidBoostedXp: 20,
+      dailyXpCap: 100,
+      weeklyXpCap: 400,
+      dailyCompletionXpCap: 10,
+      cooldownMinutes: 2,
+      maxRewardedPerHostPerDay: 2,
+      maxRewardedPerHostTotal: 5,
+      allowSubmitWhenCapped: true,
+      silentCapEnforcement: true,
+      excludeFromLeaderboards: true,
+      excludeFromGroupDrops: true,
+      freeHostQuotaPerWeek: 2,
+      paidHostMinSpendP: 50,
+      blockExternalUrls: true,
+      minHostLevel: 1,
+      boostRevenuePool: 'perks',
+      autoHideFlagThreshold: 3,
+      maxQuestionsFree: 5,
+      maxQuestionsBoosted: 10,
+      maxResponsesFree: 50,
+      maxResponsesBoosted: 500,
+    },
+    activityFeed: {
+      enabled: true,
+      minPayoutEventP: 500,
+      minArenaWinStreak: 2,
+      minCleanSurveyMilestone: 5,
+      delaySeconds: 60,
+      maxItems: 50,
+      handleDisplayMode: 'masked',
+      emptyStateMode: 'hide',
+      includeSoloInArenaStreak: false,
+      includePodiumWins: true,
+      includeGroupDrops: true,
+      includeFriendVaults: true,
+    },
+    eligibility: {
+      disqualifyBlocked: true,
+      disqualifyPendingReview: true,
+      disqualifyWatchlist: false,
+      disqualifyApprovedHold: false,
+    },
+    leaderboard: {
+      defaultPeriod: 'weekly',
+      fundingPool: 'perks',
+      autoSettlePodiumPrizes: true,
+      maxEntries: 50,
+      allTimeEnabled: true,
+      periods: {
+        daily: {
+          enabled: true,
+          minNetSurveys: 2,
+          minNetEarningsP: 50,
+          prizes: [
+            { rankFrom: 1, rankTo: 1, prizeP: 50, prizeXp: 40, badgeKey: 'daily_champ' },
+            { rankFrom: 2, rankTo: 2, prizeP: 25, prizeXp: 25 },
+            { rankFrom: 3, rankTo: 3, prizeP: 10, prizeXp: 15 },
+          ],
+        },
+        weekly: {
+          enabled: true,
+          minNetSurveys: 5,
+          minNetEarningsP: 150,
+          prizes: [
+            { rankFrom: 1, rankTo: 1, prizeP: 200, prizeXp: 150, badgeKey: 'weekly_champ' },
+            { rankFrom: 2, rankTo: 2, prizeP: 100, prizeXp: 90, badgeKey: 'weekly_podium' },
+            { rankFrom: 3, rankTo: 3, prizeP: 50, prizeXp: 50, badgeKey: 'weekly_podium' },
+          ],
+        },
+        monthly: {
+          enabled: true,
+          minNetSurveys: 15,
+          minNetEarningsP: 500,
+          prizes: [
+            { rankFrom: 1, rankTo: 1, prizeP: 500, prizeXp: 300, badgeKey: 'monthly_champ' },
+            { rankFrom: 2, rankTo: 2, prizeP: 250, prizeXp: 180, badgeKey: 'monthly_podium' },
+            { rankFrom: 3, rankTo: 3, prizeP: 125, prizeXp: 100, badgeKey: 'monthly_podium' },
+          ],
+        },
+      },
+    },
+    drops: {
+      enabled: true,
+      fundingPool: 'perks',
+      floorFallbackMode: 'pay_full_then_pause',
+      fallbackXp: 15,
+      maxDropsPerUserPerDay: 5,
+      maxDropsPerUserPerWeek: 20,
+      emitToActivityFeed: true,
+      minFeedPayoutP: 50,
+      entries: [
+        {
+          key: 'xp_small',
+          label: '+25 XP',
+          rewardType: 'bonus_xp',
+          value: 25,
+          weight: 32,
+          rarity: 'common',
+          enabled: true,
+          announceInFeed: false,
+        },
+        {
+          key: 'p_small',
+          label: 'P25 Bonus',
+          rewardType: 'bonus_p',
+          value: 25,
+          weight: 26,
+          rarity: 'common',
+          enabled: true,
+          announceInFeed: false,
+        },
+        {
+          key: 'boost_24h_10',
+          label: '+10% Boost (24h)',
+          rewardType: 'boost_24h',
+          value: 10,
+          durationHours: 24,
+          weight: 16,
+          rarity: 'uncommon',
+          enabled: true,
+          announceInFeed: true,
+        },
+        {
+          key: 'streak_shield_1',
+          label: 'Streak Shield',
+          rewardType: 'streak_shield',
+          value: 1,
+          weight: 10,
+          rarity: 'uncommon',
+          enabled: true,
+          announceInFeed: false,
+        },
+        {
+          key: 'arena_ticket_50',
+          label: 'P50 Arena Ticket',
+          rewardType: 'arena_ticket',
+          value: 50,
+          weight: 8,
+          rarity: 'rare',
+          enabled: true,
+          announceInFeed: true,
+        },
+        {
+          key: 'fee_free_voucher',
+          label: 'Fee-Free Payout Voucher',
+          rewardType: 'fee_free_payout_voucher',
+          value: 1,
+          weight: 5,
+          rarity: 'rare',
+          enabled: true,
+          announceInFeed: true,
+        },
+        {
+          key: 'combo_p_xp',
+          label: 'Combo: P50 + 40 XP',
+          rewardType: 'bonus_p',
+          value: 50,
+          bonusRewards: [{ rewardType: 'bonus_xp', value: 40, label: '+40 XP' }],
+          weight: 8,
+          rarity: 'rare',
+          enabled: true,
+          announceInFeed: true,
+        },
+        {
+          key: 'p_jackpot',
+          label: 'P250 Jackpot',
+          rewardType: 'bonus_p',
+          value: 250,
+          weight: 3,
+          rarity: 'epic',
+          enabled: true,
+          announceInFeed: true,
+        },
+      ],
+      tables: [
+        {
+          key: 'default',
+          label: 'Mystery Chest',
+          description: 'Balanced mix of bonus points, XP, boosts, vouchers, and combo bundles.',
+          enabled: true,
+          entries: [
+            { key: 'xp_small', label: '+25 XP', rewardType: 'bonus_xp', value: 25, weight: 30, rarity: 'common', enabled: true, announceInFeed: false },
+            { key: 'p_small', label: 'P25 Bonus', rewardType: 'bonus_p', value: 25, weight: 24, rarity: 'common', enabled: true, announceInFeed: false },
+            { key: 'boost_24h_10', label: '+10% Boost (24h)', rewardType: 'boost_24h', value: 10, durationHours: 24, weight: 14, rarity: 'uncommon', enabled: true, announceInFeed: true },
+            { key: 'streak_shield_1', label: 'Streak Shield', rewardType: 'streak_shield', value: 1, weight: 8, rarity: 'uncommon', enabled: true, announceInFeed: false },
+            { key: 'arena_ticket_50', label: 'P50 Arena Ticket', rewardType: 'arena_ticket', value: 50, weight: 8, rarity: 'rare', enabled: true, announceInFeed: true },
+            { key: 'fee_free_voucher', label: 'Fee-Free Payout Voucher', rewardType: 'fee_free_payout_voucher', value: 1, weight: 5, rarity: 'rare', enabled: true, announceInFeed: true },
+            { key: 'combo_p_xp', label: 'Combo: P50 + 40 XP', rewardType: 'bonus_p', value: 50, bonusRewards: [{ rewardType: 'bonus_xp', value: 40, label: '+40 XP' }], weight: 8, rarity: 'rare', enabled: true, announceInFeed: true },
+            { key: 'p_jackpot', label: 'P250 Jackpot', rewardType: 'bonus_p', value: 250, weight: 3, rarity: 'epic', enabled: true, announceInFeed: true },
+          ],
+        },
+        {
+          key: 'points_only',
+          label: 'Points Crate',
+          description: 'Guaranteed Bonus Points (P) every single time you unlock it.',
+          enabled: true,
+          entries: [
+            { key: 'p_20', label: 'P20 Points', rewardType: 'bonus_p', value: 20, weight: 45, rarity: 'common', enabled: true, announceInFeed: false },
+            { key: 'p_50', label: 'P50 Points', rewardType: 'bonus_p', value: 50, weight: 30, rarity: 'uncommon', enabled: true, announceInFeed: true },
+            { key: 'p_100', label: 'P100 Stash', rewardType: 'bonus_p', value: 100, weight: 18, rarity: 'rare', enabled: true, announceInFeed: true },
+            { key: 'p_300', label: 'P300 Vault', rewardType: 'bonus_p', value: 300, weight: 7, rarity: 'epic', enabled: true, announceInFeed: true },
+          ],
+        },
+        {
+          key: 'xp_only',
+          label: 'XP Capsule',
+          description: 'Pure XP boost to race up your Milestone Pass faster.',
+          enabled: true,
+          entries: [
+            { key: 'xp_25', label: '+25 XP', rewardType: 'bonus_xp', value: 25, weight: 45, rarity: 'common', enabled: true, announceInFeed: false },
+            { key: 'xp_60', label: '+60 XP', rewardType: 'bonus_xp', value: 60, weight: 30, rarity: 'uncommon', enabled: true, announceInFeed: false },
+            { key: 'xp_125', label: '+125 XP', rewardType: 'bonus_xp', value: 125, weight: 18, rarity: 'rare', enabled: true, announceInFeed: true },
+            { key: 'xp_250', label: '+250 XP Surge', rewardType: 'bonus_xp', value: 250, weight: 7, rarity: 'epic', enabled: true, announceInFeed: true },
+          ],
+        },
+      ],
     },
   },
 };
@@ -1154,6 +1599,14 @@ async function seedDefaults(): Promise<void> {
       ON CONFLICT (key) DO NOTHING
     `)
     .run('rates', JSON.stringify(DEFAULT_GLOBAL_CONFIG.rates), now);
+
+  await db
+    .prepare(`
+      INSERT INTO global_configs (key, value, updated_by, updated_at)
+      VALUES (?, ?, NULL, ?)
+      ON CONFLICT (key) DO NOTHING
+    `)
+    .run('social', JSON.stringify(DEFAULT_GLOBAL_CONFIG.social), now);
 
   const REMOVED_LEGACY_FEATURE_KEYS = [
     'feature.arena_bolt',
@@ -1516,7 +1969,21 @@ export async function initDatabase(): Promise<void> {
     await ensureColumn('platforms', 'maintenance_bypass_user_ids', `maintenance_bypass_user_ids TEXT NOT NULL DEFAULT '[]'`);
     await ensureColumn('internal_surveys', 'is_onboarding', `is_onboarding INTEGER NOT NULL DEFAULT 0`);
     await ensureColumn('internal_surveys', 'onboarding_profile_mapping_json', `onboarding_profile_mapping_json TEXT NOT NULL DEFAULT '{}'`);
+    await ensureColumn('internal_surveys', 'is_community', `is_community INTEGER NOT NULL DEFAULT 0`);
+    await ensureColumn('internal_surveys', 'is_boosted', `is_boosted INTEGER NOT NULL DEFAULT 0`);
+    await ensureColumn('internal_surveys', 'host_spend_p', `host_spend_p INTEGER NOT NULL DEFAULT 0`);
+    await ensureColumn('internal_surveys', 'moderation_status', `moderation_status TEXT NOT NULL DEFAULT 'active'`);
+    await ensureColumn('internal_surveys', 'moderation_note', `moderation_note TEXT`);
+    await ensureColumn('internal_surveys', 'moderated_by', `moderated_by TEXT`);
+    await ensureColumn('internal_surveys', 'moderated_at', `moderated_at TEXT`);
+    await ensureColumn('internal_surveys', 'flag_count', `flag_count INTEGER NOT NULL DEFAULT 0`);
+    await ensureColumn('internal_surveys', 'host_notified_at', `host_notified_at TEXT`);
     await ensureColumn('platform_users', 'onboarding_completed', `onboarding_completed INTEGER NOT NULL DEFAULT 1`);
+    await ensureColumn('platform_users', 'activity_feed_opt_out', `activity_feed_opt_out INTEGER NOT NULL DEFAULT 0`);
+    await ensureColumn('perk_definitions', 'drop_table_key', `drop_table_key TEXT`);
+    await ensureColumn('perk_definitions', 'drop_count', `drop_count INTEGER NOT NULL DEFAULT 0`);
+    await ensureColumn('leaderboard_podium_awards', 'drop_table_key', `drop_table_key TEXT`);
+    await ensureColumn('leaderboard_podium_awards', 'awarded_drop_count', `awarded_drop_count INTEGER NOT NULL DEFAULT 0`);
 
     await db.exec(CORE_INDEX_SQL);
     try {

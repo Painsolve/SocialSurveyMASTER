@@ -30,6 +30,7 @@ import type {
   StaffRole,
 } from '../../types';
 import FloatingSaveBar from '../FloatingSaveBar';
+import InfoHint from './InfoHint';
 
 interface InternalSurveyStudioProps {
   selectedPlatform: string;
@@ -661,6 +662,10 @@ export default function InternalSurveyStudio({
               <h3 className="text-xs font-extrabold uppercase tracking-wider text-white flex items-center gap-1.5">
                 <UserCheck size={15} className="text-[#00ff88]" />
                 New-User Onboarding Survey Gate
+                <InfoHint
+                  label="Mandatory Onboarding Gate"
+                  text="Locks brand-new members onto this platform to the Surveys screen until they submit the selected onboarding survey, seeding their demographic profile immediately."
+                />
               </h3>
               <span
                 className={`px-2 py-0.5 rounded-md text-[0.62rem] font-extrabold uppercase border ${
@@ -724,8 +729,12 @@ export default function InternalSurveyStudio({
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-1">
           <div>
-            <label className="block text-[0.65rem] font-bold uppercase text-gray-400 mb-1">
+            <label className="flex items-center gap-1 text-[0.65rem] font-bold uppercase text-gray-400 mb-1">
               Active Onboarding Survey
+              <InfoHint
+                label="Active Onboarding Survey"
+                text="Selects which internal survey new users must complete when the onboarding gate is turned ON."
+              />
             </label>
             <select
               disabled={!canEditOnboarding}
@@ -744,8 +753,12 @@ export default function InternalSurveyStudio({
           </div>
 
           <div>
-            <label className="block text-[0.65rem] font-bold uppercase text-gray-400 mb-1">
+            <label className="flex items-center gap-1 text-[0.65rem] font-bold uppercase text-gray-400 mb-1">
               Reward P Funding Source
+              <InfoHint
+                label="Onboarding Funding Source"
+                text="Chooses which platform treasury pot pays the onboarding completion P reward (default Perks Pool)."
+              />
             </label>
             <select
               disabled={!canEditOnboarding}
@@ -846,6 +859,10 @@ export default function InternalSurveyStudio({
                   className="accent-[#00d4ff] w-4 h-4"
                 />
                 Onboarding Survey
+                <InfoHint
+                  label="Onboarding Survey Flag"
+                  text="Marks this survey as a profile-populating onboarding survey, enabling 'Profile Data Target' mapping per question."
+                />
               </label>
               <label className="flex items-center gap-2 text-xs font-bold text-gray-200 cursor-pointer select-none">
                 <input
@@ -861,8 +878,12 @@ export default function InternalSurveyStudio({
 
           {/* Issuance Scope */}
           <div className="space-y-3">
-            <label className="block text-[0.7rem] font-extrabold uppercase tracking-wider text-gray-300">
+            <label className="flex items-center gap-1.5 text-[0.7rem] font-extrabold uppercase tracking-wider text-gray-300">
               Issuance Scope
+              <InfoHint
+                label="Survey Issuance Scope"
+                text="Platform limits visibility to this site; Global publishes across all tenant platforms (Super Admin only); Specific User targets one member privately."
+              />
             </label>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
               <button
@@ -1020,8 +1041,12 @@ export default function InternalSurveyStudio({
                 />
               </div>
               <div>
-                <label className="block text-[0.65rem] font-bold uppercase text-amber-300 mb-1">
+                <label className="flex items-center gap-1 text-[0.65rem] font-bold uppercase text-amber-300 mb-1">
                   Screen-Out (P)
+                  <InfoHint
+                    label="Screen-Out P Reward"
+                    text="Consolation P paid if a member is screened out after passing initial Smart Screeners and reaching Screen-Out Min %."
+                  />
                 </label>
                 <input
                   type="number"
@@ -1032,8 +1057,12 @@ export default function InternalSurveyStudio({
                 />
               </div>
               <div>
-                <label className="block text-[0.65rem] font-bold uppercase text-amber-300 mb-1">
+                <label className="flex items-center gap-1 text-[0.65rem] font-bold uppercase text-amber-300 mb-1">
                   Screen-Out (XP)
+                  <InfoHint
+                    label="Screen-Out XP Reward"
+                    text="Consolation XP credited on qualifying late screen-outs (subject to Social Guardrail daily/weekly XP caps)."
+                  />
                 </label>
                 <input
                   type="number"
@@ -1044,8 +1073,12 @@ export default function InternalSurveyStudio({
                 />
               </div>
               <div>
-                <label className="block text-[0.65rem] font-bold uppercase text-amber-300 mb-1">
+                <label className="flex items-center gap-1 text-[0.65rem] font-bold uppercase text-amber-300 mb-1">
                   Screen-Out Min %
+                  <InfoHint
+                    label="Screen-Out Minimum Progress"
+                    text="Minimum % of survey questions a user must reach before a screen-out becomes eligible for partial P/XP compensation."
+                  />
                 </label>
                 <input
                   type="number"
@@ -1067,8 +1100,12 @@ export default function InternalSurveyStudio({
 
             <div className="md:col-span-2 grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
-                <label className="block text-[0.65rem] font-bold uppercase text-gray-400 mb-1">
+                <label className="flex items-center gap-1 text-[0.65rem] font-bold uppercase text-gray-400 mb-1">
                   Quota (Blank = Unlimited)
+                  <InfoHint
+                    label="Completion Quota"
+                    text="Maximum clean completions allowed before the survey automatically closes as Quota Full. Screened-out or QC-failed attempts don't consume quota."
+                  />
                 </label>
                 <input
                   type="number"
@@ -1080,8 +1117,12 @@ export default function InternalSurveyStudio({
                 />
               </div>
               <div>
-                <label className="block text-[0.65rem] font-bold uppercase text-amber-300 mb-1">
+                <label className="flex items-center gap-1 text-[0.65rem] font-bold uppercase text-amber-300 mb-1">
                   QC Fail Heat Threshold
+                  <InfoHint
+                    label="Quality Control Heat Threshold"
+                    text="Each missed Quality Check adds its Heat Value to the attempt. If total accumulated heat meets or exceeds this threshold, the submission is rejected as QC Failed with zero reward."
+                  />
                 </label>
                 <input
                   type="number"
@@ -1112,8 +1153,12 @@ export default function InternalSurveyStudio({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <h4 className="text-xs font-extrabold uppercase tracking-wider text-white">
+                  <h4 className="text-xs font-extrabold uppercase tracking-wider text-white inline-flex items-center gap-1.5">
                     Questions ({draft.questions.length})
+                    <InfoHint
+                      label="Question Types"
+                      text="Smart Screener immediately terminates non-qualifying respondents; Regular Question collects data; Quality Check adds negative heat silently if failed until threshold is hit."
+                    />
                   </h4>
                   {totalQcHeatConfigured > 0 && (
                     <span className="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[0.62rem] font-bold tabular-nums">
@@ -1287,8 +1332,12 @@ export default function InternalSurveyStudio({
 
                             {q.questionType === 'quality_check' && (
                               <div className="flex items-center gap-1.5 bg-amber-500/10 border border-amber-500/30 rounded-lg px-2.5 py-1">
-                                <span className="text-[0.65rem] font-bold uppercase text-amber-300">
+                                <span className="text-[0.65rem] font-bold uppercase text-amber-300 inline-flex items-center gap-1">
                                   Heat Value
+                                  <InfoHint
+                                    label="Quality Check Heat Weight"
+                                    text="Heat points added to the user's submission if they fail this attention check. Hitting the survey QC Fail Heat Threshold rejects the completion."
+                                  />
                                 </span>
                                 <input
                                   type="number"
@@ -1312,8 +1361,12 @@ export default function InternalSurveyStudio({
 
                         {draft.isOnboarding && (
                           <div className="flex flex-wrap items-center gap-2 bg-[#00d4ff]/10 border border-[#00d4ff]/25 rounded-xl px-3 py-2">
-                            <span className="text-[0.65rem] font-extrabold uppercase text-[#00d4ff] shrink-0">
+                            <span className="text-[0.65rem] font-extrabold uppercase text-[#00d4ff] shrink-0 inline-flex items-center gap-1">
                               Profile Data Target
+                              <InfoHint
+                                label="Onboarding Profile Mapping"
+                                text="Maps the user's answer on this question directly into their research profile field on completion."
+                              />
                             </span>
                             <select
                               value={draft.onboardingProfileMapping[q.id || q.localId] ?? ''}
@@ -1611,8 +1664,12 @@ export default function InternalSurveyStudio({
                                 : 'Screened Out'
                               : 'QC Failed'}
                         </span>
-                        <span className="px-2 py-0.5 rounded-md text-[0.62rem] font-bold bg-amber-500/10 border border-amber-500/25 text-amber-200 tabular-nums">
+                        <span className="px-2 py-0.5 rounded-md text-[0.62rem] font-bold bg-amber-500/10 border border-amber-500/25 text-amber-200 tabular-nums inline-flex items-center gap-1">
                           Heat: {entry.qualityScore} / {responsesViewer.survey.qualityThreshold}
+                          <InfoHint
+                            label="Quality Heat Score"
+                            text="Accumulated quality-check penalty points for this submission versus the survey's rejection threshold."
+                          />
                         </span>
                       </div>
                       <span className="text-[0.68rem] text-gray-400 tabular-nums">

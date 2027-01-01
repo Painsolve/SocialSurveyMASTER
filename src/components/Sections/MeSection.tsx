@@ -72,15 +72,15 @@ export default function MeSection({
     (item) => user?.displaySettings?.[item.featureKey]?.type !== 'hidden'
   );
 
-  // If the current sub-tab is hidden (or disabled while another enabled tab exists on auto-fallback), switch cleanly
+  // If the current sub-tab is hidden or disabled (while another enabled tab exists), switch cleanly
   useEffect(() => {
     if (!user) return;
     const currentConfig = ME_TABS.find((t) => t.id === subTab);
     const currentSetting = currentConfig ? user.displaySettings?.[currentConfig.featureKey] : undefined;
-    if (currentSetting?.type === 'hidden') {
+    if (currentSetting?.type === 'hidden' || currentSetting?.type === 'disabled') {
       const firstOpen =
         visibleTabs.find((t) => user.displaySettings?.[t.featureKey]?.type !== 'disabled') ??
-        visibleTabs[0];
+        (currentSetting?.type === 'hidden' ? visibleTabs[0] : undefined);
       if (firstOpen && firstOpen.id !== subTab) {
         onSubTabChange(firstOpen.id);
       }
@@ -124,7 +124,7 @@ export default function MeSection({
   return (
     <div className="space-y-3 sm:space-y-4">
       {/* Top Me Section Dropdown Switcher */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="relative z-30 flex flex-wrap items-center justify-between gap-3">
         <div ref={menuRef} className="relative inline-block w-full sm:w-auto">
           <button
             type="button"
@@ -183,15 +183,20 @@ export default function MeSection({
                       type="button"
                       role="option"
                       aria-selected={active}
+                      aria-disabled={isDisabled}
+                      disabled={isDisabled}
                       onClick={() => {
+                        if (isDisabled) return;
                         onSubTabChange(item.id);
                         setMenuOpen(false);
                       }}
                       className={`w-full min-h-[44px] text-left px-3 py-2.5 rounded-xl flex items-center justify-between gap-3 transition-colors ${
-                        active
-                          ? 'bg-[#eb008b]/20 text-white border border-[#eb008b]/40'
-                          : 'text-gray-300 hover:bg-white/5 hover:text-white border border-transparent'
-                      } ${isDisabled ? 'opacity-70' : ''}`}
+                        isDisabled
+                          ? 'text-gray-400 border border-transparent opacity-60 cursor-not-allowed'
+                          : active
+                            ? 'bg-[#eb008b]/20 text-white border border-[#eb008b]/40'
+                            : 'text-gray-300 hover:bg-white/5 hover:text-white border border-transparent'
+                      }`}
                     >
                       <span className="flex items-center gap-3 min-w-0">
                         <span
@@ -229,31 +234,44 @@ export default function MeSection({
         </div>
       </div>
 
-      {/* Active Sub-View Wrapped with Display Control */}
-      <DisplayWrapper settings={activeSetting}>
-        {activeOption.id === 'account' && (
-          <Account
-            user={user}
-            isActive={isActive && activeOption.id === 'account' && activeSetting?.type !== 'disabled'}
-            onUserUpdated={onUserUpdated}
-            onNotify={onNotify}
-            previewLedger={previewLedger}
-          />
-        )}
+      {/* Active Sub-View (never mounts disabled views so no background requests fire) */}
+      <div className="relative z-0">
+        {activeSetting?.type === 'disabled' ? (
+          <div className="glass-card-purple rounded-2xl sm:rounded-[20px] p-8 sm:p-12 flex flex-col items-center justify-center gap-3 text-center border border-white/10">
+            <div className="p-3 rounded-2xl bg-black/40 border border-white/10 text-amber-300">
+              <Lock size={20} />
+            </div>
+            <span className="text-[0.65rem] font-black uppercase tracking-[0.2em] text-gray-300">
+              {activeSetting.unlockRequirement || 'Locked'}
+            </span>
+          </div>
+        ) : (
+          <DisplayWrapper settings={activeSetting}>
+            {activeOption.id === 'account' && (
+              <Account
+                user={user}
+                isActive={isActive && activeOption.id === 'account'}
+                onUserUpdated={onUserUpdated}
+                onNotify={onNotify}
+                previewLedger={previewLedger}
+              />
+            )}
 
-        {activeOption.id === 'profile' && user && (
-          <ProfileView
-            user={user}
-            onUserUpdated={onUserUpdated}
-            onNotify={onNotify}
-            previewMilestonePass={previewMilestonePass}
-          />
-        )}
+            {activeOption.id === 'profile' && user && (
+              <ProfileView
+                user={user}
+                onUserUpdated={onUserUpdated}
+                onNotify={onNotify}
+                previewMilestonePass={previewMilestonePass}
+              />
+            )}
 
-        {activeOption.id === 'analytics' && (
-          <UserAnalytics user={user} previewAnalytics={previewAnalytics} />
+            {activeOption.id === 'analytics' && (
+              <UserAnalytics user={user} previewAnalytics={previewAnalytics} />
+            )}
+          </DisplayWrapper>
         )}
-      </DisplayWrapper>
+      </div>
     </div>
   );
 }

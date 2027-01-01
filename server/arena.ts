@@ -9,6 +9,7 @@ import {
   settleArenaMatchFinance,
 } from './finance.ts';
 import { executeAtomicLedgerMutation } from './ledger.ts';
+import { checkAndEmitArenaWinStreak } from './activityFeed.ts';
 import { extractClientTelemetry } from './security.ts';
 import { defaultMaintenanceMessage, getPlatformMaintenanceStateById } from './maintenance.ts';
 import type {
@@ -2922,6 +2923,22 @@ export async function settleArenaTournamentCore(params: {
       WHERE t.id = ?
     `)
     .get(tournamentId)) as Record<string, unknown>;
+
+  const gameTitle = String(updatedRow.game_title ?? '');
+  const settledModeFormat = String(updatedRow.mode_format ?? modeFormat);
+  for (let idx = 0; idx < entries.length; idx++) {
+    const eId = String(entries[idx].id);
+    const eRank = winnerMap.get(eId)?.rank ?? rankByEntryId.get(eId) ?? idx + 1;
+    if (eRank === 1) {
+      await checkAndEmitArenaWinStreak({
+        platformId,
+        userId: String(entries[idx].user_id),
+        tournamentId,
+        gameTitle,
+        modeFormat: settledModeFormat,
+      });
+    }
+  }
 
   return {
     tournament: mapTournamentRow(updatedRow),

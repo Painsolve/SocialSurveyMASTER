@@ -22,9 +22,9 @@ export default function DisplayWrapper({ settings, children, fallback, className
 
   if (settings.type === 'disabled') {
     return (
-      <div className={`relative group ${className}`}>
+      <div className={`relative isolate group ${className}`}>
         {/* Disabled Overlay */}
-        <div className="absolute inset-0 z-50 bg-black/40 backdrop-blur-[2px] rounded-[inherit] flex flex-col items-center justify-center cursor-not-allowed transition-all group-hover:bg-black/50">
+        <div className="absolute inset-0 z-10 bg-black/40 backdrop-blur-[2px] rounded-[inherit] flex flex-col items-center justify-center cursor-not-allowed transition-all group-hover:bg-black/50">
           <motion.div 
             initial={{ scale: 0.9, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}

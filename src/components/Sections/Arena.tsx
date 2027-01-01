@@ -11,6 +11,7 @@ import {
   FileText,
   Grid3X3,
   History,
+  Lock,
   Play,
   RefreshCw,
   ShieldCheck,
@@ -819,24 +820,32 @@ export default function Arena({
 
             {isGameDropdownOpen && (
               <div className="absolute top-full left-0 right-0 mt-1.5 sm:mt-2 z-30 p-2 sm:p-3 rounded-xl sm:rounded-2xl border border-white/30 shadow-2xl space-y-1.5 sm:space-y-2 bg-[#0d0d12]">
-                {overview.games.map((game) => {
+                {overview.games
+                  .filter((game) => displaySettings?.[game.displaySettingKey]?.type !== 'hidden')
+                  .map((game) => {
                   const Icon = ENGINE_ICONS[game.engineType] ?? Trophy;
-                  const isSelected = selectedGame?.id === game.id;
+                  const gameSetting = displaySettings?.[game.displaySettingKey];
+                  const isLocked = gameSetting?.type === 'disabled';
+                  const isSelected = selectedGame?.id === game.id && !isLocked;
                   return (
                     <button
                       key={game.id}
                       type="button"
+                      disabled={isLocked}
+                      aria-disabled={isLocked}
                       onClick={() => {
-                        if (!isGameDisplayEnabled(game)) return;
+                        if (isLocked || !isGameDisplayEnabled(game)) return;
                         setSelectedGameId(game.id);
                         const firstMode = overview.modes.find((m) => m.gameId === game.id);
                         setSelectedModeId(firstMode?.id ?? '');
                         setIsGameDropdownOpen(false);
                       }}
                       className={`w-full text-left p-2.5 sm:p-3 rounded-xl border transition-colors flex items-center justify-between gap-2.5 sm:gap-3 ${
-                        isSelected
-                          ? 'bg-[#00d4ff]/15 border-[#00d4ff]/60 text-white'
-                          : 'bg-black/40 border-white/10 hover:border-white/25 text-gray-300'
+                        isLocked
+                          ? 'bg-black/30 border-white/10 text-gray-500 opacity-60 cursor-not-allowed'
+                          : isSelected
+                            ? 'bg-[#00d4ff]/15 border-[#00d4ff]/60 text-white'
+                            : 'bg-black/40 border-white/10 hover:border-white/25 text-gray-300'
                       }`}
                     >
                       <div className="flex items-center gap-3 min-w-0 flex-1">
@@ -844,12 +853,17 @@ export default function Arena({
                           <Icon size={18} />
                         </div>
                         <div className="min-w-0 flex-1">
-                          <h3 className="text-xs font-extrabold uppercase truncate">{game.title}</h3>
-                          <p className="text-[0.6rem] text-[#00d4ff] font-bold truncate">{game.subtitle}</p>
+                          <h3 className="text-xs font-extrabold uppercase truncate flex items-center gap-1.5">
+                            {game.title}
+                            {isLocked && <Lock size={11} className="text-amber-300 shrink-0" />}
+                          </h3>
+                          <p className="text-[0.6rem] text-[#00d4ff] font-bold truncate">
+                            {isLocked ? gameSetting?.unlockRequirement || 'Locked' : game.subtitle}
+                          </p>
                         </div>
                       </div>
-                      <span className={`text-[0.6rem] uppercase font-bold shrink-0 ${isSelected ? 'text-[#00ff88]' : 'text-gray-400'}`}>
-                        {isSelected ? 'Selected' : 'Select'}
+                      <span className={`text-[0.6rem] uppercase font-bold shrink-0 ${isLocked ? 'text-gray-500' : isSelected ? 'text-[#00ff88]' : 'text-gray-400'}`}>
+                        {isLocked ? 'Locked' : isSelected ? 'Selected' : 'Select'}
                       </span>
                     </button>
                   );

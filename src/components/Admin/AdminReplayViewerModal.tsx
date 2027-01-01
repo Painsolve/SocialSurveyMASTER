@@ -22,6 +22,7 @@ import {
   normalizeTileBlitzRules,
 } from '../../../shared/tileBlitzEngine';
 import { getTileTheme, renderTileShape } from '../Sections/tileVisuals';
+import InfoHint from './InfoHint';
 
 interface AdminReplayViewerModalProps {
   replay: ArenaReplayRecord | null;
@@ -325,7 +326,13 @@ export default function AdminReplayViewerModal({
                         </span>
                       </div>
                       <div className="bg-black/45 border border-white/10 rounded-xl p-2.5">
-                        <span className="text-[0.58rem] uppercase text-gray-400 block">Final Client / Server</span>
+                        <span className="text-[0.58rem] uppercase text-gray-400 flex items-center gap-1">
+                          <span>Final Client / Server</span>
+                          <InfoHint
+                            label="Client vs Server Score info"
+                            text="Compares the score reported by the player's browser against the authoritative score recalculated by deterministic server replay from the room seed and input log. Mismatches highlight red."
+                          />
+                        </span>
                         <span
                           className={`text-sm font-mono font-extrabold tabular-nums ${
                             replay.scoreMismatch ? 'text-red-400' : 'text-white'
@@ -341,7 +348,13 @@ export default function AdminReplayViewerModal({
                         </span>
                       </div>
                       <div className="bg-black/45 border border-white/10 rounded-xl p-2.5">
-                        <span className="text-[0.58rem] uppercase text-gray-400 block">Min Input / Floor</span>
+                        <span className="text-[0.58rem] uppercase text-gray-400 flex items-center gap-1">
+                          <span>Min Input / Floor</span>
+                          <InfoHint
+                            label="Min Input vs Floor info"
+                            text="Fastest consecutive input gap (ms) recorded in this run vs the platform's configured human reaction floor. Gaps below the floor flag potential bots or macro scripts."
+                          />
+                        </span>
                         <span
                           className={`text-sm font-mono font-extrabold tabular-nums ${
                             replay.minInputIntervalMs < governanceMinInputIntervalMs
@@ -404,25 +417,31 @@ export default function AdminReplayViewerModal({
                           )}
 
                           {activeFrame.step > 0 && (
-                            <div className="flex items-center rounded-lg bg-black/60 p-0.5 border border-white/10 text-[0.6rem]">
-                              <button
-                                type="button"
-                                onClick={() => setPhase('move')}
-                                className={`px-2 py-0.5 rounded font-bold transition-colors ${
-                                  phase === 'move' ? 'bg-[#00d4ff] text-black shadow' : 'text-gray-400 hover:text-white'
-                                }`}
-                              >
-                                1. Action
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setPhase('result')}
-                                className={`px-2 py-0.5 rounded font-bold transition-colors ${
-                                  phase === 'result' ? 'bg-[#00d4ff] text-black shadow' : 'text-gray-400 hover:text-white'
-                                }`}
-                              >
-                                2. Refill
-                              </button>
+                            <div className="flex items-center gap-1">
+                              <div className="flex items-center rounded-lg bg-black/60 p-0.5 border border-white/10 text-[0.6rem]">
+                                <button
+                                  type="button"
+                                  onClick={() => setPhase('move')}
+                                  className={`px-2 py-0.5 rounded font-bold transition-colors ${
+                                    phase === 'move' ? 'bg-[#00d4ff] text-black shadow' : 'text-gray-400 hover:text-white'
+                                  }`}
+                                >
+                                  1. Action
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setPhase('result')}
+                                  className={`px-2 py-0.5 rounded font-bold transition-colors ${
+                                    phase === 'result' ? 'bg-[#00d4ff] text-black shadow' : 'text-gray-400 hover:text-white'
+                                  }`}
+                                >
+                                  2. Refill
+                                </button>
+                              </div>
+                              <InfoHint
+                                label="Board Phase Toggle info"
+                                text="1. Action highlights the player's tapped/swapped tile(s) (A/B) and all tiles cleared before gravity. 2. Refill shows the settled board after gravity and deterministic new tiles drop in."
+                              />
                             </div>
                           )}
                         </div>
@@ -614,7 +633,12 @@ export default function AdminReplayViewerModal({
                     <div className="bg-black/45 border border-white/10 rounded-2xl p-3.5 space-y-2">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-[0.65rem] font-extrabold uppercase text-[#00d4ff] flex items-center gap-1.5">
-                          <ShieldAlert size={13} /> Anti-Cheat Signals
+                          <ShieldAlert size={13} />
+                          <span>Anti-Cheat Signals</span>
+                          <InfoHint
+                            label="Anti-Cheat Signals info"
+                            text="Flags generated during server replay verification (e.g., score mismatch, sub-threshold input intervals, or invalid board moves). Reshuffles shows automatic deadlock board resets."
+                          />
                         </span>
                         <span className="text-[0.65rem] font-mono text-gray-400">
                           Entry: {currencySymbol}
@@ -646,8 +670,12 @@ export default function AdminReplayViewerModal({
                     {/* Clickable Input Log */}
                     <div className="bg-black/45 border border-white/10 rounded-2xl overflow-hidden">
                       <div className="px-3.5 py-2 border-b border-white/10 flex items-center justify-between">
-                        <span className="text-[0.65rem] font-extrabold uppercase text-gray-300">
-                          Move Input Log ({replay.inputLog.length} inputs)
+                        <span className="text-[0.65rem] font-extrabold uppercase text-gray-300 flex items-center gap-1">
+                          <span>Move Input Log ({replay.inputLog.length} inputs)</span>
+                          <InfoHint
+                            label="Move Input Log info"
+                            text="Chronological log of every recorded move, elapsed time, and +Δms gap since the prior input. Red rows indicate inputs faster than the human reaction floor."
+                          />
                         </span>
                         <span className="text-[0.6rem] text-gray-500">Click any row to inspect frame</span>
                       </div>
@@ -709,8 +737,12 @@ export default function AdminReplayViewerModal({
                     {/* Inline Staff Decision Panel */}
                     {canManageArena && replay.reviewStatus === 'held_for_staff' ? (
                       <div className="bg-amber-500/10 border border-amber-500/35 rounded-2xl p-3.5 space-y-2.5">
-                        <span className="text-[0.65rem] font-extrabold uppercase text-amber-300 block">
-                          Held For Staff Verification
+                        <span className="text-[0.65rem] font-extrabold uppercase text-amber-300 flex items-center gap-1">
+                          <span>Held For Staff Verification</span>
+                          <InfoHint
+                            label="Staff Replay Decision info"
+                            text="Approve Run clears the server-replayed score into tournament standings (and triggers auto-settlement if enabled). Void Entry disqualifies the run and forfeits any prize claim."
+                          />
                         </span>
                         <input
                           value={reviewNote}

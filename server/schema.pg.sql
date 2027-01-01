@@ -101,6 +101,7 @@ CREATE TABLE IF NOT EXISTS platform_users (
   demographics TEXT NOT NULL DEFAULT '{}',
   profile_completeness_pct INTEGER NOT NULL DEFAULT 0,
   onboarding_completed INTEGER NOT NULL DEFAULT 1,
+  activity_feed_opt_out INTEGER NOT NULL DEFAULT 0,
   balance BIGINT NOT NULL DEFAULT 0 CHECK (balance >= 0),
   xp BIGINT NOT NULL DEFAULT 0 CHECK (xp >= 0),
   level INTEGER NOT NULL DEFAULT 1,
@@ -204,6 +205,8 @@ CREATE TABLE IF NOT EXISTS perk_definitions (
   icon_key TEXT NOT NULL DEFAULT 'gift',
   reward INTEGER NOT NULL DEFAULT 0,
   exp INTEGER NOT NULL DEFAULT 0,
+  drop_table_key TEXT,
+  drop_count INTEGER NOT NULL DEFAULT 0,
   is_global_slot INTEGER NOT NULL DEFAULT 0,
   criteria TEXT NOT NULL DEFAULT '[]',
   options TEXT NOT NULL DEFAULT '[]',
@@ -328,7 +331,7 @@ CREATE TABLE IF NOT EXISTS fraud_signals (
   id TEXT PRIMARY KEY,
   platform_id TEXT NOT NULL REFERENCES platforms(id) ON DELETE CASCADE,
   user_id TEXT NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
-  source TEXT NOT NULL CHECK (source IN ('auth', 'survey', 'referral', 'payout', 'battle')),
+  source TEXT NOT NULL,
   signal_code TEXT NOT NULL,
   severity TEXT NOT NULL CHECK (severity IN ('low', 'medium', 'high', 'critical')),
   score_delta INTEGER NOT NULL DEFAULT 0,
@@ -336,6 +339,36 @@ CREATE TABLE IF NOT EXISTS fraud_signals (
   resolved_at TEXT,
   resolved_by TEXT,
   created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS fraud_cases (
+  platform_id TEXT NOT NULL REFERENCES platforms(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
+  review_status TEXT NOT NULL DEFAULT 'pending_review' CHECK (review_status IN ('none', 'pending_review', 'approved', 'approved_hold', 'confirmed_blocked', 'cleared', 'whitelisted')),
+  cluster_key TEXT NOT NULL DEFAULT '',
+  trigger_reason TEXT NOT NULL DEFAULT '',
+  review_note TEXT NOT NULL DEFAULT '',
+  reviewed_by TEXT,
+  reviewed_by_type TEXT NOT NULL DEFAULT '',
+  reviewed_at TEXT,
+  ai_verdict TEXT,
+  ai_confidence REAL,
+  ai_summary TEXT,
+  ai_recommended_action TEXT,
+  ai_reviewed_at TEXT,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (platform_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS fraud_whitelist (
+  id TEXT PRIMARY KEY,
+  platform_id TEXT NOT NULL REFERENCES platforms(id) ON DELETE CASCADE,
+  user_a_id TEXT NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
+  user_b_id TEXT NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
+  reason TEXT NOT NULL DEFAULT '',
+  created_by TEXT,
+  created_at TEXT NOT NULL,
+  UNIQUE (platform_id, user_a_id, user_b_id)
 );
 
 CREATE TABLE IF NOT EXISTS audit_logs (
@@ -370,6 +403,15 @@ CREATE TABLE IF NOT EXISTS internal_surveys (
   onboarding_profile_mapping_json TEXT NOT NULL DEFAULT '{}',
   expires_at TEXT,
   is_active INTEGER NOT NULL DEFAULT 1,
+  is_community INTEGER NOT NULL DEFAULT 0,
+  is_boosted INTEGER NOT NULL DEFAULT 0,
+  host_spend_p INTEGER NOT NULL DEFAULT 0,
+  moderation_status TEXT NOT NULL DEFAULT 'active' CHECK (moderation_status IN ('active', 'flagged', 'hidden', 'removed')),
+  moderation_note TEXT,
+  moderated_by TEXT,
+  moderated_at TEXT,
+  flag_count INTEGER NOT NULL DEFAULT 0,
+  host_notified_at TEXT,
   created_by TEXT,
   created_at TEXT NOT NULL
 );
@@ -399,6 +441,18 @@ CREATE TABLE IF NOT EXISTS internal_survey_completions (
   xp_credited INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
   UNIQUE (survey_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS community_survey_flags (
+  id TEXT PRIMARY KEY,
+  platform_id TEXT NOT NULL REFERENCES platforms(id) ON DELETE CASCADE,
+  survey_id TEXT NOT NULL REFERENCES internal_surveys(id) ON DELETE CASCADE,
+  reporter_user_id TEXT NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
+  reason TEXT NOT NULL CHECK (reason IN ('spam', 'phishing', 'inappropriate', 'harassment', 'other')),
+  details TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'dismissed', 'actioned')),
+  created_at TEXT NOT NULL,
+  UNIQUE (survey_id, reporter_user_id)
 );
 
 CREATE TABLE IF NOT EXISTS platform_treasury (
@@ -686,4 +740,132 @@ CREATE TABLE IF NOT EXISTS alpha_feedback_submissions (
 );
 
 CREATE INDEX IF NOT EXISTS idx_alpha_feedback_platform_time ON alpha_feedback_submissions (platform_id, created_at);
+
+CREATE TABLE IF NOT EXISTS leaderboard_window_settlements (
+  id TEXT PRIMARY KEY,
+  platform_id TEXT NOT NULL REFERENCES platforms(id) ON DELETE CASCADE,
+  period TEXT NOT NULL CHECK (period IN ('daily', 'weekly', 'monthly')),
+  window_start_iso TEXT NOT NULL,
+  window_end_iso TEXT NOT NULL,
+  funding_pool TEXT NOT NULL DEFAULT 'perks',
+  winners_count INTEGER NOT NULL DEFAULT 0,
+  total_awarded_p BIGINT NOT NULL DEFAULT 0,
+  total_awarded_xp INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'settled',
+  triggered_by TEXT NOT NULL DEFAULT 'auto',
+  settled_at TEXT NOT NULL,
+  UNIQUE (platform_id, period, window_start_iso)
+);
+
+CREATE TABLE IF NOT EXISTS leaderboard_podium_awards (
+  id TEXT PRIMARY KEY,
+  settlement_id TEXT NOT NULL REFERENCES leaderboard_window_settlements(id) ON DELETE CASCADE,
+  platform_id TEXT NOT NULL REFERENCES platforms(id) ON DELETE CASCADE,
+  period TEXT NOT NULL CHECK (period IN ('daily', 'weekly', 'monthly')),
+  window_start_iso TEXT NOT NULL,
+  window_end_iso TEXT NOT NULL,
+  rank INTEGER NOT NULL,
+  user_id TEXT NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
+  username TEXT NOT NULL,
+  net_earnings_p BIGINT NOT NULL DEFAULT 0,
+  net_surveys_completed INTEGER NOT NULL DEFAULT 0,
+  requested_p BIGINT NOT NULL DEFAULT 0,
+  awarded_p BIGINT NOT NULL DEFAULT 0,
+  awarded_xp INTEGER NOT NULL DEFAULT 0,
+  drop_table_key TEXT,
+  awarded_drop_count INTEGER NOT NULL DEFAULT 0,
+  badge_key TEXT,
+  capped_reasons_json TEXT NOT NULL DEFAULT '[]',
+  settled_at TEXT NOT NULL,
+  UNIQUE (platform_id, period, window_start_iso, user_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_lb_settlements_plat_period ON leaderboard_window_settlements (platform_id, period, settled_at);
+CREATE INDEX IF NOT EXISTS idx_lb_podium_plat_period ON leaderboard_podium_awards (platform_id, period, window_start_iso, rank);
+
+CREATE TABLE IF NOT EXISTS activity_feed_events (
+  id TEXT PRIMARY KEY,
+  platform_id TEXT NOT NULL REFERENCES platforms(id) ON DELETE CASCADE,
+  user_id TEXT REFERENCES platform_users(id) ON DELETE CASCADE,
+  event_type TEXT NOT NULL,
+  actor_handle TEXT NOT NULL,
+  amount_p BIGINT,
+  amount_xp INTEGER,
+  metric_value INTEGER,
+  label TEXT NOT NULL,
+  metadata_json TEXT NOT NULL DEFAULT '{}',
+  dedupe_key TEXT NOT NULL,
+  visible_after TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  UNIQUE (platform_id, dedupe_key)
+);
+
+CREATE INDEX IF NOT EXISTS idx_activity_feed_visible ON activity_feed_events (platform_id, visible_after DESC);
+CREATE INDEX IF NOT EXISTS idx_activity_feed_user ON activity_feed_events (platform_id, user_id);
+
+CREATE TABLE IF NOT EXISTS drop_grants (
+  id TEXT PRIMARY KEY,
+  platform_id TEXT NOT NULL REFERENCES platforms(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
+  table_key TEXT NOT NULL DEFAULT 'default',
+  source_type TEXT NOT NULL,
+  source_ref_id TEXT,
+  status TEXT NOT NULL DEFAULT 'sealed' CHECK (status IN ('sealed', 'opened', 'expired', 'revoked')),
+  idempotency_key TEXT NOT NULL,
+  granted_by TEXT,
+  note TEXT,
+  roll_result_json TEXT,
+  expires_at TEXT,
+  opened_at TEXT,
+  created_at TEXT NOT NULL,
+  UNIQUE (platform_id, idempotency_key)
+);
+
+CREATE TABLE IF NOT EXISTS user_reward_inventory (
+  id TEXT PRIMARY KEY,
+  platform_id TEXT NOT NULL REFERENCES platforms(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
+  item_type TEXT NOT NULL CHECK (item_type IN ('boost_24h', 'fee_free_payout_voucher', 'streak_shield', 'arena_ticket')),
+  label TEXT NOT NULL,
+  value_num INTEGER NOT NULL DEFAULT 0,
+  quantity INTEGER NOT NULL DEFAULT 1,
+  remaining_uses INTEGER NOT NULL DEFAULT 1,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'consumed', 'expired', 'revoked')),
+  source_grant_id TEXT,
+  metadata_json TEXT NOT NULL DEFAULT '{}',
+  activated_at TEXT,
+  expires_at TEXT,
+  consumed_at TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS drop_audit_log (
+  id TEXT PRIMARY KEY,
+  platform_id TEXT NOT NULL REFERENCES platforms(id) ON DELETE CASCADE,
+  grant_id TEXT NOT NULL,
+  user_id TEXT NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
+  table_key TEXT NOT NULL,
+  source_type TEXT NOT NULL,
+  action TEXT NOT NULL,
+  rolled_entry_key TEXT,
+  reward_type TEXT,
+  requested_value INTEGER,
+  awarded_value INTEGER,
+  weight_snapshot_json TEXT NOT NULL DEFAULT '{}',
+  capped_reasons_json TEXT NOT NULL DEFAULT '[]',
+  pool_balance_after_p BIGINT,
+  rng_ticket INTEGER,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_drop_grants_user_status ON drop_grants (platform_id, user_id, status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_drop_grants_source ON drop_grants (platform_id, source_type, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_reward_inv_user_active ON user_reward_inventory (platform_id, user_id, item_type, status, expires_at);
+CREATE INDEX IF NOT EXISTS idx_drop_audit_plat_created ON drop_audit_log (platform_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_drop_audit_grant ON drop_audit_log (platform_id, grant_id);
+CREATE INDEX IF NOT EXISTS idx_internal_surveys_community_mod ON internal_surveys (platform_id, is_community, moderation_status, is_active, created_at);
+CREATE INDEX IF NOT EXISTS idx_internal_surveys_host_created ON internal_surveys (platform_id, is_community, created_by, created_at);
+CREATE INDEX IF NOT EXISTS idx_comm_flags_plat_status ON community_survey_flags (platform_id, status, created_at);
+
+
 

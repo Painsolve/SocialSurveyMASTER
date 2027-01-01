@@ -42,9 +42,542 @@ export interface PlatformRatesConfig {
   thirdPartyXp?: ThirdPartyXpConfig;
 }
 
+export interface SocialCadenceConfig {
+  timezone: string; // IANA timezone, e.g. 'Europe/London'
+  dailyResetHour: number; // 0-23
+  dailyResetMinute: number; // 0-59
+  weeklyResetDayOfWeek: number; // 0=Sun .. 6=Sat
+  weeklyResetHour: number; // 0-23
+  weeklyResetMinute: number; // 0-59
+  monthlyResetDayOfMonth: number; // 1-28
+  monthlyResetHour: number; // 0-23
+  monthlyResetMinute: number; // 0-59
+  friendStreakSettlementDayOfWeek: number; // 0=Sun .. 6=Sat
+  friendStreakSettlementHour: number; // 0-23
+  friendStreakSettlementMinute: number; // 0-59
+  friendVaultSettlementDayOfWeek: number; // 0=Sun .. 6=Sat
+  friendVaultSettlementHour: number; // 0-23
+  friendVaultSettlementMinute: number; // 0-59
+}
+
+export interface SocialPoolFloorsConfig {
+  perks: number;
+  booster: number;
+  referrals: number;
+  reserve: number;
+}
+
+export interface SocialStackingCeilingsConfig {
+  maxTotalBoostPct: number;
+  maxReferralBonusPct: number;
+  maxWeeklyPairBonusP: number;
+  maxDailyUserSocialBonusP: number;
+  maxWeeklyUserSocialBonusP: number;
+  minPoolFloorsP: SocialPoolFloorsConfig;
+}
+
+export interface SocialCleanSurveyConfig {
+  excludeAdminAdjust: boolean;
+  excludeCommunitySurveys: boolean;
+  excludeScreenouts: boolean;
+  excludeFailedQuality: boolean;
+  subtractReversals: boolean;
+  deductReversalsInCurrentWindow: boolean;
+  allowNegativeWindowScore: boolean;
+  hideNegativeFromPublicLeaderboard: boolean;
+  includeReferralBonusInLeaderboard: boolean;
+  includeLevelRewardsInLeaderboard: boolean;
+  includePerkCreditsInLeaderboard: boolean;
+  minCleanSurveySeconds: number;
+}
+
+export interface SocialCommunitySurveyConfig {
+  freeXp: number;
+  paidBoostedXp: number;
+  dailyXpCap: number;
+  weeklyXpCap: number;
+  dailyCompletionXpCap: number;
+  cooldownMinutes: number;
+  maxRewardedPerHostPerDay: number;
+  maxRewardedPerHostTotal: number;
+  allowSubmitWhenCapped: boolean;
+  silentCapEnforcement: boolean;
+  excludeFromLeaderboards: boolean;
+  excludeFromGroupDrops: boolean;
+  freeHostQuotaPerWeek: number;
+  paidHostMinSpendP: number;
+  blockExternalUrls: boolean;
+  minHostLevel: number;
+  boostRevenuePool: 'perks' | 'reserve' | 'surveys';
+  autoHideFlagThreshold: number;
+  maxQuestionsFree: number;
+  maxQuestionsBoosted: number;
+  maxResponsesFree: number;
+  maxResponsesBoosted: number;
+}
+
+export type CommunitySurveyModerationStatus = 'active' | 'flagged' | 'hidden' | 'removed';
+export type CommunitySurveyFlagReason = 'spam' | 'phishing' | 'inappropriate' | 'harassment' | 'other';
+
+export interface CommunitySurveyQuestionInput {
+  questionText: string;
+  answerFormat: InternalSurveyAnswerFormat;
+  options?: string[];
+}
+
+export interface CommunitySurveyHostQuotaDto {
+  eligibleToHost: boolean;
+  ineligibleReason: string | null;
+  minHostLevel: number;
+  userLevel: number;
+  freeHostQuotaPerWeek: number;
+  freeHostedThisWeek: number;
+  freeQuotaRemaining: number;
+  paidHostMinSpendP: number;
+  boostRevenuePool: 'perks' | 'reserve' | 'surveys';
+  maxQuestionsFree: number;
+  maxQuestionsBoosted: number;
+  maxResponsesFree: number;
+  maxResponsesBoosted: number;
+  freeXp: number;
+  paidBoostedXp: number;
+  blockExternalUrls: boolean;
+  silentCapEnforcement: boolean;
+  allowSubmitWhenCapped: boolean;
+  capNotice: string | null;
+}
+
+export interface CommunitySurveySummaryDto {
+  id: string;
+  title: string;
+  description: string;
+  isBoosted: boolean;
+  hostUsername: string;
+  hostHandleMasked: string;
+  isMine: boolean;
+  xpRewardPreview: number | null;
+  questionCount: number;
+  estimatedMinutes: number;
+  completionsCount: number;
+  quota: number | null;
+  hasCompleted: boolean;
+  hasFlagged: boolean;
+  moderationStatus: CommunitySurveyModerationStatus;
+  createdAt: string;
+}
+
+export interface CommunitySurveyDetailDto extends CommunitySurveySummaryDto {
+  questions: Array<{
+    id: string;
+    sortOrder: number;
+    questionText: string;
+    answerFormat: InternalSurveyAnswerFormat;
+    options: string[];
+  }>;
+}
+
+export interface CommunitySurveyMineDto extends CommunitySurveySummaryDto {
+  isActive: boolean;
+  hostSpendP: number;
+  moderationNote: string | null;
+  results: Array<{
+    questionId: string;
+    questionText: string;
+    answerFormat: InternalSurveyAnswerFormat;
+    totalAnswers: number;
+    optionCounts: Array<{ option: string; count: number; pct: number }>;
+    recentTextAnswers: string[];
+  }>;
+}
+
+export interface AdminCommunitySurveyDto {
+  id: string;
+  platformId: string;
+  title: string;
+  description: string;
+  isBoosted: boolean;
+  hostSpendP: number;
+  isActive: boolean;
+  moderationStatus: CommunitySurveyModerationStatus;
+  moderationNote: string | null;
+  moderatedBy: string | null;
+  moderatedAt: string | null;
+  hostNotifiedAt: string | null;
+  flagCount: number;
+  completionsCount: number;
+  questionCount: number;
+  createdAt: string;
+  host: {
+    id: string;
+    username: string | null;
+    level: number;
+    status: string;
+    riskStatus: string;
+    reviewStatus: string;
+  };
+  flags: Array<{
+    id: string;
+    reporterUsername: string | null;
+    reason: CommunitySurveyFlagReason;
+    details: string;
+    status: 'open' | 'dismissed' | 'actioned';
+    createdAt: string;
+  }>;
+}
+
+export type ActivityFeedHandleDisplayMode = 'masked' | 'public_username';
+export type ActivityFeedEmptyStateMode = 'hide' | 'prompt';
+
+export type ActivityFeedEventType =
+  | 'survey_milestone'
+  | 'payout_paid'
+  | 'arena_streak'
+  | 'leaderboard_podium'
+  | 'group_drop_win'
+  | 'friend_vault_win'
+  | 'drop_win'
+  | 'friend_streak';
+
+export interface ActivityFeedItemDto {
+  id: string;
+  eventType: ActivityFeedEventType;
+  actorHandle: string;
+  amountP: number | null;
+  amountXp: number | null;
+  metricValue: number | null;
+  label: string;
+  metadata: Record<string, string | number | boolean | null>;
+  createdAt: string;
+  isMine: boolean;
+}
+
+export interface ActivityFeedResponseDto {
+  enabled: boolean;
+  emptyStateMode: ActivityFeedEmptyStateMode;
+  handleDisplayMode: ActivityFeedHandleDisplayMode;
+  delaySeconds: number;
+  maxItems: number;
+  items: ActivityFeedItemDto[];
+}
+
+export interface SocialActivityFeedConfig {
+  enabled: boolean;
+  minPayoutEventP: number;
+  minArenaWinStreak: number;
+  minCleanSurveyMilestone: number;
+  delaySeconds: number;
+  maxItems: number;
+  handleDisplayMode: ActivityFeedHandleDisplayMode;
+  emptyStateMode: ActivityFeedEmptyStateMode;
+  includeSoloInArenaStreak: boolean;
+  includePodiumWins: boolean;
+  includeGroupDrops: boolean;
+  includeFriendVaults: boolean;
+}
+
+export interface SocialEligibilityConfig {
+  disqualifyBlocked: boolean;
+  disqualifyPendingReview: boolean;
+  disqualifyWatchlist: boolean;
+  disqualifyApprovedHold: boolean;
+}
+
+export type LeaderboardPeriod = 'daily' | 'weekly' | 'monthly' | 'all_time';
+
+export type SettleableLeaderboardPeriod = 'daily' | 'weekly' | 'monthly';
+
+export interface LeaderboardPrizeBracket {
+  rankFrom: number;
+  rankTo: number;
+  prizeP: number;
+  prizeXp: number;
+  dropTableKey?: string;
+  dropCount?: number;
+  badgeKey?: string;
+}
+
+export interface LeaderboardPeriodConfig {
+  enabled: boolean;
+  minNetSurveys: number;
+  minNetEarningsP: number;
+  prizes: LeaderboardPrizeBracket[];
+}
+
+export interface SocialLeaderboardConfig {
+  defaultPeriod: LeaderboardPeriod;
+  fundingPool: 'perks' | 'reserve';
+  autoSettlePodiumPrizes: boolean;
+  maxEntries: number;
+  allTimeEnabled: boolean;
+  periods: Record<SettleableLeaderboardPeriod, LeaderboardPeriodConfig>;
+}
+
+export type DropRewardType =
+  | 'bonus_p'
+  | 'bonus_xp'
+  | 'boost_24h'
+  | 'fee_free_payout_voucher'
+  | 'streak_shield'
+  | 'arena_ticket';
+
+export type DropSourceType =
+  | 'level_reward'
+  | 'perk_claim'
+  | 'admin_grant'
+  | 'arena_win'
+  | 'leaderboard_podium'
+  | 'group_drop'
+  | 'friend_vault';
+
+export type DropRarity = 'common' | 'uncommon' | 'rare' | 'epic';
+
+export type DropFloorFallbackMode = 'pay_full_then_pause' | 'reroll_non_cash' | 'partial_or_zero';
+
+export interface DropRewardItem {
+  rewardType: DropRewardType;
+  value: number;
+  durationHours?: number;
+  label?: string;
+}
+
+export interface DropTableEntry {
+  key: string;
+  label: string;
+  rewardType: DropRewardType;
+  value: number;
+  durationHours?: number;
+  bonusRewards?: DropRewardItem[];
+  weight: number;
+  rarity: DropRarity;
+  enabled: boolean;
+  announceInFeed?: boolean;
+}
+
+export interface DropTableDefinition {
+  key: string;
+  label: string;
+  description?: string;
+  enabled: boolean;
+  fundingPool?: 'perks' | 'reserve';
+  entries: DropTableEntry[];
+}
+
+export interface SocialDropsConfig {
+  enabled: boolean;
+  fundingPool: 'perks' | 'reserve';
+  floorFallbackMode: DropFloorFallbackMode;
+  fallbackXp: number;
+  maxDropsPerUserPerDay: number;
+  maxDropsPerUserPerWeek: number;
+  emitToActivityFeed: boolean;
+  minFeedPayoutP: number;
+  entries: DropTableEntry[];
+  tables?: DropTableDefinition[];
+}
+
+export interface DropAwardedItem {
+  rewardType: DropRewardType;
+  label: string;
+  requestedValue: number;
+  awardedValue: number;
+  durationHours?: number;
+  inventoryItemId?: string | null;
+  ledgerTxId?: string | null;
+}
+
+export interface DropRollResult {
+  entryKey: string;
+  label: string;
+  rewardType: DropRewardType;
+  rarity: DropRarity;
+  requestedValue: number;
+  awardedValue: number;
+  durationHours?: number;
+  tableKey?: string;
+  tableLabel?: string;
+  awardedItems?: DropAwardedItem[];
+  cappedReasons: string[];
+  fallbackUsed: boolean;
+  poolBreachedFloor: boolean;
+  inventoryItemId?: string | null;
+  ledgerTxId?: string | null;
+  rolledAt: string;
+}
+
+export interface DropGrantDto {
+  id: string;
+  tableKey: string;
+  sourceType: DropSourceType;
+  sourceRefId: string | null;
+  status: 'sealed' | 'opened' | 'expired' | 'revoked';
+  note: string | null;
+  rollResult: DropRollResult | null;
+  expiresAt: string | null;
+  openedAt: string | null;
+  createdAt: string;
+}
+
+export interface UserInventoryItemDto {
+  id: string;
+  itemType: 'boost_24h' | 'fee_free_payout_voucher' | 'streak_shield' | 'arena_ticket';
+  label: string;
+  valueNum: number;
+  quantity: number;
+  remainingUses: number;
+  status: 'active' | 'consumed' | 'expired' | 'revoked';
+  activatedAt: string | null;
+  expiresAt: string | null;
+  createdAt: string;
+}
+
+export interface UserDropTablePreviewDto {
+  key: string;
+  label: string;
+  description: string;
+  enabled: boolean;
+  entries: Array<{
+    key: string;
+    label: string;
+    rarity: DropRarity;
+    weight: number;
+    probabilityPct: number;
+    rewards: DropRewardItem[];
+  }>;
+}
+
+export interface UserDropsSummaryDto {
+  enabled: boolean;
+  pausedBelowFloor: boolean;
+  dailyOpened: number;
+  dailyCap: number;
+  weeklyOpened: number;
+  weeklyCap: number;
+  sealedChests: DropGrantDto[];
+  recentOpened: DropGrantDto[];
+  inventory: UserInventoryItemDto[];
+  activeBoostItem: UserInventoryItemDto | null;
+  tablePreviews: Record<string, UserDropTablePreviewDto>;
+}
+
+export interface DropAuditLogDto {
+  id: string;
+  grantId: string;
+  userId: string;
+  username: string | null;
+  tableKey: string;
+  sourceType: string;
+  action: string;
+  rolledEntryKey: string | null;
+  rewardType: string | null;
+  requestedValue: number | null;
+  awardedValue: number | null;
+  cappedReasons: string[];
+  poolBalanceAfterP: number | null;
+  rngTicket: number | null;
+  createdAt: string;
+}
+
+export interface SocialEconomyConfig {
+  cadences: SocialCadenceConfig;
+  ceilings: SocialStackingCeilingsConfig;
+  cleanSurveys: SocialCleanSurveyConfig;
+  communitySurveys: SocialCommunitySurveyConfig;
+  activityFeed: SocialActivityFeedConfig;
+  eligibility: SocialEligibilityConfig;
+  leaderboard: SocialLeaderboardConfig;
+  drops: SocialDropsConfig;
+}
+
+export interface SparseSocialEconomyConfig {
+  cadences?: Partial<SocialCadenceConfig>;
+  ceilings?: Omit<Partial<SocialStackingCeilingsConfig>, 'minPoolFloorsP'> & {
+    minPoolFloorsP?: Partial<SocialPoolFloorsConfig>;
+  };
+  cleanSurveys?: Partial<SocialCleanSurveyConfig>;
+  communitySurveys?: Partial<SocialCommunitySurveyConfig>;
+  activityFeed?: Partial<SocialActivityFeedConfig>;
+  eligibility?: Partial<SocialEligibilityConfig>;
+  leaderboard?: Omit<Partial<SocialLeaderboardConfig>, 'periods'> & {
+    periods?: Partial<Record<SettleableLeaderboardPeriod, Partial<LeaderboardPeriodConfig>>>;
+  };
+  drops?: Partial<SocialDropsConfig>;
+}
+
+export interface LeaderboardPodiumAwardDto {
+  rank: number;
+  userId: string;
+  username: string;
+  netEarningsP: number;
+  netSurveysCompleted: number;
+  awardedP: number;
+  awardedXp: number;
+  dropTableKey?: string | null;
+  awardedDropCount?: number;
+  badgeKey: string | null;
+  cappedReasons: string[];
+  windowStartIso: string;
+  windowEndIso: string;
+  settledAt: string;
+}
+
+export interface LeaderboardEntryDto {
+  rank: number;
+  username: string;
+  earnings: string;
+  lifetimeEarnings: number;
+  netEarningsP: number;
+  currentBalance?: number;
+  surveysCompleted: number;
+  level: number;
+  xp: number;
+  isUser: boolean;
+  prizePreview?: {
+    prizeP: number;
+    prizeXp: number;
+    dropTableKey?: string;
+    dropCount?: number;
+    badgeKey?: string;
+  };
+}
+
+export interface LeaderboardResponseDto {
+  period: LeaderboardPeriod;
+  defaultPeriod: LeaderboardPeriod;
+  enabledPeriods: LeaderboardPeriod[];
+  window: {
+    startIso: string | null;
+    endIso: string | null;
+    nextResetIso: string | null;
+    timezone: string;
+  };
+  minQualifiers: {
+    minNetSurveys: number;
+    minNetEarningsP: number;
+  };
+  prizeBrackets: LeaderboardPrizeBracket[];
+  fundingPool: 'perks' | 'reserve';
+  userRank: {
+    global: string;
+    weekly: string;
+    lifetimeEarnings: string;
+    surveysCompleted: number;
+    ratio: string;
+    netEarningsP: number;
+    netSurveysCompleted: number;
+    reversalsCount: number;
+    reversalsTotalP: number;
+    eligible: boolean;
+    ineligibilityReasons: string[];
+    negativeScoreExplanation: string | null;
+  };
+  entries: LeaderboardEntryDto[];
+  previousWinners: LeaderboardPodiumAwardDto[];
+}
+
 export interface ConfigValues {
   features: DisplaySettingsMap;
   rates: PlatformRatesConfig;
+  social: SocialEconomyConfig;
 }
 
 export interface UserOverridesPayload {
@@ -79,6 +612,7 @@ export interface ResolvedUserConfig {
     };
     thirdPartyXp?: ThirdPartyXpConfig;
   };
+  social: SocialEconomyConfig;
 }
 
 export interface AnnotatedConfigField<T> {
@@ -175,6 +709,26 @@ export type PlatformAccessMode = 'strict_gateway' | 'browser_origin_fallback';
 
 export type RiskStatus = 'clear' | 'watchlist' | 'high_risk' | 'blocked';
 
+export type FraudReviewStatus =
+  | 'none'
+  | 'pending_review'
+  | 'approved'
+  | 'approved_hold'
+  | 'confirmed_blocked'
+  | 'cleared'
+  | 'whitelisted';
+
+export type ClusterFreezeMode = 'off' | 'device_only' | 'ip_and_device';
+
+export interface FraudPolicyConfig {
+  clusterFreezeMode: ClusterFreezeMode;
+  freezeOnReferralOverlap: boolean;
+  profileSimilarityEnabled: boolean;
+  autoBlockScoreThreshold: number;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
 export type SecurityEventType =
   | 'register'
   | 'login_success'
@@ -185,7 +739,7 @@ export type SecurityEventType =
   | 'profile_update'
   | 'battle_action';
 
-export type FraudSignalSource = 'auth' | 'survey' | 'referral' | 'payout' | 'battle';
+export type FraudSignalSource = 'auth' | 'survey' | 'referral' | 'payout' | 'battle' | 'profile';
 
 export type FraudSignalSeverity = 'low' | 'medium' | 'high' | 'critical';
 
@@ -220,7 +774,7 @@ export interface SurveyTargetingRules {
 }
 
 export type LevelFeatureLockedMode = 'disabled' | 'hidden';
-export type LevelRewardType = 'currency' | 'xp' | 'perk';
+export type LevelRewardType = 'currency' | 'xp' | 'perk' | 'drop';
 export type LevelRewardGrantMode = 'auto_grant' | 'manual_claim';
 
 export interface LevelFeatureUnlockRule {
@@ -234,6 +788,7 @@ export interface LevelRewardDefinition {
   type: LevelRewardType;
   amount: number;
   perkId?: string;
+  dropTableKey?: string;
   title: string;
   grantMode: LevelRewardGrantMode;
 }
@@ -444,6 +999,9 @@ export type FinanceEntryType =
   | 'promo_survey_payout'
   | 'perk_payout'
   | 'level_reward_payout'
+  | 'leaderboard_prize_payout'
+  | 'drop_reward_payout'
+  | 'community_survey_boost'
   | 'referral_payout'
   | 'arena_entry_hold'
   | 'arena_entry_refund'
@@ -750,6 +1308,17 @@ export interface PlatformSurveyBreakdownRow {
   isActive: boolean;
 }
 
+export interface CommunitySurveyAnalyticsSummary {
+  hostedTotal: number;
+  hostedFree: number;
+  hostedBoosted: number;
+  activeCount: number;
+  flaggedCount: number;
+  hiddenOrRemovedCount: number;
+  completionsInRange: number;
+  boostSpendPInRange: number;
+}
+
 export interface PlatformAnalyticsSnapshot {
   platformId: string;
   platformName: string;
@@ -771,6 +1340,7 @@ export interface PlatformAnalyticsSnapshot {
     pendingPayoutsP: number;
   };
   surveys: SurveyFunnelStats;
+  communitySurveys?: CommunitySurveyAnalyticsSummary;
   treasury: {
     masterBalanceP: number;
     availableBalanceP: number;
@@ -823,6 +1393,7 @@ export interface GlobalAnalyticsSnapshot {
     pendingPayoutsP: number;
   };
   surveys: SurveyFunnelStats;
+  communitySurveys?: CommunitySurveyAnalyticsSummary;
   platforms: GlobalPlatformComparisonRow[];
   dailySeries: AdminAnalyticsDailyPoint[];
   arena: ArenaAnalyticsSlot;
