@@ -904,7 +904,13 @@ export default function ArenaStudio({
         {/* Treasury & Operational Metrics Bar */}
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
           <div className="glass-card p-3 rounded-xl border border-white/10">
-            <span className="text-[0.6rem] uppercase font-bold text-gray-400 block">Arena Prize Pool</span>
+            <span className="text-[0.6rem] uppercase font-bold text-gray-400 flex items-center gap-1">
+              <span>Arena Prize Pool</span>
+              <InfoHint
+                label="Arena Prize Pool info"
+                text="Dedicated Arena budget reserve available to subsidise platform-sponsored tiers and fixed guaranteed prizes when entrants are below full capacity."
+              />
+            </span>
             <div className="flex items-baseline gap-1.5 flex-wrap">
               <span className="text-lg font-mono font-extrabold tabular-nums text-[#00ff88]">
                 {sym}
@@ -916,7 +922,13 @@ export default function ArenaStudio({
             </div>
           </div>
           <div className="glass-card p-3 rounded-xl border border-white/10">
-            <span className="text-[0.6rem] uppercase font-bold text-gray-400 block">Arena Held Escrow</span>
+            <span className="text-[0.6rem] uppercase font-bold text-gray-400 flex items-center gap-1">
+              <span>Arena Held Escrow</span>
+              <InfoHint
+                label="Arena Held Escrow info"
+                text="Player entry fees currently ring-fenced inside unsettled active rooms. Paid out to winners or refunded 100% if a room is cancelled."
+              />
+            </span>
             <div className="flex items-baseline gap-1.5 flex-wrap">
               <span className="text-lg font-mono font-extrabold tabular-nums text-[#00d4ff]">
                 {sym}
@@ -928,7 +940,13 @@ export default function ArenaStudio({
             </div>
           </div>
           <div className="glass-card p-3 rounded-xl border border-white/10">
-            <span className="text-[0.6rem] uppercase font-bold text-gray-400 block">Open Liability</span>
+            <span className="text-[0.6rem] uppercase font-bold text-gray-400 flex items-center gap-1">
+              <span>Open Liability</span>
+              <InfoHint
+                label="Open Liability info"
+                text="Maximum guaranteed prize P owed across all currently open/active competition rooms. Highlights red if Arena Prize Pool + escrow is below max exposure."
+              />
+            </span>
             <div className="flex items-baseline gap-1.5 flex-wrap">
               <span
                 className={`text-lg font-mono font-extrabold tabular-nums ${
@@ -952,7 +970,13 @@ export default function ArenaStudio({
             </span>
           </div>
           <div className="glass-card p-3 rounded-xl border border-white/10">
-            <span className="text-[0.6rem] uppercase font-bold text-gray-400 block">Held Replays</span>
+            <span className="text-[0.6rem] uppercase font-bold text-gray-400 flex items-center gap-1">
+              <span>Held Replays</span>
+              <InfoHint
+                label="Held Replays info"
+                text="Submitted Arena runs flagged for score mismatch or sub-human input timing awaiting staff Approve or Void review."
+              />
+            </span>
             <span
               className={`text-lg font-mono font-extrabold tabular-nums ${
                 snapshot.treasury.pendingReplayCount > 0 ? 'text-amber-300' : 'text-gray-300'
@@ -2915,7 +2939,13 @@ export default function ArenaStudio({
                     disabled={!canManageArena}
                     className="accent-[#00ff88]"
                   />
-                  <span className="font-bold text-[0.7rem]">Auto-Settle / Refund Expired Rooms</span>
+                  <span className="font-bold text-[0.7rem] flex items-center gap-1">
+                    <span>Auto-Settle / Refund Expired Rooms</span>
+                    <InfoHint
+                      label="Auto-Settle Expired Rooms info"
+                      text="Enables the background deadline worker to automatically settle qualified expired rooms and 100% refund rooms that closed under their minimum entrant count."
+                    />
+                  </span>
                 </label>
               </div>
 
@@ -2978,7 +3008,13 @@ export default function ArenaStudio({
                     disabled={!canManageArena}
                     className="accent-[#00d4ff]"
                   />
-                  <span className="text-[0.65rem] leading-tight">Auto-Settle After Replay Review</span>
+                  <span className="text-[0.65rem] leading-tight flex items-center gap-1">
+                    <span>Auto-Settle After Replay Review</span>
+                    <InfoHint
+                      label="Auto-Settle After Replay Review info"
+                      text="When checked, approving or voiding the last held replay on an expired room immediately settles payouts without waiting for the next sweep tick."
+                    />
+                  </span>
                 </label>
               </div>
             </div>
@@ -2988,8 +3024,12 @@ export default function ArenaStudio({
           {canManageArena && (
             <div className="glass-card-purple p-4 rounded-2xl flex flex-wrap items-end gap-3">
               <div className="flex-grow min-w-[220px]">
-                <label className="text-[0.6rem] uppercase font-bold text-gray-400 block mb-1">
-                  Open Competition Room from Entry Tier (Pre-Funded Liquidity Check Enforced)
+                <label className="text-[0.6rem] uppercase font-bold text-gray-400 flex items-center gap-1 mb-1">
+                  <span>Open Competition Room from Entry Tier (Pre-Funded Liquidity Check Enforced)</span>
+                  <InfoHint
+                    label="Pre-Funded Liquidity Check info"
+                    text="Manually spawns a new room immediately. Refuses creation if worst-case prize guarantees cannot be covered by Arena Prize Pool + projected entry share."
+                  />
                 </label>
                 <select
                   value={spawnTierId}
@@ -3042,7 +3082,13 @@ export default function ArenaStudio({
               return (
                 <>
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="text-xs font-extrabold uppercase text-[#00d4ff]">Competition Rooms Monitor</h3>
+                    <h3 className="text-xs font-extrabold uppercase text-[#00d4ff] flex items-center gap-1.5">
+                      <span>Competition Rooms Monitor</span>
+                      <InfoHint
+                        label="Rooms Monitor info"
+                        text="Live oversight of open and archived rooms. Force Settle immediately finalizes rankings and distributes prizes; Cancel & 100% Refund returns full entry + fee to every entrant."
+                      />
+                    </h3>
                     <div className="flex items-center gap-1 p-1 bg-black/50 border border-white/10 rounded-xl text-[0.65rem] font-extrabold uppercase">
                       <button
                         type="button"
@@ -3171,8 +3217,12 @@ export default function ArenaStudio({
           <div className="glass-card-purple p-4 rounded-2xl flex flex-wrap items-end justify-between gap-4">
             <div className="flex flex-wrap items-end gap-4">
               <div>
-                <label className="text-[0.6rem] uppercase font-bold text-gray-400 block mb-1">
-                  Human Min Input Interval Floor (ms)
+                <label className="text-[0.6rem] uppercase font-bold text-gray-400 flex items-center gap-1 mb-1">
+                  <span>Human Min Input Interval Floor (ms)</span>
+                  <InfoHint
+                    label="Min Input Interval Floor info"
+                    text="Minimum milliseconds between consecutive moves expected from human players (15–500ms). Runs with faster input bursts are flagged during deterministic server replay."
+                  />
                 </label>
                 <NumericInput
                   min={15}
@@ -3192,7 +3242,13 @@ export default function ArenaStudio({
                   onChange={(e) => setAutoHoldAnomalies(e.target.checked)}
                   className="accent-[#00d4ff]"
                 />
-                Auto-Hold Score Mismatch or Sub-Threshold Inputs for Staff Review
+                <span className="flex items-center gap-1">
+                  <span>Auto-Hold Score Mismatch or Sub-Threshold Inputs for Staff Review</span>
+                  <InfoHint
+                    label="Auto-Hold Anomalies info"
+                    text="Automatically quarantines anomalous runs in Held For Staff status so room prizes wait for manual replay inspection instead of auto-paying out."
+                  />
+                </span>
               </label>
             </div>
             {canManageArena && (
@@ -3443,7 +3499,13 @@ export default function ArenaStudio({
                   onChange={(e) => setLegalReconsent(e.target.checked)}
                   className="accent-[#00ff88]"
                 />
-                Require fresh player consent before next competition entry
+                <span className="flex items-center gap-1">
+                  <span>Require fresh player consent before next competition entry</span>
+                  <InfoHint
+                    label="Require Fresh Consent info"
+                    text="Prompts players to re-accept the updated legal document version before they can enter their next Arena match."
+                  />
+                </span>
               </label>
               {canManageArena && (
                 <button
@@ -3479,7 +3541,13 @@ export default function ArenaStudio({
 
           {/* RIGHT: LIVE ASA SIGNIFICANT TERMS PREVIEW CARD */}
           <div className="lg:col-span-5 glass-card-purple p-4 rounded-2xl space-y-3 text-xs">
-            <h3 className="text-xs font-extrabold uppercase text-[#00ff88]">Live ASA Significant Terms Card Preview</h3>
+            <h3 className="text-xs font-extrabold uppercase text-[#00ff88] flex items-center gap-1.5">
+              <span>Live ASA Significant Terms Card Preview</span>
+              <InfoHint
+                label="ASA Significant Terms Preview info"
+                text="Live preview of the mandatory UK ASA significant-terms summary card shown to players inside the Arena confirmation sheet before any entry fee is debited."
+              />
+            </h3>
             <div>
               <label className="text-[0.6rem] uppercase text-gray-400 block mb-1">Preview Entry Tier</label>
               <select

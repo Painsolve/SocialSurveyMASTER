@@ -363,6 +363,7 @@ function normalizePoolDeltas(
       break;
     case 'perk_payout':
     case 'level_reward_payout':
+    case 'leaderboard_prize_payout':
       if (userDeltaP !== 0) {
         clean.perks = -userDeltaP;
         clean.users = userDeltaP;
@@ -518,6 +519,7 @@ export async function recordPlatformFinanceEvent(input: RecordFinanceEventInput)
       }
       case 'perk_payout':
       case 'level_reward_payout':
+      case 'leaderboard_prize_payout':
       case 'referral_payout':
         addPerkLevelRef = Math.max(0, userDeltaP);
         break;

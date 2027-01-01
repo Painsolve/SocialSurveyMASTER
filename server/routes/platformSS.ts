@@ -8,6 +8,7 @@ import { recordPlatformFinanceEvent } from '../finance.ts';
 import { verifyCpxSignature } from '../security.ts';
 import { evaluatePerkForUser, recordUserCheckin } from '../perks.ts';
 import { checkReferralOverlap, recordSecurityEventAndEvaluateRisk } from '../fraud.ts';
+import { getLeaderboardSnapshot } from '../leaderboards.ts';
 import { enforceActiveMaintenance } from '../maintenance.ts';
 import {
   rateLimitPlatform,
@@ -291,97 +292,18 @@ platformSSRouter.post(
   }
 );
 
-// Live Leaderboard (Ranked by Lifetime Earnings)
+// Tiered Live Leaderboard (Daily / Weekly / Monthly / All-Time net-clean scoring)
 platformSSRouter.get('/v1/leaderboard', requirePlatformContext, requireSS, requireUserAuth, async (req: RequestWithContext, res, next) => {
   try {
     const platformId = req.platformId!;
     const currentUserId = req.userClaims!.sub;
-
-    const rankedUsers = (await db
-      .prepare(`
-        WITH earned AS (
-          SELECT
-            user_id,
-            COALESCE(SUM(
-              CASE
-                WHEN tx_type IN ('survey_credit', 'perk_credit', 'level_reward', 'referral_bonus') AND amount > 0 THEN amount
-                WHEN tx_type = 'admin_adjust' AND amount > 0 THEN amount
-                ELSE 0
-              END
-            ), 0) AS ledger_earned,
-            COALESCE(SUM(
-              CASE
-                WHEN tx_type = 'survey_credit' AND reference_type IN ('internal_survey', 'cpx_postback') THEN 1
-                ELSE 0
-              END
-            ), 0) AS catalog_surveys_completed
-          FROM ledger_transactions
-          WHERE platform_id = ?
-          GROUP BY user_id
-        ),
-        internal_done AS (
-          SELECT
-            user_id,
-            COUNT(*) AS internal_surveys_completed
-          FROM internal_survey_completions
-          WHERE platform_id = ? AND outcome = 'completed'
-          GROUP BY user_id
-        )
-        SELECT
-          u.id,
-          u.username,
-          u.balance,
-          u.xp,
-          u.level,
-          CASE
-            WHEN COALESCE(e.ledger_earned, 0) > u.balance THEN COALESCE(e.ledger_earned, 0)
-            ELSE u.balance
-          END AS lifetime_earnings,
-          (COALESCE(e.catalog_surveys_completed, 0) + COALESCE(idn.internal_surveys_completed, 0)) AS surveys_completed
-        FROM platform_users u
-        LEFT JOIN earned e ON e.user_id = u.id
-        LEFT JOIN internal_done idn ON idn.user_id = u.id
-        WHERE u.platform_id = ? AND u.status = 'active'
-        ORDER BY lifetime_earnings DESC, u.xp DESC, u.created_at ASC
-      `)
-      .all(platformId, platformId, platformId)) as Array<{
-        id: string;
-        username: string;
-        balance: number;
-        xp: number;
-        level: number;
-        lifetime_earnings: number;
-        surveys_completed: number;
-      }>;
-
-    const topEntries = rankedUsers.slice(0, 50).map((u, idx) => ({
-      rank: idx + 1,
-      username: u.username,
-      earnings: `P${Number(u.lifetime_earnings ?? 0).toLocaleString()}`,
-      lifetimeEarnings: Number(u.lifetime_earnings ?? 0),
-      currentBalance: Number(u.balance ?? 0),
-      surveysCompleted: Number(u.surveys_completed ?? 0),
-      level: Number(u.level ?? 1),
-      xp: Number(u.xp ?? 0),
-      isUser: u.id === currentUserId,
-    }));
-
-    const currentIdx = rankedUsers.findIndex((u) => u.id === currentUserId);
-    const currentRow = currentIdx >= 0 ? rankedUsers[currentIdx] : undefined;
-    const formattedUserLifetime = currentRow ? `P${Number(currentRow.lifetime_earnings ?? 0).toLocaleString()}` : 'P0';
-
-    return sendOk(res, req, {
-      userRank: {
-        global: currentIdx >= 0 ? `#${currentIdx + 1}` : 'Unranked',
-        weekly: formattedUserLifetime,
-        lifetimeEarnings: formattedUserLifetime,
-        surveysCompleted: currentRow ? Number(currentRow.surveys_completed ?? 0) : 0,
-        ratio: currentRow && Number(currentRow.surveys_completed ?? 0) > 0
-          ? (Number(currentRow.lifetime_earnings) / Math.max(1, Number(currentRow.surveys_completed))).toFixed(0)
-          : '—',
-      },
-      entries: topEntries,
+    const period = typeof req.query.period === 'string' ? req.query.period : undefined;
+    const snapshot = await getLeaderboardSnapshot({
+      platformId,
+      currentUserId,
+      period,
     });
+    return sendOk(res, req, snapshot);
   } catch (err) {
     return next(err);
   }

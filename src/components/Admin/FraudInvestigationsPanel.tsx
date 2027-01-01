@@ -24,6 +24,7 @@ import type {
   FraudPolicyConfig,
   FraudReviewStatus,
 } from '../../types';
+import InfoHint from './InfoHint';
 
 interface FraudInvestigationsPanelProps {
   platformId: string;
@@ -364,8 +365,12 @@ export default function FraudInvestigationsPanel({
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
               <div className="space-y-1.5">
-                <label className="text-[0.6rem] uppercase font-bold text-gray-400 block">
-                  Cluster Freeze Mode
+                <label className="text-[0.6rem] uppercase font-bold text-gray-400 flex items-center gap-1">
+                  <span>Cluster Freeze Mode</span>
+                  <InfoHint
+                    label="Cluster Freeze Mode info"
+                    text="Controls whether sharing hardware or network fingerprints automatically holds linked accounts. Off uses risk score only; Device Match Only holds accounts sharing a device ID; IP + Device holds shared subnets too."
+                  />
                 </label>
                 <select
                   value={policyDraft.clusterFreezeMode}
@@ -387,8 +392,12 @@ export default function FraudInvestigationsPanel({
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-[0.6rem] uppercase font-bold text-gray-400 block">
-                  Auto-Block Score Threshold (30–100)
+                <label className="text-[0.6rem] uppercase font-bold text-gray-400 flex items-center gap-1">
+                  <span>Auto-Block Score Threshold (30–100)</span>
+                  <InfoHint
+                    label="Auto-Block Score Threshold info"
+                    text="Cumulative risk score threshold (30–100) at which an account is automatically placed in Pending Review with payouts held until staff makes a verdict."
+                  />
                 </label>
                 <input
                   type="number"
@@ -414,8 +423,12 @@ export default function FraudInvestigationsPanel({
                   }
                   className="accent-[#eb008b]"
                 />
-                <span className="text-[0.7rem] text-gray-200">
-                  Freeze both accounts on shared IP/device referral
+                <span className="text-[0.7rem] text-gray-200 flex items-center gap-1">
+                  <span>Freeze both accounts on shared IP/device referral</span>
+                  <InfoHint
+                    label="Referral Overlap Freeze info"
+                    text="Prevents self-referral bonus farming by placing both the referrer and invited account on hold when they share the same IP subnet or device fingerprint."
+                  />
                 </span>
               </label>
 
@@ -428,8 +441,12 @@ export default function FraudInvestigationsPanel({
                   }
                   className="accent-[#eb008b]"
                 />
-                <span className="text-[0.7rem] text-gray-200">
-                  Flag matching profile info (age, gender, postcode, etc.)
+                <span className="text-[0.7rem] text-gray-200 flex items-center gap-1">
+                  <span>Flag matching profile info (age, gender, postcode, etc.)</span>
+                  <InfoHint
+                    label="Profile Similarity info"
+                    text="Compares onboarding demographics across accounts in the same network/device cluster and emits similarity signals when multiple fields or exact identity tuples match."
+                  />
                 </span>
               </label>
             </div>
@@ -480,7 +497,13 @@ export default function FraudInvestigationsPanel({
           </button>
 
           <div className="rounded-xl p-3 border bg-black/40 border-white/10">
-            <span className="text-[0.55rem] uppercase font-bold text-gray-400 block">Payouts on Hold</span>
+            <span className="text-[0.55rem] uppercase font-bold text-gray-400 flex items-center gap-1">
+              <span>Payouts on Hold</span>
+              <InfoHint
+                label="Payouts on Hold info"
+                text="Total pending withdrawal P across accounts currently frozen in Pending Review or Payout Hold. Approving & Restoring releases payout eligibility."
+              />
+            </span>
             <span className="text-lg font-extrabold font-mono tabular-nums text-[#eb008b]">
               P{summary?.totalHeldPayoutP ?? 0}
             </span>
@@ -511,6 +534,15 @@ export default function FraudInvestigationsPanel({
             selectedUserId ? 'hidden lg:block' : 'block'
           }`}
         >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[0.6rem] uppercase font-bold text-gray-400 flex items-center gap-1">
+              <span>Investigation Queues</span>
+              <InfoHint
+                label="Investigation Queues info"
+                text="Review lists individual accounts awaiting triage. Clusters groups accounts linked by device, IP subnet, or referral overlap. Resolved shows historical verdicts."
+              />
+            </span>
+          </div>
           <div className="grid grid-cols-3 gap-1 bg-black/40 p-1 rounded-xl border border-white/10">
             {(
               [
@@ -790,7 +822,13 @@ export default function FraudInvestigationsPanel({
                   <div className="space-y-2.5 pt-2 border-t border-white/10">
                     {isCluster && !isClusterMode && (
                       <div className="flex flex-wrap items-center gap-2 text-[0.6rem]">
-                        <span className="uppercase font-bold text-gray-400">Apply action to:</span>
+                        <span className="uppercase font-bold text-gray-400 flex items-center gap-1">
+                          <span>Apply action to:</span>
+                          <InfoHint
+                            label="Action Scope info"
+                            text="Apply your verdict either to every linked account in the cluster at once or only to the single focused account."
+                          />
+                        </span>
                         <button
                           type="button"
                           onClick={() => setActionScope('cluster')}
@@ -822,6 +860,14 @@ export default function FraudInvestigationsPanel({
                       placeholder="Audit note / reason for verdict (optional)..."
                       className="w-full bg-black/40 border border-white/10 rounded-lg px-3 py-2 text-xs text-white outline-none focus:border-[#00d4ff]/50"
                     />
+
+                    <div className="flex items-center gap-1.5 text-[0.58rem] uppercase font-bold text-gray-400">
+                      <span>Verdict Actions</span>
+                      <InfoHint
+                        label="Verdict Actions info"
+                        text="Approve & Restore restores login, leaderboards, and payouts. Approve w/ Hold unlocks play while keeping payouts frozen. Keep Blocked locks account(s). Clear Signals resolves open flags. Whitelist Cluster marks shared households/offices safe."
+                      />
+                    </div>
 
                     <div className="flex flex-wrap gap-2">
                       <button
@@ -916,6 +962,10 @@ export default function FraudInvestigationsPanel({
                         Manual review mode — automated triage summary slot ready for future integration.
                       </span>
                     )}
+                    <InfoHint
+                      label="Automated Triage info"
+                      text="Displays any automated risk verdict and confidence summary recorded on this case. Staff verdicts always take final precedence."
+                    />
                   </div>
                 </div>
 
@@ -923,7 +973,12 @@ export default function FraudInvestigationsPanel({
                 {detail.demographicMatrix.memberComparisons.length > 0 && (
                   <div className="bg-[#0d0d14] border border-white/10 rounded-xl p-4 space-y-2.5">
                     <span className="text-[0.65rem] font-extrabold uppercase text-amber-300 flex items-center gap-1.5">
-                      <Users size={13} /> Pairwise Overlap (Network & Profile)
+                      <Users size={13} />
+                      <span>Pairwise Overlap (Network &amp; Profile)</span>
+                      <InfoHint
+                        label="Pairwise Overlap info"
+                        text="Compares each pair of linked accounts. Exact ID Match flags identical birth year + gender + postcode prefix; profile % shows overlap across saved demographic answers."
+                      />
                     </span>
                     <div className="space-y-1.5">
                       {detail.demographicMatrix.memberComparisons.map((cmp) => (
@@ -974,8 +1029,12 @@ export default function FraudInvestigationsPanel({
 
                 {/* Linked Accounts & Profile Comparison Table */}
                 <div className="bg-[#0d0d14] border border-white/10 rounded-xl p-4 space-y-2.5">
-                  <span className="text-[0.65rem] font-extrabold uppercase text-white block">
-                    Linked Accounts & Profile Comparison ({detail.members.length})
+                  <span className="text-[0.65rem] font-extrabold uppercase text-white flex items-center gap-1.5">
+                    <span>Linked Accounts &amp; Profile Comparison ({detail.members.length})</span>
+                    <InfoHint
+                      label="Profile Comparison info"
+                      text="Side-by-side demographics and balances across cluster members. Highlighted pink values match another account in the cluster; click any username to pivot focus."
+                    />
                   </span>
                   <div className="overflow-x-auto">
                     <table className="w-full text-left border-collapse text-[0.62rem] min-w-[780px]">
@@ -1080,7 +1139,12 @@ export default function FraudInvestigationsPanel({
                 {/* Financial Exposure */}
                 <div className="bg-[#0d0d14] border border-white/10 rounded-xl p-4 space-y-3">
                   <span className="text-[0.65rem] font-extrabold uppercase text-[#00d4ff] flex items-center gap-1.5">
-                    <Wallet size={13} /> Financial Exposure
+                    <Wallet size={13} />
+                    <span>Financial Exposure</span>
+                    <InfoHint
+                      label="Financial Exposure info"
+                      text="Combined wallet balances, pending/paid withdrawals, and earnings broken down by source across all accounts in this case."
+                    />
                   </span>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[0.62rem]">
                     <div className="bg-black/40 border border-white/10 rounded-lg p-2.5">
@@ -1172,8 +1236,12 @@ export default function FraudInvestigationsPanel({
                 {/* Fraud Signals */}
                 <div className="bg-[#0d0d14] border border-white/10 rounded-xl p-4 space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[0.65rem] font-extrabold uppercase text-[#eb008b]">
-                      Fraud Signals ({visibleSignals.length})
+                    <span className="text-[0.65rem] font-extrabold uppercase text-[#eb008b] flex items-center gap-1">
+                      <span>Fraud Signals ({visibleSignals.length})</span>
+                      <InfoHint
+                        label="Fraud Signals info"
+                        text="Discrete telemetry events emitted by auth, referral, profile, or velocity rules. Each signal shows its detector source and +scoreDelta added to risk score."
+                      />
                     </span>
                     <label className="inline-flex items-center gap-1.5 text-[0.6rem] text-gray-400 cursor-pointer">
                       <input

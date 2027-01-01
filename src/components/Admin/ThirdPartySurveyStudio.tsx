@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import MobileTileDropdown from '../Common/MobileTileDropdown';
 import { dataService } from '../../services/dataService';
+import InfoHint from './InfoHint';
 import NumericInput, { NumericScopeProvider, useNumericValidationScope } from './NumericInput';
 import type {
   AdminPlatformInfo,
@@ -476,7 +477,13 @@ export default function ThirdPartySurveyStudio({
               {/* Master Display Gate */}
               <div className="p-5 space-y-3">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-gray-200">Overall Section Visibility (feature.3p_surveys)</span>
+                  <span className="text-xs font-semibold text-gray-200 inline-flex items-center gap-1.5">
+                    Overall Section Visibility (feature.3p_surveys)
+                    <InfoHint
+                      label="Master 3P Visibility Gate"
+                      text="Controls the entire 3rd-Party Surveys card/tab for members. 'Disabled' shows the lock banner with your unlock requirement; 'Hidden' removes it completely."
+                    />
+                  </span>
                   {!isGlobal && canEditScope && (
                     masterGateOverridden ? (
                       <button
@@ -547,7 +554,13 @@ export default function ThirdPartySurveyStudio({
               {/* Master 3P XP */}
               <div className="p-5 space-y-3">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-gray-200">Master 3P XP (Sync Baseline)</span>
+                  <span className="text-xs font-semibold text-gray-200 inline-flex items-center gap-1.5">
+                    Master 3P XP (Sync Baseline)
+                    <InfoHint
+                      label="Master 3P XP Baseline"
+                      text="Default XP awarded for partner surveys across all providers that stay synced to Master. Overriding a provider lets it set custom XP independently."
+                    />
+                  </span>
                   {!isGlobal && canEditScope && (
                     masterXpOverridden ? (
                       <button
@@ -579,7 +592,13 @@ export default function ThirdPartySurveyStudio({
                   <NumericScopeProvider scope={masterScope}>
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-xs text-gray-400 mb-1">Completion XP (Success)</label>
+                      <label className="flex items-center gap-1 text-xs text-gray-400 mb-1">
+                        Completion XP (Success)
+                        <InfoHint
+                          label="Completion XP"
+                          text="Bonus XP credited on a verified full completion callback (subject to Social Guardrail XP caps)."
+                        />
+                      </label>
                       <NumericInput
                         min={0}
                         max={100000}
@@ -592,7 +611,13 @@ export default function ThirdPartySurveyStudio({
                       />
                     </div>
                     <div>
-                      <label className="block text-xs text-gray-400 mb-1">Screen-Out XP (Failure)</label>
+                      <label className="flex items-center gap-1 text-xs text-gray-400 mb-1">
+                        Screen-Out XP (Failure)
+                        <InfoHint
+                          label="Screen-Out XP"
+                          text="Consolation XP credited when a partner sends a disqualification/screen-out callback (if enabled)."
+                        />
+                      </label>
                       <NumericInput
                         min={0}
                         max={100000}
@@ -780,7 +805,13 @@ export default function ThirdPartySurveyStudio({
                 <div className="p-5 space-y-6">
                   <div className="space-y-3">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-gray-200">Provider Visibility Gate</span>
+                      <span className="text-xs font-semibold text-gray-200 inline-flex items-center gap-1.5">
+                        Provider Visibility Gate
+                        <InfoHint
+                          label="Provider Visibility Gate"
+                          text="Shows, locks (Disabled), or hides this individual offerwall partner inside the 3P Surveys section. Falls back to Global unless overridden for this platform."
+                        />
+                      </span>
                       {!isGlobal && canEditScope && (
                         provGateOverridden ? (
                           <button
@@ -849,7 +880,13 @@ export default function ThirdPartySurveyStudio({
 
                   <div className="pt-5 border-t border-white/10 space-y-3">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-gray-200">XP Override ({selectedProvider.name})</span>
+                      <span className="text-xs font-semibold text-gray-200 inline-flex items-center gap-1.5">
+                        XP Override ({selectedProvider.name})
+                        <InfoHint
+                          label="Provider XP Override"
+                          text="Detaches this provider from the Master 3P XP baseline so it awards its own custom Completion & Screen-Out XP values."
+                        />
+                      </span>
                       {canEditScope && (
                         provXpOverridden ? (
                           <button
@@ -924,7 +961,13 @@ export default function ThirdPartySurveyStudio({
                 <div className="p-5 space-y-4">
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pb-4 border-b border-white/10 tabular-nums">
                     <div>
-                      <span className="text-xs text-gray-500 block">Credited</span>
+                      <span className="text-xs text-gray-500 flex items-center gap-1">
+                        Credited
+                        <InfoHint
+                          label="Credited Callbacks"
+                          text="Valid signed completion postbacks credited to user balances and logged to the platform ledger."
+                        />
+                      </span>
                       <span className="text-base font-bold font-mono text-emerald-400">{selectedProvider.stats.credited}</span>
                     </div>
                     <div>
@@ -932,25 +975,49 @@ export default function ThirdPartySurveyStudio({
                       <span className="text-base font-bold font-mono text-cyan-300">{selectedProvider.stats.screenouts}</span>
                     </div>
                     <div>
-                      <span className="text-xs text-gray-500 block">Reversals</span>
+                      <span className="text-xs text-gray-500 flex items-center gap-1">
+                        Reversals
+                        <InfoHint
+                          label="Chargebacks & Reversals"
+                          text="Partner fraud reversals/chargebacks processed against prior survey payouts, deducting user P/XP and adjusting weekly leaderboard scores."
+                        />
+                      </span>
                       <span className="text-base font-bold font-mono text-amber-300">{selectedProvider.stats.reversals}</span>
                     </div>
                     <div>
-                      <span className="text-xs text-gray-500 block">Rejected</span>
+                      <span className="text-xs text-gray-500 flex items-center gap-1">
+                        Rejected
+                        <InfoHint
+                          label="Rejected Signatures"
+                          text="Incoming S2S postbacks dropped because their MD5/HMAC signature did not match your configured provider secret."
+                        />
+                      </span>
                       <span className="text-base font-bold font-mono text-rose-400">{selectedProvider.stats.rejected}</span>
                     </div>
                   </div>
 
                   <div className="space-y-2 text-xs">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-gray-400 font-mono">{selectedProvider.secretEnvName ?? 'Postback secret'}</span>
+                      <span className="text-gray-400 font-mono inline-flex items-center gap-1">
+                        {selectedProvider.secretEnvName ?? 'Postback secret'}
+                        <InfoHint
+                          label="Postback Secret"
+                          text="Server environment secret configured in Secrets panel to verify incoming S2S postback signatures from this provider."
+                        />
+                      </span>
                       <span className={selectedProvider.secretConfigured ? 'font-semibold text-emerald-400' : 'font-semibold text-amber-300'}>
                         {selectedProvider.secretConfigured ? 'Configured' : 'Not set'}
                       </span>
                     </div>
                     {selectedProvider.id === 'cpx' && (
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-gray-400 font-mono">CPX_USD_TO_LOCAL_RATE</span>
+                        <span className="text-gray-400 font-mono inline-flex items-center gap-1">
+                          CPX_USD_TO_LOCAL_RATE
+                          <InfoHint
+                            label="CPX USD Exchange Rate"
+                            text="Server conversion factor translating CPX USD revenue into P for split calculation. When unset, server splits the partner local amount 50/50."
+                          />
+                        </span>
                         <span className={selectedProvider.usdRateConfigured ? 'font-semibold text-emerald-400 font-mono tabular-nums' : 'text-gray-400'}>
                           {selectedProvider.usdRateConfigured ? `${selectedProvider.usdToLocalRate} pts / $1` : 'Unset (50/50 fallback)'}
                         </span>
@@ -962,7 +1029,13 @@ export default function ThirdPartySurveyStudio({
                   {selectedProvider.callbackUrlTemplate && (
                     <div className="pt-3 border-t border-white/10 space-y-2">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-semibold text-gray-200">Postback URL Template</span>
+                        <span className="text-xs font-semibold text-gray-200 inline-flex items-center gap-1.5">
+                          Postback URL Template
+                          <InfoHint
+                            label="S2S Callback URL"
+                            text="Paste this exact URL into the provider's publisher dashboard so survey completions and reversals route to this backend."
+                          />
+                        </span>
                         <button
                           type="button"
                           onClick={() => void handleCopyUrl(selectedProvider.callbackUrlTemplate!)}
@@ -987,6 +1060,10 @@ export default function ThirdPartySurveyStudio({
             <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-b border-white/10">
               <div className="flex items-center gap-2">
                 <h3 className="text-sm font-bold text-white">Recent Postbacks</h3>
+                <InfoHint
+                  label="S2S Postback Audit Log"
+                  text="Inspect every raw callback hit received from survey partners. Click any row to view redacted query parameters and debug rejected signatures or reversals."
+                />
                 <span className="text-xs text-gray-500">·</span>
                 <span className="text-xs text-gray-400 tabular-nums">{logTotal} matching events</span>
               </div>
@@ -1085,9 +1162,25 @@ export default function ThirdPartySurveyStudio({
                       <th className="py-2.5 px-2 font-semibold">Timestamp</th>
                       <th className="py-2.5 px-2 font-semibold">Provider</th>
                       <th className="py-2.5 px-2 font-semibold">Platform</th>
-                      <th className="py-2.5 px-2 font-semibold">External Tx ID</th>
+                      <th className="py-2.5 px-2 font-semibold">
+                        <span className="inline-flex items-center gap-1">
+                          External Tx ID
+                          <InfoHint
+                            label="External Transaction ID"
+                            text="Unique survey transaction reference from the provider, used to guarantee idempotent payouts and match reversals."
+                          />
+                        </span>
+                      </th>
                       <th className="py-2.5 px-2 font-semibold">User ID</th>
-                      <th className="py-2.5 px-2 font-semibold">Signature</th>
+                      <th className="py-2.5 px-2 font-semibold">
+                        <span className="inline-flex items-center gap-1">
+                          Signature
+                          <InfoHint
+                            label="HMAC / Hash Signature"
+                            text="Whether the callback hash matched the provider secret. Invalid callbacks never credit or debit balances."
+                          />
+                        </span>
+                      </th>
                       <th className="py-2.5 pl-2 pr-5 font-semibold text-right">Status</th>
                     </tr>
                   </thead>

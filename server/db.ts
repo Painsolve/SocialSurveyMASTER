@@ -1050,6 +1050,43 @@ const CORE_SCHEMA_SQL = `
     created_at TEXT NOT NULL,
     UNIQUE (platform_id, user_id)
   );
+
+  CREATE TABLE IF NOT EXISTS leaderboard_window_settlements (
+    id TEXT PRIMARY KEY,
+    platform_id TEXT NOT NULL REFERENCES platforms(id) ON DELETE CASCADE,
+    period TEXT NOT NULL CHECK (period IN ('daily', 'weekly', 'monthly')),
+    window_start_iso TEXT NOT NULL,
+    window_end_iso TEXT NOT NULL,
+    funding_pool TEXT NOT NULL DEFAULT 'perks',
+    winners_count INTEGER NOT NULL DEFAULT 0,
+    total_awarded_p BIGINT NOT NULL DEFAULT 0,
+    total_awarded_xp INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'settled',
+    triggered_by TEXT NOT NULL DEFAULT 'auto',
+    settled_at TEXT NOT NULL,
+    UNIQUE (platform_id, period, window_start_iso)
+  );
+
+  CREATE TABLE IF NOT EXISTS leaderboard_podium_awards (
+    id TEXT PRIMARY KEY,
+    settlement_id TEXT NOT NULL REFERENCES leaderboard_window_settlements(id) ON DELETE CASCADE,
+    platform_id TEXT NOT NULL REFERENCES platforms(id) ON DELETE CASCADE,
+    period TEXT NOT NULL CHECK (period IN ('daily', 'weekly', 'monthly')),
+    window_start_iso TEXT NOT NULL,
+    window_end_iso TEXT NOT NULL,
+    rank INTEGER NOT NULL,
+    user_id TEXT NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
+    username TEXT NOT NULL,
+    net_earnings_p BIGINT NOT NULL DEFAULT 0,
+    net_surveys_completed INTEGER NOT NULL DEFAULT 0,
+    requested_p BIGINT NOT NULL DEFAULT 0,
+    awarded_p BIGINT NOT NULL DEFAULT 0,
+    awarded_xp INTEGER NOT NULL DEFAULT 0,
+    badge_key TEXT,
+    capped_reasons_json TEXT NOT NULL DEFAULT '[]',
+    settled_at TEXT NOT NULL,
+    UNIQUE (platform_id, period, window_start_iso, user_id)
+  );
 `;
 
 const CORE_INDEX_SQL = `
@@ -1076,6 +1113,8 @@ const CORE_INDEX_SQL = `
   CREATE INDEX IF NOT EXISTS idx_arena_replays_platform_created ON arena_replays (platform_id, created_at);
   CREATE INDEX IF NOT EXISTS idx_moderation_blocked_words_active ON moderation_blocked_words (is_active, category);
   CREATE INDEX IF NOT EXISTS idx_alpha_feedback_platform_time ON alpha_feedback_submissions (platform_id, created_at);
+  CREATE INDEX IF NOT EXISTS idx_lb_settlements_plat_period ON leaderboard_window_settlements (platform_id, period, settled_at);
+  CREATE INDEX IF NOT EXISTS idx_lb_podium_plat_period ON leaderboard_podium_awards (platform_id, period, window_start_iso, rank);
 `;
 
 async function ensureColumn(tableName: string, columnName: string, alterSql: string): Promise<void> {
@@ -1137,6 +1176,126 @@ export const DEFAULT_GLOBAL_CONFIG: ConfigValues = {
       screenoutXp: 5,
     },
   },
+  social: {
+    cadences: {
+      timezone: 'Europe/London',
+      dailyResetHour: 0,
+      dailyResetMinute: 0,
+      weeklyResetDayOfWeek: 1, // Monday
+      weeklyResetHour: 0,
+      weeklyResetMinute: 0,
+      monthlyResetDayOfMonth: 1,
+      monthlyResetHour: 0,
+      monthlyResetMinute: 0,
+      friendStreakSettlementDayOfWeek: 0, // Configurable; default Sunday 20:00
+      friendStreakSettlementHour: 20,
+      friendStreakSettlementMinute: 0,
+      friendVaultSettlementDayOfWeek: 0, // Configurable; default Sunday 20:00
+      friendVaultSettlementHour: 20,
+      friendVaultSettlementMinute: 0,
+    },
+    ceilings: {
+      maxTotalBoostPct: 100,
+      maxReferralBonusPct: 50,
+      maxWeeklyPairBonusP: 500,
+      maxDailyUserSocialBonusP: 500,
+      maxWeeklyUserSocialBonusP: 2000,
+      minPoolFloorsP: {
+        perks: 5000,
+        booster: 5000,
+        referrals: 5000,
+        reserve: 10000,
+      },
+    },
+    cleanSurveys: {
+      excludeAdminAdjust: true,
+      excludeCommunitySurveys: true,
+      excludeScreenouts: true,
+      excludeFailedQuality: true,
+      subtractReversals: true,
+      deductReversalsInCurrentWindow: true,
+      allowNegativeWindowScore: true,
+      hideNegativeFromPublicLeaderboard: true,
+      includeReferralBonusInLeaderboard: false,
+      includeLevelRewardsInLeaderboard: false,
+      includePerkCreditsInLeaderboard: false,
+      minCleanSurveySeconds: 0,
+    },
+    communitySurveys: {
+      freeXp: 10,
+      paidBoostedXp: 20,
+      dailyXpCap: 100,
+      weeklyXpCap: 400,
+      dailyCompletionXpCap: 10,
+      cooldownMinutes: 2,
+      maxRewardedPerHostPerDay: 2,
+      maxRewardedPerHostTotal: 5,
+      allowSubmitWhenCapped: true,
+      silentCapEnforcement: true,
+      excludeFromLeaderboards: true,
+      excludeFromGroupDrops: true,
+      freeHostQuotaPerWeek: 2,
+      paidHostMinSpendP: 50,
+      blockExternalUrls: true,
+      minHostLevel: 1,
+    },
+    activityFeed: {
+      enabled: true,
+      minPayoutEventP: 500,
+      minArenaWinStreak: 2,
+      minCleanSurveyMilestone: 5,
+      delaySeconds: 60,
+      maxItems: 50,
+      includePodiumWins: true,
+      includeGroupDrops: true,
+      includeFriendVaults: true,
+    },
+    eligibility: {
+      disqualifyBlocked: true,
+      disqualifyPendingReview: true,
+      disqualifyWatchlist: false,
+      disqualifyApprovedHold: false,
+    },
+    leaderboard: {
+      defaultPeriod: 'weekly',
+      fundingPool: 'perks',
+      autoSettlePodiumPrizes: true,
+      maxEntries: 50,
+      allTimeEnabled: true,
+      periods: {
+        daily: {
+          enabled: true,
+          minNetSurveys: 2,
+          minNetEarningsP: 50,
+          prizes: [
+            { rankFrom: 1, rankTo: 1, prizeP: 50, prizeXp: 40, badgeKey: 'daily_champ' },
+            { rankFrom: 2, rankTo: 2, prizeP: 25, prizeXp: 25 },
+            { rankFrom: 3, rankTo: 3, prizeP: 10, prizeXp: 15 },
+          ],
+        },
+        weekly: {
+          enabled: true,
+          minNetSurveys: 5,
+          minNetEarningsP: 150,
+          prizes: [
+            { rankFrom: 1, rankTo: 1, prizeP: 200, prizeXp: 150, badgeKey: 'weekly_champ' },
+            { rankFrom: 2, rankTo: 2, prizeP: 100, prizeXp: 90, badgeKey: 'weekly_podium' },
+            { rankFrom: 3, rankTo: 3, prizeP: 50, prizeXp: 50, badgeKey: 'weekly_podium' },
+          ],
+        },
+        monthly: {
+          enabled: true,
+          minNetSurveys: 15,
+          minNetEarningsP: 500,
+          prizes: [
+            { rankFrom: 1, rankTo: 1, prizeP: 500, prizeXp: 300, badgeKey: 'monthly_champ' },
+            { rankFrom: 2, rankTo: 2, prizeP: 250, prizeXp: 180, badgeKey: 'monthly_podium' },
+            { rankFrom: 3, rankTo: 3, prizeP: 125, prizeXp: 100, badgeKey: 'monthly_podium' },
+          ],
+        },
+      },
+    },
+  },
 };
 
 async function seedDefaults(): Promise<void> {
@@ -1184,6 +1343,14 @@ async function seedDefaults(): Promise<void> {
       ON CONFLICT (key) DO NOTHING
     `)
     .run('rates', JSON.stringify(DEFAULT_GLOBAL_CONFIG.rates), now);
+
+  await db
+    .prepare(`
+      INSERT INTO global_configs (key, value, updated_by, updated_at)
+      VALUES (?, ?, NULL, ?)
+      ON CONFLICT (key) DO NOTHING
+    `)
+    .run('social', JSON.stringify(DEFAULT_GLOBAL_CONFIG.social), now);
 
   const REMOVED_LEGACY_FEATURE_KEYS = [
     'feature.arena_bolt',

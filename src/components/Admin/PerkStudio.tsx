@@ -12,6 +12,7 @@ import {
   type PerkType,
 } from '../../types';
 import FloatingSaveBar from '../FloatingSaveBar';
+import InfoHint from './InfoHint';
 import NumericInput, { NumericScopeProvider, useNumericValidationScope } from './NumericInput';
 
 interface PerkStudioProps {
@@ -636,7 +637,13 @@ export default function PerkStudio({ selectedPlatform, perks, arenaEnabled = tru
           {/* Core Perk Identity & Rewards */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div>
-              <label className="text-[0.6rem] uppercase font-bold text-gray-400 block mb-1">Perk Type</label>
+              <label className="text-[0.6rem] uppercase font-bold text-gray-400 flex items-center gap-1 mb-1">
+                Perk Type
+                <InfoHint
+                  label="Perk Types"
+                  text="Gift = instant claim; Simple = 1-click or quick poll; Assignment = tracked metrics starting when perk goes live; Milestone = lifetime achievements; Loyalty = daily login stamp card."
+                />
+              </label>
               <select
                 value={type}
                 onChange={(e) => handleTypeChange(e.target.value as PerkType)}
@@ -692,8 +699,12 @@ export default function PerkStudio({ selectedPlatform, perks, arenaEnabled = tru
             </div>
 
             <div>
-              <label className="text-[0.6rem] uppercase font-bold text-gray-400 block mb-1">
+              <label className="text-[0.6rem] uppercase font-bold text-gray-400 flex items-center gap-1 mb-1">
                 Slug Identifier {editingPerkId ? '(Locked)' : '(Optional)'}
+                <InfoHint
+                  label="Perk Slug Identifier"
+                  text="Unique stable key used by backend claims and Milestone Pass perk links. Auto-generated from title on creation and locked afterward."
+                />
               </label>
               <input
                 disabled={Boolean(editingPerkId)}
@@ -732,7 +743,13 @@ export default function PerkStudio({ selectedPlatform, perks, arenaEnabled = tru
             </div>
 
             <div>
-              <label className="text-[0.6rem] uppercase font-bold text-gray-400 block mb-1">Min Eligible Level</label>
+              <label className="text-[0.6rem] uppercase font-bold text-gray-400 flex items-center gap-1 mb-1">
+                Min Eligible Level
+                <InfoHint
+                  label="Minimum Eligible Level"
+                  text="Users below this account level see the perk as locked and cannot claim its reward until leveling up."
+                />
+              </label>
               <NumericInput
                 min={1}
                 max={100}
@@ -871,7 +888,13 @@ export default function PerkStudio({ selectedPlatform, perks, arenaEnabled = tru
                         </div>
 
                         <div className="sm:col-span-3">
-                          <label className="text-[0.55rem] uppercase font-bold text-gray-400 block mb-1">Counting Window</label>
+                          <label className="text-[0.55rem] uppercase font-bold text-gray-400 flex items-center gap-1 mb-1">
+                            Counting Window
+                            <InfoHint
+                              label="Criterion Counting Window"
+                              text="'Since Perk Starts' only counts progress earned after this perk was created; 'Account Lifetime' includes all historical user progress since signup."
+                            />
+                          </label>
                           <select
                             value={crit.scope}
                             onChange={(e) => updateCriterionRow(idx, { scope: e.target.value as PerkCriterionScope })}
@@ -904,8 +927,12 @@ export default function PerkStudio({ selectedPlatform, perks, arenaEnabled = tru
                             className="rounded border-white/20 bg-black/50 accent-[#00ff88]"
                           />
                           <ShieldCheck size={12} className={crit.requireCleanReplay ? 'text-[#00ff88]' : 'text-gray-500'} />
-                          <span>
+                          <span className="inline-flex items-center gap-1">
                             Fair Play Lock — count only clean replays (always excludes refunded, held, and voided entries)
+                            <InfoHint
+                              label="Fair Play Lock"
+                              text="Requires Arena matches or Tile Blitz scores to pass replay verification cleanly with zero timing/integrity flags before counting toward this perk."
+                            />
                           </span>
                         </label>
                       )}
@@ -949,7 +976,13 @@ export default function PerkStudio({ selectedPlatform, perks, arenaEnabled = tru
                 </div>
 
                 <div>
-                  <label className="text-[0.6rem] uppercase font-bold text-gray-400 block mb-1">Streak Mode</label>
+                  <label className="text-[0.6rem] uppercase font-bold text-gray-400 flex items-center gap-1 mb-1">
+                    Streak Mode
+                    <InfoHint
+                      label="Loyalty Streak Mode"
+                      text="'Consecutive Daily Streak' resets progress to 0 if a day is missed; 'Total Active Days' accumulates non-consecutive login days."
+                    />
+                  </label>
                   <select
                     value={loyaltyConfig.mode}
                     onChange={(e) =>
@@ -1016,7 +1049,13 @@ export default function PerkStudio({ selectedPlatform, perks, arenaEnabled = tru
                           />
                         </div>
                         <div>
-                          <label className="text-[0.5rem] uppercase font-bold text-gray-500 block">Stored Value</label>
+                          <label className="text-[0.5rem] uppercase font-bold text-gray-500 flex items-center gap-1">
+                            Stored Value
+                            <InfoHint
+                              label="Stored Choice Key"
+                              text="Normalized identifier saved in telemetry/claims when the user picks this button."
+                            />
+                          </label>
                           <input
                             required
                             value={opt.value}
@@ -1049,9 +1088,13 @@ export default function PerkStudio({ selectedPlatform, perks, arenaEnabled = tru
                 checked={isGlobalSlot}
                 onChange={(e) => setIsGlobalSlot(e.target.checked)}
               />
-              <span>
+              <span className="inline-flex items-center gap-1">
                 <strong>Featured Global Slot</strong>{' '}
                 <span className="text-gray-400">(Pin above main dashboard tabs)</span>
+                <InfoHint
+                  label="Featured Global Slot"
+                  text="When checked, displays this perk in the highlighted banner across top member screens rather than only inside the Perks tab."
+                />
               </span>
             </label>
           </div>

@@ -159,6 +159,209 @@ export interface PlatformRates {
   };
 }
 
+export interface SocialCadenceConfig {
+  timezone: string;
+  dailyResetHour: number;
+  dailyResetMinute: number;
+  weeklyResetDayOfWeek: number;
+  weeklyResetHour: number;
+  weeklyResetMinute: number;
+  monthlyResetDayOfMonth: number;
+  monthlyResetHour: number;
+  monthlyResetMinute: number;
+  friendStreakSettlementDayOfWeek: number;
+  friendStreakSettlementHour: number;
+  friendStreakSettlementMinute: number;
+  friendVaultSettlementDayOfWeek: number;
+  friendVaultSettlementHour: number;
+  friendVaultSettlementMinute: number;
+}
+
+export interface SocialPoolFloorsConfig {
+  perks: number;
+  booster: number;
+  referrals: number;
+  reserve: number;
+}
+
+export interface SocialStackingCeilingsConfig {
+  maxTotalBoostPct: number;
+  maxReferralBonusPct: number;
+  maxWeeklyPairBonusP: number;
+  maxDailyUserSocialBonusP: number;
+  maxWeeklyUserSocialBonusP: number;
+  minPoolFloorsP: SocialPoolFloorsConfig;
+}
+
+export interface SocialCleanSurveyConfig {
+  excludeAdminAdjust: boolean;
+  excludeCommunitySurveys: boolean;
+  excludeScreenouts: boolean;
+  excludeFailedQuality: boolean;
+  subtractReversals: boolean;
+  deductReversalsInCurrentWindow: boolean;
+  allowNegativeWindowScore: boolean;
+  hideNegativeFromPublicLeaderboard: boolean;
+  includeReferralBonusInLeaderboard: boolean;
+  includeLevelRewardsInLeaderboard: boolean;
+  includePerkCreditsInLeaderboard: boolean;
+  minCleanSurveySeconds: number;
+}
+
+export interface SocialCommunitySurveyConfig {
+  freeXp: number;
+  paidBoostedXp: number;
+  dailyXpCap: number;
+  weeklyXpCap: number;
+  dailyCompletionXpCap: number;
+  cooldownMinutes: number;
+  maxRewardedPerHostPerDay: number;
+  maxRewardedPerHostTotal: number;
+  allowSubmitWhenCapped: boolean;
+  silentCapEnforcement: boolean;
+  excludeFromLeaderboards: boolean;
+  excludeFromGroupDrops: boolean;
+  freeHostQuotaPerWeek: number;
+  paidHostMinSpendP: number;
+  blockExternalUrls: boolean;
+  minHostLevel: number;
+}
+
+export interface SocialActivityFeedConfig {
+  enabled: boolean;
+  minPayoutEventP: number;
+  minArenaWinStreak: number;
+  minCleanSurveyMilestone: number;
+  delaySeconds: number;
+  maxItems: number;
+  includePodiumWins: boolean;
+  includeGroupDrops: boolean;
+  includeFriendVaults: boolean;
+}
+
+export interface SocialEligibilityConfig {
+  disqualifyBlocked: boolean;
+  disqualifyPendingReview: boolean;
+  disqualifyWatchlist: boolean;
+  disqualifyApprovedHold: boolean;
+}
+
+export type LeaderboardPeriod = 'daily' | 'weekly' | 'monthly' | 'all_time';
+export type SettleableLeaderboardPeriod = 'daily' | 'weekly' | 'monthly';
+
+export interface LeaderboardPrizeBracket {
+  rankFrom: number;
+  rankTo: number;
+  prizeP: number;
+  prizeXp: number;
+  badgeKey?: string;
+}
+
+export interface LeaderboardPeriodConfig {
+  enabled: boolean;
+  minNetSurveys: number;
+  minNetEarningsP: number;
+  prizes: LeaderboardPrizeBracket[];
+}
+
+export interface SocialLeaderboardConfig {
+  defaultPeriod: LeaderboardPeriod;
+  fundingPool: 'perks' | 'reserve';
+  autoSettlePodiumPrizes: boolean;
+  maxEntries: number;
+  allTimeEnabled: boolean;
+  periods: Record<SettleableLeaderboardPeriod, LeaderboardPeriodConfig>;
+}
+
+export interface SocialEconomyConfig {
+  cadences: SocialCadenceConfig;
+  ceilings: SocialStackingCeilingsConfig;
+  cleanSurveys: SocialCleanSurveyConfig;
+  communitySurveys: SocialCommunitySurveyConfig;
+  activityFeed: SocialActivityFeedConfig;
+  eligibility: SocialEligibilityConfig;
+  leaderboard: SocialLeaderboardConfig;
+}
+
+export interface SparseSocialEconomyConfig {
+  cadences?: Partial<SocialCadenceConfig>;
+  ceilings?: Omit<Partial<SocialStackingCeilingsConfig>, 'minPoolFloorsP'> & {
+    minPoolFloorsP?: Partial<SocialPoolFloorsConfig>;
+  };
+  cleanSurveys?: Partial<SocialCleanSurveyConfig>;
+  communitySurveys?: Partial<SocialCommunitySurveyConfig>;
+  activityFeed?: Partial<SocialActivityFeedConfig>;
+  eligibility?: Partial<SocialEligibilityConfig>;
+  leaderboard?: Omit<Partial<SocialLeaderboardConfig>, 'periods'> & {
+    periods?: Partial<Record<SettleableLeaderboardPeriod, Partial<LeaderboardPeriodConfig>>>;
+  };
+}
+
+export interface LeaderboardPodiumAward {
+  rank: number;
+  userId: string;
+  username: string;
+  netEarningsP: number;
+  netSurveysCompleted: number;
+  awardedP: number;
+  awardedXp: number;
+  badgeKey: string | null;
+  cappedReasons: string[];
+  windowStartIso: string;
+  windowEndIso: string;
+  settledAt: string;
+}
+
+export interface TieredLeaderboardResponse {
+  period: LeaderboardPeriod;
+  defaultPeriod: LeaderboardPeriod;
+  enabledPeriods: LeaderboardPeriod[];
+  window: {
+    startIso: string | null;
+    endIso: string | null;
+    nextResetIso: string | null;
+    timezone: string;
+  };
+  minQualifiers: {
+    minNetSurveys: number;
+    minNetEarningsP: number;
+  };
+  prizeBrackets: LeaderboardPrizeBracket[];
+  fundingPool: 'perks' | 'reserve';
+  userRank: {
+    global: string;
+    weekly: string;
+    lifetimeEarnings?: string;
+    surveysCompleted?: number;
+    ratio: string;
+    netEarningsP?: number;
+    netSurveysCompleted?: number;
+    reversalsCount?: number;
+    reversalsTotalP?: number;
+    eligible?: boolean;
+    ineligibilityReasons?: string[];
+    negativeScoreExplanation?: string | null;
+  };
+  entries: Array<{
+    rank: number;
+    username: string;
+    earnings: string;
+    lifetimeEarnings?: number;
+    netEarningsP?: number;
+    currentBalance?: number;
+    surveysCompleted?: number;
+    level?: number;
+    xp?: number;
+    isUser?: boolean;
+    prizePreview?: {
+      prizeP: number;
+      prizeXp: number;
+      badgeKey?: string;
+    };
+  }>;
+  previousWinners: LeaderboardPodiumAward[];
+}
+
 export interface StructuredDemographics {
   countryCode: string;
   postalPrefix: string;

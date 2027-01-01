@@ -23,6 +23,7 @@ import type {
   ModerationWordCategory,
 } from '../../types';
 import FloatingSaveBar from '../FloatingSaveBar';
+import InfoHint from './InfoHint';
 
 interface ModerationPanelProps {
   selectedPlatform: string;
@@ -401,8 +402,12 @@ export default function ModerationPanel({
               }
             />
             <div>
-              <h4 className="text-xs font-extrabold uppercase tracking-wider text-white">
+              <h4 className="text-xs font-extrabold uppercase tracking-wider text-white inline-flex items-center gap-1.5">
                 Platform Maintenance Mode ({selectedPlatform.toUpperCase()})
+                <InfoHint
+                  label="Maintenance Window Behavior"
+                  text="Active sessions can finish current work during the grace countdown; 3P partner callbacks stay online, and unsettled Arena room timers automatically extend by actual downtime once ended."
+                />
               </h4>
               <p className="text-[0.65rem] text-gray-400">
                 Grace countdown blocks new sign-ups, logins, payouts, and new Arena entries while active sessions wrap up. Sessions stay signed in, 3P callbacks stay open, and unsettled Arena timers extend by actual downtime on resume.
@@ -436,8 +441,12 @@ export default function ModerationPanel({
           <div className="space-y-3">
             <div className="grid grid-cols-1 sm:grid-cols-[140px_1fr] gap-3 items-start">
               <div>
-                <label className="text-[0.6rem] uppercase font-bold text-gray-400 block mb-1.5">
+                <label className="text-[0.6rem] uppercase font-bold text-gray-400 flex items-center gap-1 mb-1.5">
                   Grace Period (min)
+                  <InfoHint
+                    label="Grace Countdown"
+                    text="Minutes to warn online members and freeze new Arena/payout actions before locking the app completely. Set 0 to lock immediately."
+                  />
                 </label>
                 <input
                   type="number"
@@ -535,6 +544,10 @@ export default function ModerationPanel({
             <div className="flex items-center justify-between gap-2">
               <span className="text-[0.65rem] font-extrabold uppercase tracking-wider text-white flex items-center gap-1.5">
                 <ShieldCheck size={14} className="text-[#00d4ff]" /> Maintenance Bypass Users
+                <InfoHint
+                  label="Maintenance Bypass List"
+                  text="Specific QA/staff test accounts allowed to sign in and interact normally even while maintenance lock is active."
+                />
               </span>
               <span className="text-[0.6rem] font-mono tabular-nums text-gray-400">
                 {maintenance?.bypassUsers.length ?? 0} allowed
@@ -665,7 +678,13 @@ export default function ModerationPanel({
           <div className="bg-black/40 border border-white/10 rounded-xl p-4 flex flex-col justify-between space-y-3">
             <div>
               <div className="flex items-center justify-between">
-                <span className="text-xs font-extrabold uppercase text-white">New Registrations</span>
+                <span className="text-xs font-extrabold uppercase text-white inline-flex items-center gap-1.5">
+                  New Registrations
+                  <InfoHint
+                    label="New Registrations Gate"
+                    text="Closes account creation on this platform while letting existing members sign in and use the app normally."
+                  />
+                </span>
                 <span
                   className={`text-[0.6rem] font-mono font-bold px-2 py-0.5 rounded-full ${
                     allowRegistration
@@ -695,7 +714,13 @@ export default function ModerationPanel({
           <div className="bg-black/40 border border-white/10 rounded-xl p-4 flex flex-col justify-between space-y-3">
             <div>
               <div className="flex items-center justify-between">
-                <span className="text-xs font-extrabold uppercase text-white">User Logins</span>
+                <span className="text-xs font-extrabold uppercase text-white inline-flex items-center gap-1.5">
+                  User Logins
+                  <InfoHint
+                    label="User Logins Gate"
+                    text="Pauses sign-ins and JWT refresh requests for members on this platform. Existing access tokens expire naturally unless terminated via Killswitch below."
+                  />
+                </span>
                 <span
                   className={`text-[0.6rem] font-mono font-bold px-2 py-0.5 rounded-full ${
                     allowLogin
@@ -727,6 +752,10 @@ export default function ModerationPanel({
           <div className="space-y-1">
             <div className="flex items-center gap-1.5 text-red-400 font-extrabold text-xs uppercase tracking-wider">
               <ShieldAlert size={15} /> Emergency Session Killswitch
+              <InfoHint
+                label="Emergency Session Killswitch"
+                text="Invalidates every active user session and refresh token on this platform immediately. Use during security incidents or emergency lockdowns."
+              />
             </div>
             <p className="text-[0.68rem] text-gray-300">
               Forcibly terminate all active user sessions and refresh tokens on <strong className="text-white">{selectedPlatform.toUpperCase()}</strong>. Logged-in users will be signed out on their next action.
@@ -771,8 +800,12 @@ export default function ModerationPanel({
           <div className="flex items-center gap-2.5">
             <Ban size={16} className="text-[#eb008b]" />
             <div>
-              <h4 className="text-xs font-extrabold uppercase tracking-wider text-white">
+              <h4 className="text-xs font-extrabold uppercase tracking-wider text-white inline-flex items-center gap-1.5">
                 Blocked Words &amp; Username Filter
+                <InfoHint
+                  label="Global Word Filter"
+                  text="Applies globally across all platforms. Normalizes underscores and common leetspeak (0→o, 1→i, 3→e, 4→a, 5→s) before checking Contains vs Exact / segment rules."
+                />
               </h4>
               <p className="text-[0.65rem] text-gray-400">
                 Shared across all platforms. Screens usernames on signup (including underscore-stripped and leetspeak variants) and ready to reuse for chat/content moderation.
@@ -947,7 +980,15 @@ export default function ModerationPanel({
                 <tr>
                   <th className="py-2.5 px-3">Term</th>
                   <th className="py-2.5 px-3">Category</th>
-                  <th className="py-2.5 px-3">Match</th>
+                  <th className="py-2.5 px-3">
+                    <span className="inline-flex items-center gap-1">
+                      Match
+                      <InfoHint
+                        label="Match Mode"
+                        text="'contains' blocks the term anywhere inside text/usernames; 'exact' only blocks whole words or underscore/digit-separated segments."
+                      />
+                    </span>
+                  </th>
                   <th className="py-2.5 px-3">Status</th>
                   <th className="py-2.5 px-3 text-right">Actions</th>
                 </tr>

@@ -717,3 +717,44 @@ CREATE TABLE IF NOT EXISTS alpha_feedback_submissions (
 
 CREATE INDEX IF NOT EXISTS idx_alpha_feedback_platform_time ON alpha_feedback_submissions (platform_id, created_at);
 
+CREATE TABLE IF NOT EXISTS leaderboard_window_settlements (
+  id TEXT PRIMARY KEY,
+  platform_id TEXT NOT NULL REFERENCES platforms(id) ON DELETE CASCADE,
+  period TEXT NOT NULL CHECK (period IN ('daily', 'weekly', 'monthly')),
+  window_start_iso TEXT NOT NULL,
+  window_end_iso TEXT NOT NULL,
+  funding_pool TEXT NOT NULL DEFAULT 'perks',
+  winners_count INTEGER NOT NULL DEFAULT 0,
+  total_awarded_p BIGINT NOT NULL DEFAULT 0,
+  total_awarded_xp INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'settled',
+  triggered_by TEXT NOT NULL DEFAULT 'auto',
+  settled_at TEXT NOT NULL,
+  UNIQUE (platform_id, period, window_start_iso)
+);
+
+CREATE TABLE IF NOT EXISTS leaderboard_podium_awards (
+  id TEXT PRIMARY KEY,
+  settlement_id TEXT NOT NULL REFERENCES leaderboard_window_settlements(id) ON DELETE CASCADE,
+  platform_id TEXT NOT NULL REFERENCES platforms(id) ON DELETE CASCADE,
+  period TEXT NOT NULL CHECK (period IN ('daily', 'weekly', 'monthly')),
+  window_start_iso TEXT NOT NULL,
+  window_end_iso TEXT NOT NULL,
+  rank INTEGER NOT NULL,
+  user_id TEXT NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
+  username TEXT NOT NULL,
+  net_earnings_p BIGINT NOT NULL DEFAULT 0,
+  net_surveys_completed INTEGER NOT NULL DEFAULT 0,
+  requested_p BIGINT NOT NULL DEFAULT 0,
+  awarded_p BIGINT NOT NULL DEFAULT 0,
+  awarded_xp INTEGER NOT NULL DEFAULT 0,
+  badge_key TEXT,
+  capped_reasons_json TEXT NOT NULL DEFAULT '[]',
+  settled_at TEXT NOT NULL,
+  UNIQUE (platform_id, period, window_start_iso, user_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_lb_settlements_plat_period ON leaderboard_window_settlements (platform_id, period, settled_at);
+CREATE INDEX IF NOT EXISTS idx_lb_podium_plat_period ON leaderboard_podium_awards (platform_id, period, window_start_iso, rank);
+
+

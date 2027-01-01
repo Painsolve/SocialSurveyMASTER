@@ -38,8 +38,9 @@ import type {
   InternalSurveyStepCheckResult,
   InternalSurveySubmitResult,
   InternalSurveySummary,
-  LeaderboardResponse,
+  LeaderboardPeriod,
   LedgerEntry,
+  TieredLeaderboardResponse,
   LevelDefinition,
   OnboardingFundingSource,
   PayoutRecord,
@@ -555,8 +556,15 @@ class DataService {
     );
   }
 
-  async getLeaderboard(): Promise<LeaderboardResponse> {
-    return this.request<LeaderboardResponse>(this.apiBase, '/v1/leaderboard', {}, this.userToken, 'ss');
+  async getLeaderboard(period?: LeaderboardPeriod): Promise<TieredLeaderboardResponse> {
+    const query = period ? `?period=${encodeURIComponent(period)}` : '';
+    return this.request<TieredLeaderboardResponse>(
+      this.apiBase,
+      `/v1/leaderboard${query}`,
+      {},
+      this.userToken,
+      'ss'
+    );
   }
 
   async getArenaHallOfFame(): Promise<import('../types').ArenaHallOfFameResponse> {
@@ -907,11 +915,19 @@ class DataService {
     );
   }
 
-  async getGlobalConfig(): Promise<{ features: DisplaySettings; rates: PlatformRates & { defaultBoostPct: number; boostSchedule?: any } }> {
+  async getGlobalConfig(): Promise<{
+    features: DisplaySettings;
+    rates: PlatformRates & { defaultBoostPct: number; boostSchedule?: any };
+    social?: import('../types').SocialEconomyConfig;
+  }> {
     return this.request(this.adminApiBase, '/v1/admin/configs/global', {}, this.staffToken);
   }
 
-  async updateGlobalConfig(input: { features?: DisplaySettings; rates?: unknown }): Promise<any> {
+  async updateGlobalConfig(input: {
+    features?: DisplaySettings;
+    rates?: unknown;
+    social?: import('../types').SocialEconomyConfig;
+  }): Promise<any> {
     return this.request(
       this.adminApiBase,
       '/v1/admin/configs/global',
@@ -926,7 +942,11 @@ class DataService {
 
   async updatePlatformConfig(
     platformId: string,
-    input: { features?: Record<string, unknown>; rates?: Record<string, unknown> }
+    input: {
+      features?: Record<string, unknown>;
+      rates?: Record<string, unknown>;
+      social?: Record<string, unknown>;
+    }
   ): Promise<any> {
     return this.request(
       this.adminApiBase,

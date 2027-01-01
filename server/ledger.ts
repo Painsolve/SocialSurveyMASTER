@@ -21,6 +21,7 @@ export type LedgerTxType =
   | 'arena_entry'
   | 'arena_refund'
   | 'arena_prize'
+  | 'leaderboard_prize'
   | 'admin_adjust';
 
 export interface LedgerMutationInput {

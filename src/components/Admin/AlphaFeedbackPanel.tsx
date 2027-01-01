@@ -11,6 +11,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { dataService } from '../../services/dataService';
+import InfoHint from './InfoHint';
 import type {
   AdminAlphaFeedbackResponse,
   AlphaFeedbackAnswerValue,
@@ -213,8 +214,12 @@ export default function AlphaFeedbackPanel({
             <span className="inline-flex items-center gap-1.5 text-[0.6rem] font-extrabold uppercase tracking-widest text-[#00d4ff]">
               <MessageSquareText size={12} /> Temporary Alpha Tool
             </span>
-            <h3 className="text-base sm:text-lg font-extrabold uppercase tracking-wider text-white">
+            <h3 className="text-base sm:text-lg font-extrabold uppercase tracking-wider text-white inline-flex items-center gap-1.5">
               Alpha Feedback Responses
+              <InfoHint
+                label="Alpha Feedback Exports"
+                text="Exports merge both current form questions and historical questionsSnapshot entries so older submissions never lose columns. CSV cells are formula-escaped automatically."
+              />
             </h3>
             <p className="text-xs text-gray-400">
               View one-time tester feedback submitted from the left-side popup and export all responses in one file.
@@ -260,8 +265,12 @@ export default function AlphaFeedbackPanel({
             </span>
           </div>
           <div className="glass-card rounded-xl p-3.5">
-            <span className="text-[0.6rem] uppercase font-bold text-gray-400 tracking-wider block">
+            <span className="text-[0.6rem] uppercase font-bold text-gray-400 tracking-wider flex items-center gap-1">
               Form Status
+              <InfoHint
+                label="Feedback Form States"
+                text="Live = active popup collecting responses; Awaiting Questions = popup shows 'Coming Soon'; Closed = hidden from testers."
+              />
             </span>
             <span
               className={`text-sm font-extrabold uppercase ${

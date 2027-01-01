@@ -28,6 +28,7 @@ import type {
   TreasuryWarningBasis,
 } from '../../types';
 import FloatingSaveBar from '../FloatingSaveBar';
+import InfoHint from './InfoHint';
 
 interface PlatformFinanceStudioProps {
   selectedPlatform: string;
@@ -834,7 +835,13 @@ export default function PlatformFinanceStudio({
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2 text-xs font-extrabold uppercase tracking-wider">
               <span className={`px-2 py-0.5 rounded border text-[0.65rem] ${meta.badgeClass}`}>{meta.label}</span>
-              <span>Monitoring: {basisLabel}</span>
+              <span className="inline-flex items-center gap-1">
+                Monitoring: {basisLabel}
+                <InfoHint
+                  label="Treasury Warning Monitor"
+                  text="Evaluates your chosen balance basis against Getting Low and Low thresholds, and highlights any individual pot alerts below."
+                />
+              </span>
             </div>
             <p className="text-xs text-gray-200 mt-1">{meta.headline}</p>
             <p className="text-[0.7rem] font-mono tabular-nums text-gray-300 mt-1">
@@ -874,8 +881,12 @@ export default function PlatformFinanceStudio({
       {/* Primary Balance Sheet */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-[#0d0d14] border border-white/10 rounded-2xl p-4 flex flex-col justify-between gap-2">
-          <span className="text-[0.65rem] font-bold uppercase tracking-wider text-gray-400">
+          <span className="text-[0.65rem] font-bold uppercase tracking-wider text-gray-400 inline-flex items-center gap-1">
             Master Balance
+            <InfoHint
+              label="Master Balance"
+              text="Total P across all 10 treasury pots combined. Equal to Gross Platform Liquidity before subtracting user wallet and escrow obligations."
+            />
           </span>
           <div>
             <div className="text-2xl font-extrabold font-mono tabular-nums text-[#00d4ff] flex items-baseline flex-wrap gap-2">
@@ -889,8 +900,12 @@ export default function PlatformFinanceStudio({
         </div>
 
         <div className="bg-[#0d0d14] border border-white/10 rounded-2xl p-4 flex flex-col justify-between gap-2">
-          <span className="text-[0.65rem] font-bold uppercase tracking-wider text-gray-400">
+          <span className="text-[0.65rem] font-bold uppercase tracking-wider text-gray-400 inline-flex items-center gap-1">
             User Obligations (Wallets &amp; Escrow)
+            <InfoHint
+              label="User Obligations"
+              text="Every P currently owed to members: spendable wallets + pending cashouts awaiting payout + Arena entry fees locked in active matches."
+            />
           </span>
           <div>
             <div className="text-2xl font-extrabold font-mono tabular-nums text-amber-300 flex items-baseline flex-wrap gap-2">
@@ -904,8 +919,12 @@ export default function PlatformFinanceStudio({
         </div>
 
         <div className="bg-[#0d0d14] border border-white/10 rounded-2xl p-4 flex flex-col justify-between gap-2">
-          <span className="text-[0.65rem] font-bold uppercase tracking-wider text-gray-400">
+          <span className="text-[0.65rem] font-bold uppercase tracking-wider text-gray-400 inline-flex items-center gap-1">
             Available Reserve (Net Platform)
+            <InfoHint
+              label="Available Reserve"
+              text="Master Balance minus User Obligations — the net surplus funds truly free to back promotions, ops withdrawals, or feature pots."
+            />
           </span>
           <div>
             <div
@@ -929,8 +948,12 @@ export default function PlatformFinanceStudio({
         </div>
 
         <div className="bg-[#0d0d14] border border-white/10 rounded-2xl p-4 flex flex-col justify-between gap-2">
-          <span className="text-[0.65rem] font-bold uppercase tracking-wider text-gray-400">
+          <span className="text-[0.65rem] font-bold uppercase tracking-wider text-gray-400 inline-flex items-center gap-1">
             3P Receivable &amp; Margin
+            <InfoHint
+              label="3P Receivable & Buffer"
+              text="Partner survey revenue owed before bank wire settlement. User shares are fronted from 3P Buffer (negative = fronted IOUs awaiting settlement)."
+            />
           </span>
           <div>
             <div className="text-2xl font-extrabold font-mono tabular-nums text-[#eb008b] flex items-baseline flex-wrap gap-2">
@@ -1051,8 +1074,12 @@ export default function PlatformFinanceStudio({
           return (
             <div className="space-y-4">
               <div className="space-y-2">
-                <span className="text-[0.62rem] font-bold uppercase tracking-wider text-gray-400 block">
+                <span className="text-[0.62rem] font-bold uppercase tracking-wider text-gray-400 inline-flex items-center gap-1">
                   Core &amp; Live Obligations (4 Pots)
+                  <InfoHint
+                    label="Core & Live Obligation Pots"
+                    text="Reserve = unallocated cash. Users, Cashout, and Arena Held fluctuate automatically as users earn, request payouts, or enter Arena matches."
+                  />
                 </span>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                   {CORE_POOL_KEYS.map(renderPoolCard)}
@@ -1060,8 +1087,12 @@ export default function PlatformFinanceStudio({
               </div>
 
               <div className="space-y-2">
-                <span className="text-[0.62rem] font-bold uppercase tracking-wider text-gray-400 block">
+                <span className="text-[0.62rem] font-bold uppercase tracking-wider text-gray-400 inline-flex items-center gap-1">
                   Feature &amp; Partner Budgets (6 Pots)
+                  <InfoHint
+                    label="Feature Budget Pots"
+                    text="Dedicated sub-budgets ring-fenced for Surveys, Boosters, Perks, Arena subsidies, Referrals, and 3P fronting. Social Guardrail floors block rewards if a pot dips too low."
+                  />
                 </span>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                   {FEATURE_POOL_KEYS.map(renderPoolCard)}
@@ -1085,8 +1116,12 @@ export default function PlatformFinanceStudio({
         </div>
 
         <div className="pt-2 sm:pt-0 sm:px-4">
-          <span className="text-[0.65rem] uppercase font-bold text-gray-400 block">
+          <span className="text-[0.65rem] uppercase font-bold text-gray-400 inline-flex items-center gap-1">
             Booster Pot (Surveys)
+            <InfoHint
+              label="Booster Pot"
+              text="Tracks % cash boost premiums paid on surveys (funded exclusively from Booster pot, never Referrals)."
+            />
           </span>
           <span className="text-base font-extrabold font-mono tabular-nums text-purple-300 mt-1 block">
             {formatPoints(summary.totals.boosterSpentP, sym)}
@@ -1118,8 +1153,12 @@ export default function PlatformFinanceStudio({
         </div>
 
         <div className="pt-2 sm:pt-0 sm:pl-4">
-          <span className="text-[0.65rem] uppercase font-bold text-gray-400 block">
+          <span className="text-[0.65rem] uppercase font-bold text-gray-400 inline-flex items-center gap-1">
             Ops / Cap / 3P Ledger
+            <InfoHint
+              label="Capital In vs Ops Out"
+              text="Out = cumulative operational expenses (wages, hosting, marketing). In = capital deposits + settled 3P partner wire payouts."
+            />
           </span>
           <span className="text-base font-extrabold font-mono tabular-nums text-white mt-1 block">
             Out {formatPoints(summary.totals.opsExpensesP, sym)}
@@ -1143,7 +1182,13 @@ export default function PlatformFinanceStudio({
             <div className="flex items-center gap-2">
               <Landmark size={16} className="text-[#00d4ff]" />
               <div>
-                <h3 className="text-sm font-extrabold uppercase text-white">Treasury Operations &amp; Pool Allocation</h3>
+                <h3 className="text-sm font-extrabold uppercase text-white inline-flex items-center gap-1.5">
+                  Treasury Operations &amp; Pool Allocation
+                  <InfoHint
+                    label="Treasury Operations"
+                    text="Capital In adds new backing funds; Transfer shifts P between pots without changing Master Balance; 3P Payout logs incoming partner wires (paying off 3P Buffer debt first); Ops Spend records overhead expenses; Set Master reconciles Reserve against bank balances."
+                  />
+                </h3>
                 <p className="text-[0.65rem] text-gray-400">
                   Deposit {sym} into pots, allocate budgets across pools, settle 3P entries, or record ops spend.
                 </p>
@@ -1290,8 +1335,12 @@ export default function PlatformFinanceStudio({
                 </span>
               </div>
               <div>
-                <label className="text-[0.65rem] font-bold uppercase text-gray-400 block mb-1">
+                <label className="text-[0.65rem] font-bold uppercase text-gray-400 flex items-center gap-1 mb-1">
                   Remainder Destination Pool
+                  <InfoHint
+                    label="3P Remainder Destination"
+                    text="Any excess partner wire funds remaining after clearing negative 3P Buffer debt land in this chosen pot."
+                  />
                 </label>
                 <select
                   disabled={!canManageTreasury}
@@ -1479,7 +1528,13 @@ export default function PlatformFinanceStudio({
             <div className="flex items-center gap-2">
               <AlertTriangle size={16} className="text-amber-300" />
               <div>
-                <h3 className="text-sm font-extrabold uppercase text-white">Balance Warning Thresholds</h3>
+                <h3 className="text-sm font-extrabold uppercase text-white inline-flex items-center gap-1.5">
+                  Balance Warning Thresholds
+                  <InfoHint
+                    label="Balance Warning Rules"
+                    text="Configures when the treasury alert banner changes to Getting Low (amber) or Low / Critical (orange). Pots stay alert-free unless explicitly configured under the Pots tab."
+                  />
+                </h3>
                 <p className="text-[0.65rem] text-gray-400">
                   Master defaults to {sym}0. Pots have no warnings until manually configured.
                 </p>
@@ -1511,8 +1566,12 @@ export default function PlatformFinanceStudio({
           {warningTab === 'master' ? (
             <div className="space-y-4">
               <div>
-                <label className="text-[0.65rem] font-bold uppercase text-gray-400 block mb-1">
+                <label className="text-[0.65rem] font-bold uppercase text-gray-400 flex items-center gap-1 mb-1">
                   Master Monitor Basis
+                  <InfoHint
+                    label="Monitor Basis"
+                    text="Available Reserve warns when net unencumbered funds drop after liabilities; Master Balance warns based on gross liquidity."
+                  />
                 </label>
                 <select
                   disabled={!canManageTreasury}
@@ -1827,8 +1886,12 @@ export default function PlatformFinanceStudio({
               <div className="flex items-center gap-2">
                 <Coins size={16} className="text-[#00ff88]" />
                 <div>
-                  <h3 className="text-sm font-extrabold uppercase text-white">
+                  <h3 className="text-sm font-extrabold uppercase text-white inline-flex items-center gap-1.5">
                     Point Valuation ({sym} → £ / € / $)
+                    <InfoHint
+                      label="Fiat Valuation Rates"
+                      text="Defines how many platform points equal £1 / €1 / $1 for treasury fiat reference readouts and payout valuation calculations."
+                    />
                   </h3>
                   <p className="text-[0.65rem] text-gray-400">
                     Set how many {sym} equal 1 unit of fiat currency. Fiat display remains <strong className="text-gray-200">£</strong> for now; € and $ are stored for future use.
@@ -2032,9 +2095,33 @@ export default function PlatformFinanceStudio({
                   <th className="py-2.5 pr-3">Time</th>
                   <th className="py-2.5 pr-3">Event &amp; Category</th>
                   <th className="py-2.5 pr-3">Pool Movements &amp; Details</th>
-                  <th className="py-2.5 pr-3 text-right">Master Δ</th>
-                  <th className="py-2.5 pr-3 text-right">Users Δ</th>
-                  <th className="py-2.5 pr-3 text-right">3P Margin</th>
+                  <th className="py-2.5 pr-3 text-right">
+                    <span className="inline-flex items-center justify-end gap-1">
+                      Master Δ
+                      <InfoHint
+                        label="Master Balance Delta"
+                        text="Net change to total platform liquidity for this entry. Internal pool transfers and user credits show '—' because total cash stays inside the system."
+                      />
+                    </span>
+                  </th>
+                  <th className="py-2.5 pr-3 text-right">
+                    <span className="inline-flex items-center justify-end gap-1">
+                      Users Δ
+                      <InfoHint
+                        label="User Liability Delta"
+                        text="Change in aggregate member wallet obligations (+ credits a user wallet; - deducts or moves to cashout escrow)."
+                      />
+                    </span>
+                  </th>
+                  <th className="py-2.5 pr-3 text-right">
+                    <span className="inline-flex items-center justify-end gap-1">
+                      3P Margin
+                      <InfoHint
+                        label="3P Margin"
+                        text="Platform margin accrued from third-party partner survey completions."
+                      />
+                    </span>
+                  </th>
                   <th className="py-2.5 text-right">Master After</th>
                 </tr>
               </thead>

@@ -3,7 +3,14 @@ import { Router } from 'express';
 import { db, writeAuditLog } from '../db.ts';
 import { getRuntimeEnvSummary, isMirrorExportAllowed } from '../env.ts';
 import { exportTestMirrorSnapshot, getMirrorSyncStatus } from '../mirror.ts';
-import { getAdminPlatformConfigSnapshot, getGlobalConfigs, getPlatformConfigs, resolveConfigForUser } from '../configResolver.ts';
+import {
+  getAdminPlatformConfigSnapshot,
+  getGlobalConfigs,
+  getPlatformConfigs,
+  normalizeSocialConfig,
+  resolveConfigForUser,
+} from '../configResolver.ts';
+import { listLeaderboardSettlements, settleClosedLeaderboardWindow } from '../leaderboards.ts';
 import { executeAtomicLedgerMutation, processAutoGrantedLevelRewards } from '../ledger.ts';
 import {
   adjustMasterTreasuryBalance,
@@ -1406,7 +1413,7 @@ coreAdminRouter.get('/v1/admin/configs/global', requireStaffAuth(), async (req: 
 
 coreAdminRouter.put('/v1/admin/configs/global', requireStaffAuth(['super_admin']), async (req: RequestWithContext, res, next) => {
   try {
-    const { features, rates } = req.body ?? {};
+    const { features, rates, social } = req.body ?? {};
     const now = new Date().toISOString();
 
     if (features && typeof features === 'object') {
@@ -1425,13 +1432,22 @@ coreAdminRouter.put('/v1/admin/configs/global', requireStaffAuth(['super_admin']
       `).run(JSON.stringify(rates), req.staffClaims!.sub, now);
     }
 
+    if (social && typeof social === 'object') {
+      const normalizedSocial = normalizeSocialConfig(social);
+      await db.prepare(`
+        INSERT INTO global_configs (key, value, updated_by, updated_at)
+        VALUES ('social', ?, ?, ?)
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at
+      `).run(JSON.stringify(normalizedSocial), req.staffClaims!.sub, now);
+    }
+
     await writeAuditLog({
       actorType: 'staff',
       actorId: req.staffClaims!.sub,
       action: 'config.global.update',
       targetType: 'global_configs',
       targetId: 'global',
-      diff: { featuresUpdated: Boolean(features), ratesUpdated: Boolean(rates) },
+      diff: { featuresUpdated: Boolean(features), ratesUpdated: Boolean(rates), socialUpdated: Boolean(social) },
     });
 
     return sendOk(res, req, await getGlobalConfigs());
@@ -1460,7 +1476,7 @@ coreAdminRouter.put(
   async (req: RequestWithContext, res, next) => {
     try {
       const { platformId } = req.params;
-      const { features, rates } = req.body ?? {};
+      const { features, rates, social } = req.body ?? {};
       const now = new Date().toISOString();
       const current = await getPlatformConfigs(platformId);
 
@@ -1506,6 +1522,35 @@ coreAdminRouter.put(
         }
       }
 
+      if (social && typeof social === 'object') {
+        const globalCfg = await getGlobalConfigs();
+        const nextSocial: Record<string, unknown> = { ...current.social };
+        for (const [k, v] of Object.entries(social)) {
+          if (v === null) {
+            delete nextSocial[k];
+          } else if (v && typeof v === 'object') {
+            nextSocial[k] = v;
+          }
+        }
+
+        if (Object.keys(nextSocial).length === 0) {
+          await db.prepare(`DELETE FROM platform_configs WHERE platform_id = ? AND key = 'social'`).run(platformId);
+        } else {
+          const normalizedFull = normalizeSocialConfig(nextSocial as any, globalCfg.social);
+          const sanitizedSparse: Record<string, unknown> = {};
+          for (const sectionKey of Object.keys(nextSocial) as Array<keyof typeof normalizedFull>) {
+            if (sectionKey in normalizedFull) {
+              sanitizedSparse[sectionKey] = normalizedFull[sectionKey];
+            }
+          }
+          await db.prepare(`
+            INSERT INTO platform_configs (platform_id, key, value, updated_by, updated_at)
+            VALUES (?, 'social', ?, ?, ?)
+            ON CONFLICT(platform_id, key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at
+          `).run(platformId, JSON.stringify(sanitizedSparse), req.staffClaims!.sub, now);
+        }
+      }
+
       await writeAuditLog({
         actorType: 'staff',
         actorId: req.staffClaims!.sub,
@@ -1513,7 +1558,7 @@ coreAdminRouter.put(
         action: 'config.platform.update',
         targetType: 'platform_configs',
         targetId: platformId,
-        diff: { featuresUpdated: Boolean(features), ratesUpdated: Boolean(rates) },
+        diff: { featuresUpdated: Boolean(features), ratesUpdated: Boolean(rates), socialUpdated: Boolean(social) },
       });
 
       return sendOk(res, req, await getAdminPlatformConfigSnapshot(platformId));
@@ -1557,6 +1602,22 @@ coreAdminRouter.delete(
         } else {
           await db.prepare(`UPDATE platform_configs SET value = ?, updated_by = ?, updated_at = ? WHERE platform_id = ? AND key = 'rates'`).run(
             JSON.stringify(nextRates),
+            req.staffClaims!.sub,
+            now,
+            platformId
+          );
+        }
+      } else if (key === 'social') {
+        await db.prepare(`DELETE FROM platform_configs WHERE platform_id = ? AND key = 'social'`).run(platformId);
+      } else if (key.startsWith('social.')) {
+        const socialKey = key.slice('social.'.length);
+        const nextSocial = { ...current.social } as Record<string, unknown>;
+        delete nextSocial[socialKey];
+        if (Object.keys(nextSocial).length === 0) {
+          await db.prepare(`DELETE FROM platform_configs WHERE platform_id = ? AND key = 'social'`).run(platformId);
+        } else {
+          await db.prepare(`UPDATE platform_configs SET value = ?, updated_by = ?, updated_at = ? WHERE platform_id = ? AND key = 'social'`).run(
+            JSON.stringify(nextSocial),
             req.staffClaims!.sub,
             now,
             platformId
@@ -4092,6 +4153,98 @@ coreAdminRouter.delete(
 
       return sendOk(res, req, { deleted: true, id: submissionId });
     } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+// Tiered Leaderboard Settlements (Admin Inspection & Manual Settle)
+coreAdminRouter.get(
+  '/v1/admin/:platformId/leaderboards/settlements',
+  requireStaffAuth(undefined, 'platformId'),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId } = req.params;
+      const limit = Number(req.query.limit ?? 25);
+      return sendOk(res, req, await listLeaderboardSettlements(platformId, limit));
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+coreAdminRouter.post(
+  '/v1/admin/:platformId/leaderboards/settle',
+  requireStaffAuth(['super_admin', 'platform_admin'], 'platformId'),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId } = req.params;
+      const { period, windowStartIso, windowEndIso } = (req.body ?? {}) as {
+        period?: 'daily' | 'weekly' | 'monthly';
+        windowStartIso?: string;
+        windowEndIso?: string;
+      };
+      if (period !== 'daily' && period !== 'weekly' && period !== 'monthly') {
+        return sendError(res, req, 400, 'INVALID_PERIOD', 'Period must be daily, weekly, or monthly.');
+      }
+      const result = await settleClosedLeaderboardWindow({
+        platformId,
+        period,
+        windowStartIso,
+        windowEndIso,
+        triggeredBy: req.staffClaims!.sub,
+      });
+      return sendOk(res, req, result);
+    } catch (err) {
+      if (err instanceof Error && err.message === 'WINDOW_NOT_CLOSED') {
+        return sendError(res, req, 400, 'WINDOW_NOT_CLOSED', 'Cannot settle a leaderboard window before it closes.');
+      }
+      return next(err);
+    }
+  }
+);
+
+// Tiered Leaderboard Settlements (Admin Inspection & Manual Settle)
+coreAdminRouter.get(
+  '/v1/admin/:platformId/leaderboards/settlements',
+  requireStaffAuth(undefined, 'platformId'),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId } = req.params;
+      const limit = Number(req.query.limit ?? 25);
+      return sendOk(res, req, await listLeaderboardSettlements(platformId, limit));
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+coreAdminRouter.post(
+  '/v1/admin/:platformId/leaderboards/settle',
+  requireStaffAuth(['super_admin', 'platform_admin'], 'platformId'),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId } = req.params;
+      const { period, windowStartIso, windowEndIso } = (req.body ?? {}) as {
+        period?: 'daily' | 'weekly' | 'monthly';
+        windowStartIso?: string;
+        windowEndIso?: string;
+      };
+      if (period !== 'daily' && period !== 'weekly' && period !== 'monthly') {
+        return sendError(res, req, 400, 'INVALID_PERIOD', 'Period must be daily, weekly, or monthly.');
+      }
+      const result = await settleClosedLeaderboardWindow({
+        platformId,
+        period,
+        windowStartIso,
+        windowEndIso,
+        triggeredBy: req.staffClaims!.sub,
+      });
+      return sendOk(res, req, result);
+    } catch (err) {
+      if (err instanceof Error && err.message === 'WINDOW_NOT_CLOSED') {
+        return sendError(res, req, 400, 'WINDOW_NOT_CLOSED', 'Cannot settle a leaderboard window before it closes.');
+      }
       return next(err);
     }
   }

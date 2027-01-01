@@ -10,6 +10,7 @@ import type {
 } from '../../types';
 import FloatingSaveBar from '../FloatingSaveBar';
 import MobileTileDropdown from '../Common/MobileTileDropdown';
+import InfoHint from './InfoHint';
 import NumericInput, { NumericScopeProvider, useNumericValidationScope } from './NumericInput';
 
 interface LevelStudioProps {
@@ -564,8 +565,12 @@ export default function LevelStudio({ selectedPlatform, onNotify }: LevelStudioP
               onChange={(e) => setIsEnabled(e.target.checked)}
               className="accent-[#00ff88]"
             />
-            <span className="text-xs font-extrabold uppercase text-white">
+            <span className="text-xs font-extrabold uppercase text-white inline-flex items-center gap-1">
               {isEnabled ? 'Progression Active' : 'Progression Paused'}
+              <InfoHint
+                label="Level Progression Engine"
+                text="When paused, level bars, passive level rate bonuses, and Milestone Pass unlocks are suspended on this platform without deleting user XP."
+              />
             </span>
           </label>
         </div>
@@ -573,8 +578,12 @@ export default function LevelStudio({ selectedPlatform, onNotify }: LevelStudioP
         {/* Base XP + Merged Multiplier & Quick-Pick Presets */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
           <div className="bg-black/40 border border-white/10 rounded-xl p-3.5 space-y-1.5">
-            <label className="text-[0.6rem] font-extrabold uppercase tracking-wider text-gray-400 block">
+            <label className="text-[0.6rem] font-extrabold uppercase tracking-wider text-gray-400 flex items-center gap-1">
               Base XP (Level 1 &rarr; 2)
+              <InfoHint
+                label="Base XP Step"
+                text="Cumulative XP needed to advance from Level 1 to Level 2. Every subsequent level multiplies this step by the Difficulty Multiplier below."
+              />
             </label>
             <NumericInput
               min={25}
@@ -590,8 +599,12 @@ export default function LevelStudio({ selectedPlatform, onNotify }: LevelStudioP
 
           <div className="lg:col-span-2 bg-black/40 border border-white/10 rounded-xl p-3.5 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <label className="text-[0.6rem] font-extrabold uppercase tracking-wider text-gray-400">
+              <label className="text-[0.6rem] font-extrabold uppercase tracking-wider text-gray-400 flex items-center gap-1">
                 Difficulty Multiplier Per Level &amp; Curve Presets
+                <InfoHint
+                  label="Exponential Growth Factor"
+                  text="Multiplies the XP step size on each higher level (1.0x = flat steps; 1.35x = balanced RPG curve). Rounded to nearest 25 XP."
+                />
               </label>
               <span className="text-[0.6rem] text-gray-500 font-mono tabular-nums">
                 Current: {curveGrowthFactor.toFixed(2)}x per level
@@ -951,8 +964,12 @@ export default function LevelStudio({ selectedPlatform, onNotify }: LevelStudioP
                 return (
                   <div className="flex-1 min-w-[160px]">
                     <div className="flex items-center justify-between gap-2 mb-1">
-                      <label className="text-[0.58rem] font-extrabold uppercase text-gray-400">
+                      <label className="text-[0.58rem] font-extrabold uppercase text-gray-400 flex items-center gap-1">
                         Tier / Rank Title
+                        <InfoHint
+                          label="Rank Title Inheritance"
+                          text="Optional display rank shown on badges & profiles. Leaving it blank automatically inherits the nearest lower level's title."
+                        />
                       </label>
                       {inherited && isOverriding && !isLockedLevelOne && (
                         <button
@@ -985,10 +1002,16 @@ export default function LevelStudio({ selectedPlatform, onNotify }: LevelStudioP
               })()}
 
               <div className="w-48">
-                <label className="text-[0.58rem] font-extrabold uppercase text-gray-400 block mb-1">
+                <label className="text-[0.58rem] font-extrabold uppercase text-gray-400 flex items-center gap-1 mb-1">
                   {isLockedLevelOne
                     ? 'XP Required (Fixed)'
                     : `Custom XP (Curve: ${(thresholdsMap.get(selectedLevel.levelNumber) ?? 0).toLocaleString()})`}
+                  {!isLockedLevelOne && (
+                    <InfoHint
+                      label="Custom XP Threshold"
+                      text="Overrides the formula's total cumulative XP requirement for this specific level. Must stay at least +25 XP above the previous level."
+                    />
+                  )}
                 </label>
                 <NumericInput
                   allowEmpty={true}
@@ -1059,6 +1082,10 @@ export default function LevelStudio({ selectedPlatform, onNotify }: LevelStudioP
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[0.65rem] font-extrabold uppercase tracking-wider text-[#00d4ff] flex items-center gap-1.5">
                   <Lock size={12} /> Feature Unlocks
+                  <InfoHint
+                    label="Level-Gated Feature Unlocks"
+                    text="Locks selected features until the user reaches this level. Disabled Overlay shows a teaser lock prompt; Hidden conceals the feature completely."
+                  />
                 </span>
                 <button
                   type="button"
@@ -1153,6 +1180,10 @@ export default function LevelStudio({ selectedPlatform, onNotify }: LevelStudioP
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[0.65rem] font-extrabold uppercase tracking-wider text-[#eb008b] flex items-center gap-1.5">
                   <Gift size={12} /> Rewards
+                  <InfoHint
+                    label="Milestone Level Rewards"
+                    text="Pays P, bonus XP, or grants a Linked Perk upon reaching this level. Manual Claim lets users claim from Milestone Pass; Auto-Grant credits automatically on level-up."
+                  />
                 </span>
                 <button
                   type="button"
@@ -1309,22 +1340,28 @@ export default function LevelStudio({ selectedPlatform, onNotify }: LevelStudioP
               return (
                 <div className="bg-black/35 border border-white/10 rounded-xl p-3.5 space-y-3">
                   <div className="flex items-center justify-between gap-2">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setPassiveCollapsedByLevel((prev) => ({
-                          ...prev,
-                          [selectedLevel.id]: !isCollapsed,
-                        }))
-                      }
-                      className="text-[0.65rem] font-extrabold uppercase tracking-wider text-[#00ff88] flex items-center gap-1.5 text-left"
-                    >
-                      <Sliders size={12} /> Passive Rate Bonuses
-                      {activeKeys.length > 0 && (
-                        <span className="text-[0.58rem] text-gray-400 font-mono">({activeKeys.length})</span>
-                      )}
-                      {isCollapsed ? <ChevronDown size={12} /> : <ChevronUp size={12} />}
-                    </button>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPassiveCollapsedByLevel((prev) => ({
+                            ...prev,
+                            [selectedLevel.id]: !isCollapsed,
+                          }))
+                        }
+                        className="text-[0.65rem] font-extrabold uppercase tracking-wider text-[#00ff88] flex items-center gap-1.5 text-left"
+                      >
+                        <Sliders size={12} /> Passive Rate Bonuses
+                        {activeKeys.length > 0 && (
+                          <span className="text-[0.58rem] text-gray-400 font-mono">({activeKeys.length})</span>
+                        )}
+                        {isCollapsed ? <ChevronDown size={12} /> : <ChevronUp size={12} />}
+                      </button>
+                      <InfoHint
+                        label="Cumulative Passive Bonuses"
+                        text="Permanent rate bonuses unlocked at this level that stack across levels (up to platform Social Guardrail ceilings). Min Cashout Discount lowers the P threshold required to withdraw."
+                      />
+                    </div>
 
                     <button
                       type="button"

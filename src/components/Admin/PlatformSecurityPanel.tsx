@@ -22,6 +22,7 @@ import type {
   PlatformExternalKeyInfo,
 } from '../../types';
 import FloatingSaveBar from '../FloatingSaveBar';
+import InfoHint from './InfoHint';
 import NumericInput, { NumericScopeProvider, useNumericValidationScope } from './NumericInput';
 
 interface PlatformSecurityPanelProps {
@@ -304,7 +305,13 @@ export default function PlatformSecurityPanel({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
             <div className="bg-black/40 border border-white/10 rounded-xl p-3 space-y-1">
-              <span className="text-[0.6rem] uppercase font-bold text-gray-400 block">Environment Profile</span>
+              <span className="text-[0.6rem] uppercase font-bold text-gray-400 flex items-center gap-1">
+                <span>Environment Profile</span>
+                <InfoHint
+                  label="Environment Profile info"
+                  text="Server APP_ENV runtime mode (dev, test, live). Live enforces production security defaults and disables non-live test helpers."
+                />
+              </span>
               <span
                 className={`inline-block px-2 py-0.5 rounded font-mono text-xs font-extrabold uppercase border ${
                   envStatus.appEnv === 'live'
@@ -319,7 +326,13 @@ export default function PlatformSecurityPanel({
             </div>
 
             <div className="bg-black/40 border border-white/10 rounded-xl p-3 space-y-1">
-              <span className="text-[0.6rem] uppercase font-bold text-gray-400 block">Database Engine</span>
+              <span className="text-[0.6rem] uppercase font-bold text-gray-400 flex items-center gap-1">
+                <span>Database Engine</span>
+                <InfoHint
+                  label="Database Engine info"
+                  text="Active persistence backend (PostgreSQL via Neon or local SQLite fallback)."
+                />
+              </span>
               <span className="inline-block px-2 py-0.5 rounded font-mono text-xs font-extrabold uppercase bg-cyan-500/15 border border-cyan-500/40 text-cyan-300 flex items-center gap-1.5 w-fit">
                 <Database size={12} />
                 {envStatus.databaseEngine === 'postgres' ? 'PostgreSQL (Neon)' : 'SQLite'}
@@ -327,7 +340,13 @@ export default function PlatformSecurityPanel({
             </div>
 
             <div className="bg-black/40 border border-white/10 rounded-xl p-3 space-y-1">
-              <span className="text-[0.6rem] uppercase font-bold text-gray-400 block">Dev Seed Grants</span>
+              <span className="text-[0.6rem] uppercase font-bold text-gray-400 flex items-center gap-1">
+                <span>Dev Seed Grants</span>
+                <InfoHint
+                  label="Dev Seed Grants info"
+                  text="Indicates whether developer test balances and seed scripts are permitted. Strictly disabled in LIVE environments."
+                />
+              </span>
               <span
                 className={`font-mono font-extrabold text-xs uppercase ${
                   envStatus.devSeedsEnabled ? 'text-amber-300' : 'text-[#00ff88]'
@@ -338,7 +357,13 @@ export default function PlatformSecurityPanel({
             </div>
 
             <div className="bg-black/40 border border-white/10 rounded-xl p-3 space-y-1">
-              <span className="text-[0.6rem] uppercase font-bold text-gray-400 block">Database &amp; Mirror Export</span>
+              <span className="text-[0.6rem] uppercase font-bold text-gray-400 flex items-center gap-1">
+                <span>Database &amp; Mirror Export</span>
+                <InfoHint
+                  label="Mirror Export info"
+                  text="Shows whether snapshot mirroring/export from the test database mirror endpoint is permitted in the current profile."
+                />
+              </span>
               <span className="font-mono font-bold text-white flex items-center gap-1.5">
                 <Database size={13} className="text-[#00d4ff]" />
                 {envStatus.databaseEngine.toUpperCase()} ·{' '}
@@ -347,7 +372,13 @@ export default function PlatformSecurityPanel({
             </div>
 
             <div className="bg-black/40 border border-white/10 rounded-xl p-3 space-y-1">
-              <span className="text-[0.6rem] uppercase font-bold text-gray-400 block">Startup Sync State</span>
+              <span className="text-[0.6rem] uppercase font-bold text-gray-400 flex items-center gap-1">
+                <span>Startup Sync State</span>
+                <InfoHint
+                  label="Startup Sync State info"
+                  text="Reports whether startup synced live-test data from TEST_DB_MIRROR_URL or fell back to local seeding."
+                />
+              </span>
               <span
                 className={`font-mono font-extrabold text-xs uppercase ${
                   envStatus.mirrorStatus.state === 'synced_from_test'
@@ -391,7 +422,13 @@ export default function PlatformSecurityPanel({
 
           <div className="space-y-3">
             <div>
-              <label className="text-[0.6rem] uppercase font-bold text-gray-400 block mb-1.5">Access Mode</label>
+              <label className="text-[0.6rem] uppercase font-bold text-gray-400 flex items-center gap-1 mb-1.5">
+                <span>Access Mode</span>
+                <InfoHint
+                  label="Access Mode info"
+                  text="Browser Origin Fallback permits direct browser SPA calls from allowed origins. Strict Gateway rejects unsigned calls and requires HMAC signatures on every request (requires an active key first: ACTIVE_KEY_REQUIRED)."
+                />
+              </label>
               <select
                 disabled={!canManageSecurity}
                 value={accessMode}
@@ -416,8 +453,12 @@ export default function PlatformSecurityPanel({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <NumericScopeProvider scope={securityScope}>
               <div>
-                <label className="text-[0.6rem] uppercase font-bold text-gray-400 block mb-1.5">
-                  Rate Limit (Requests / Min)
+                <label className="text-[0.6rem] uppercase font-bold text-gray-400 flex items-center gap-1 mb-1.5">
+                  <span>Rate Limit (Requests / Min)</span>
+                  <InfoHint
+                    label="Rate Limit info"
+                    text="Maximum per-minute API requests permitted for this platform tenant (10–2000 req/min) before HTTP 429 throttling kicks in."
+                  />
                 </label>
                 <NumericInput
                   min={10}
@@ -441,7 +482,13 @@ export default function PlatformSecurityPanel({
                     onChange={(e) => setRequireTurnstile(e.target.checked)}
                     className="accent-[#00d4ff]"
                   />
-                  <span className="text-xs font-bold text-gray-200">Require Turnstile</span>
+                  <span className="text-xs font-bold text-gray-200 flex items-center gap-1">
+                    <span>Require Turnstile</span>
+                    <InfoHint
+                      label="Require Turnstile info"
+                      text="When enabled, authentication and sensitive endpoints verify a Cloudflare Turnstile anti-bot challenge token."
+                    />
+                  </span>
                 </label>
               </div>
             </div>
@@ -473,8 +520,12 @@ export default function PlatformSecurityPanel({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="text-[0.6rem] uppercase font-bold text-gray-400 block mb-1.5">
-                  Rotate Existing Key (Optional)
+                <label className="text-[0.6rem] uppercase font-bold text-gray-400 flex items-center gap-1 mb-1.5">
+                  <span>Rotate Existing Key (Optional)</span>
+                  <InfoHint
+                    label="Rotate Key info"
+                    text="Choosing an existing key marks it as 'rotating' so your proxy can transition cleanly to the new secret before revoking the old key. Leave on Fresh Key to add an independent key."
+                  />
                 </label>
                 <select
                   disabled={!canManageSecurity}
@@ -494,8 +545,12 @@ export default function PlatformSecurityPanel({
               </div>
 
               <div>
-                <label className="text-[0.6rem] uppercase font-bold text-gray-400 block mb-1.5">
-                  Expires After (Days, Optional)
+                <label className="text-[0.6rem] uppercase font-bold text-gray-400 flex items-center gap-1 mb-1.5">
+                  <span>Expires After (Days, Optional)</span>
+                  <InfoHint
+                    label="Key Expiry info"
+                    text="Automatically invalidates the key after N days (1–365). Leave blank for a non-expiring key until manually revoked."
+                  />
                 </label>
                 <input
                   type="number"
@@ -655,7 +710,13 @@ export default function PlatformSecurityPanel({
           <div className="flex items-center justify-between border-b border-white/10 pb-3">
             <div className="flex items-center gap-2">
               <KeyRound size={15} className="text-[#00ff88]" />
-              <h4 className="text-xs font-extrabold uppercase tracking-wider text-white">Issue External Integration Key (Pilot / AI)</h4>
+              <h4 className="text-xs font-extrabold uppercase tracking-wider text-white flex items-center gap-1">
+                <span>Issue External Integration Key (Pilot / AI)</span>
+                <InfoHint
+                  label="External Integration Key info"
+                  text="Static bearer / X-Api-Key tokens scoped to this platform for automation tools, bots, or external reporting clients. Shown once on creation."
+                />
+              </h4>
             </div>
             <span className="text-[0.6rem] font-mono text-gray-500">Static Bearer / X-Api-Key</span>
           </div>
@@ -675,7 +736,13 @@ export default function PlatformSecurityPanel({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="text-[0.6rem] uppercase font-bold text-gray-400 block mb-1.5">Permission Scope</label>
+                <label className="text-[0.6rem] uppercase font-bold text-gray-400 flex items-center gap-1 mb-1.5">
+                  <span>Permission Scope</span>
+                  <InfoHint
+                    label="Permission Scope info"
+                    text="Read-Only allows GET endpoints only. Read-Write permits state-changing operations within this platform's allowed integration endpoints."
+                  />
+                </label>
                 <select
                   disabled={!canManageSecurity}
                   value={newExtScope}
@@ -825,7 +892,13 @@ export default function PlatformSecurityPanel({
       <div className="bg-[#0d0d14] border border-white/10 rounded-2xl p-5 space-y-2">
         <div className="flex items-center gap-2 text-[#00d4ff]">
           <ShieldAlert size={14} />
-          <span className="text-[0.65rem] font-extrabold uppercase tracking-wider">Gateway HMAC Header Contract</span>
+          <span className="text-[0.65rem] font-extrabold uppercase tracking-wider flex items-center gap-1">
+            <span>Gateway HMAC Header Contract</span>
+            <InfoHint
+              label="HMAC Header Contract info"
+              text="Signing specification for Strict Gateway proxies. Each unique X-Platform-Nonce is stored in request_nonces to block replay attacks, and timestamps outside ±30s UTC are rejected."
+            />
+          </span>
         </div>
         <p className="text-xs text-gray-400">
           When <code className="text-gray-200">strict_gateway</code> is enabled, every request through your BFF/Edge proxy must include a fresh nonce (replays blocked via <code className="text-gray-200">request_nonces</code>) and a ±30s UTC signature:
