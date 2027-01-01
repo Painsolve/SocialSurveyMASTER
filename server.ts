@@ -20,8 +20,12 @@ async function startServer() {
 
   const serveStatic = process.env.SERVE_STATIC?.trim().toLowerCase() !== 'false';
 
+  app.disable('x-powered-by');
   app.set('trust proxy', 1);
   app.use((req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
     if (!isLiveEnv() || !serveStatic || req.path.startsWith('/v1')) {
       res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive');
     }
@@ -148,7 +152,7 @@ async function startServer() {
         platformId: ctx.platformId ?? 'ss',
         message: 'SocialSurveys API Gateway Active',
         scope: ctx.externalKey ? ctx.externalKey.permissionScope : 'public',
-        version: 'v0.1.1.16',
+        version: 'v0.1.1.17',
         endpoints: {
           health: '/v1/health',
           platformStatus: '/v1/platform/status',

@@ -11,6 +11,7 @@ import { checkReferralOverlap, recordSecurityEventAndEvaluateRisk } from '../fra
 import { getLeaderboardSnapshot } from '../leaderboards.ts';
 import { checkAndEmitCleanSurveyMilestone } from '../activityFeed.ts';
 import { enforceActiveMaintenance } from '../maintenance.ts';
+import { checkTextAgainstBlocklist } from '../moderation.ts';
 import {
   rateLimitPlatform,
   requirePlatformClient,
@@ -356,6 +357,17 @@ platformSSRouter.post('/v1/chat', requirePlatformContext, requireSS, requireUser
     const { body } = req.body ?? {};
     if (typeof body !== 'string' || body.trim().length === 0 || body.trim().length > 280) {
       return sendError(res, req, 400, 'INVALID_MESSAGE', 'Message must be between 1 and 280 characters.');
+    }
+
+    const modCheck = await checkTextAgainstBlocklist(body.trim());
+    if (modCheck.blocked) {
+      return sendError(
+        res,
+        req,
+        400,
+        'MESSAGE_BLOCKED',
+        'Your message contains restricted wording. Please edit it and try again.'
+      );
     }
 
     const id = crypto.randomUUID();

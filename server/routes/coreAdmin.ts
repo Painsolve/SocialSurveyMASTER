@@ -4235,52 +4235,6 @@ coreAdminRouter.post(
   }
 );
 
-// Tiered Leaderboard Settlements (Admin Inspection & Manual Settle)
-coreAdminRouter.get(
-  '/v1/admin/:platformId/leaderboards/settlements',
-  requireStaffAuth(undefined, 'platformId'),
-  async (req: RequestWithContext, res, next) => {
-    try {
-      const { platformId } = req.params;
-      const limit = Number(req.query.limit ?? 25);
-      return sendOk(res, req, await listLeaderboardSettlements(platformId, limit));
-    } catch (err) {
-      return next(err);
-    }
-  }
-);
-
-coreAdminRouter.post(
-  '/v1/admin/:platformId/leaderboards/settle',
-  requireStaffAuth(['super_admin', 'platform_admin'], 'platformId'),
-  async (req: RequestWithContext, res, next) => {
-    try {
-      const { platformId } = req.params;
-      const { period, windowStartIso, windowEndIso } = (req.body ?? {}) as {
-        period?: 'daily' | 'weekly' | 'monthly';
-        windowStartIso?: string;
-        windowEndIso?: string;
-      };
-      if (period !== 'daily' && period !== 'weekly' && period !== 'monthly') {
-        return sendError(res, req, 400, 'INVALID_PERIOD', 'Period must be daily, weekly, or monthly.');
-      }
-      const result = await settleClosedLeaderboardWindow({
-        platformId,
-        period,
-        windowStartIso,
-        windowEndIso,
-        triggeredBy: req.staffClaims!.sub,
-      });
-      return sendOk(res, req, result);
-    } catch (err) {
-      if (err instanceof Error && err.message === 'WINDOW_NOT_CLOSED') {
-        return sendError(res, req, 400, 'WINDOW_NOT_CLOSED', 'Cannot settle a leaderboard window before it closes.');
-      }
-      return next(err);
-    }
-  }
-);
-
 // Mystery / Chance Reward Drops (Admin Audit & Manual Grant)
 coreAdminRouter.get(
   '/v1/admin/:platformId/drops/audit',

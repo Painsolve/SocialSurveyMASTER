@@ -150,14 +150,20 @@ export default function MysteryDropsPanel({
   const [activeModalChest, setActiveModalChest] = useState<DropGrant | null>(null);
   const [nowTick, setNowTick] = useState(0);
 
+  const dropsGateType = user.displaySettings?.['feature.drops']?.type;
+
   const loadDrops = async () => {
+    if (dropsGateType === 'hidden') {
+      setLoading(false);
+      return;
+    }
     try {
       const data = await dataService.getDrops();
       setSummary(data);
     } catch (err) {
       if (
         err instanceof ApiError &&
-        (err.code === 'ACCOUNT_INACTIVE' || err.code === 'INVALID_TOKEN' || err.status === 401)
+        (err.code === 'ACCOUNT_INACTIVE' || err.code === 'INVALID_TOKEN' || err.code === 'FEATURE_DISABLED' || err.status === 401)
       ) {
         return;
       }
@@ -168,8 +174,12 @@ export default function MysteryDropsPanel({
   };
 
   useEffect(() => {
+    if (dropsGateType === 'hidden') {
+      setLoading(false);
+      return;
+    }
     void loadDrops();
-  }, [user.id, user.level, refreshTick]);
+  }, [user.id, user.level, refreshTick, dropsGateType]);
 
   useEffect(() => {
     if (!summary?.activeBoostItem?.expiresAt) return;
@@ -177,7 +187,7 @@ export default function MysteryDropsPanel({
     return () => window.clearInterval(timer);
   }, [summary?.activeBoostItem?.expiresAt]);
 
-  if (user.displaySettings?.['feature.drops']?.type === 'hidden') {
+  if (dropsGateType === 'hidden') {
     return null;
   }
 

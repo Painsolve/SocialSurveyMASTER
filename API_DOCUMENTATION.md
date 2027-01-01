@@ -1,6 +1,6 @@
 # Platform & Core API Documentation
 
-> **App Version:** `v0.1.1.16` · **Last Audited:** `2027-01-01`
+> **App Version:** `v0.1.1.17` · **Last Audited:** `2027-01-01`
 
 Complete reference for the multi-tenant Core API, Platform User/Gameplay endpoints, SocialSurveys (`ss`) routes, Server-to-Server callbacks, and Staff Admin Studio APIs.
 
@@ -86,7 +86,10 @@ Each platform independently computes its phase dynamically from UTC timestamps (
 ### Username Rules & Moderation Word Filter (`server/moderation.ts`)
 - **No User Display Name**: User accounts use `username` exclusively across signup, Profile, Account, chat, header, and leaderboards (`user.name` mirrors `username`; `staff_users.display_name` is unchanged for staff accounts).
 - **Username Validation**: Required at signup; **4–30 characters**, letters, numbers, and underscores (`_`) only (`^[A-Za-z0-9_]{4,30}$`), no spaces, and **case-insensitive uniqueness** (`UNIQUE (platform_id, LOWER(username))`) while storing and displaying the exact casing typed.
-- **Blocked Terms Filter**: Global `moderation_blocked_words` table (seeded once via `moderation_meta` flag `blocked_words_seeded_v1` so admin deletions never re-seed) screens usernames on signup (`400 USERNAME_NOT_ALLOWED`). Supports `contains` and `exact`/segment matching plus underscore-stripping and basic leetspeak normalization (`0→o`, `1→i`, `3→e`, `4→a`, `5→s`, `7→t`, `8→b`, `@→a`, `$→s`).
+- **Blocked Terms Filter**: Global `moderation_blocked_words` table (seeded once via `moderation_meta` flag `blocked_words_seeded_v1` so admin deletions never re-seed) screens usernames on signup (`400 USERNAME_NOT_ALLOWED`), Community Survey text (`400 CONTENT_BLOCKED`), and global chat messages (`400 MESSAGE_BLOCKED`). Supports `contains` and `exact`/segment matching plus underscore-stripping and basic leetspeak normalization (`0→o`, `1→i`, `3→e`, `4→a`, `5→s`, `7→t`, `8→b`, `@→a`, `$→s`).
+
+### HTTP Security Headers (`server.ts`)
+- Express disables `X-Powered-By` fingerprinting (`app.disable('x-powered-by')`) and sets `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, and `Permissions-Policy: camera=(), microphone=(), geolocation=()` on responses while keeping framing compatible with embedded previews.
 
 ---
 
@@ -117,25 +120,36 @@ All endpoints below require Platform Client context (`requirePlatformClient`) an
 | `POST` | `/v1/auth/refresh` | Rate limit `30/m` | Exempt from active maintenance block so logged-in sessions remain valid. Body: `{ refreshToken }`. Rotates/validates refresh token and issues new `{ accessToken, refreshToken }`. Blocked when `allowLogin: false` (`403 LOGIN_DISABLED`). Frontend client uses single-flight retry on `401` before session invalidation. |
 | `POST` | `/v1/auth/logout` | User Bearer | Exempt from active maintenance block. Body: `{ refreshToken? }`. Revokes matching user session refresh token and clears in-memory session tokens. |
 | `GET` | `/v1/me` | User Bearer | Returns full hydrated `UserProfile` (`name` mirrors `username`; resolved feature display settings, rates, boost schedule, level/XP progression, `claimableLevelRewardsCount` — forced to `0` during mandatory onboarding — onboarding flags, and profile completeness). |
-| `PATCH` | `/v1/me` | User Bearer, `30/m` | Updates `{ location?, demographics? }`, recalculates `profileCompletenessPct`, evaluates profile-completion perks, and returns updated `UserProfile`. |
+| `PATCH` | `/v1/me` | User Bearer, `30/m` | Updates `{ location?, demographics?, activityFeedOptOut? }`, recalculates `profileCompletenessPct`, evaluates profile-completion perks, and returns updated `UserProfile`. |
 
-### 4.2 Ledger, Analytics, Levels & Payouts
+### 4.2 Ledger, Analytics, Activity Feed, Levels, Drops & Payouts
 | Method | Path | Auth / Limits | Request / Notes |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/v1/ledger` | User Bearer | Returns last `50` user ledger transactions (`tx_type`, `amount`, `xp_delta`, `balance_after`, `metadata`, `created_at`). |
 | `GET` | `/v1/analytics` | User Bearer | Optional `?range=7d\|30d\|90d\|all` (alias `days`). Returns user survey funnel, earnings by source, engagement/streak metrics, `dailySeries`, and `arena` (`ArenaAnalyticsSlot`: `status`, `matchesPlayed`, `settledMatches`, `wins`, `losses`, `draws`, `winRatePct`, `totalWageredP`, `totalPayoutP`, `netP`, `totalXpWon`, `avgRank`, `bestRank`, `avgScore`, `bestScore`, `byFormat`, `tileBlitz` telemetry, and `dailySeries`). |
+| `GET` | `/v1/activity-feed` | User Bearer | Respects `feature.activity_feed` gate, anonymized `actorHandle` masking (`masked` vs `public_username`), configurable publication delay (`delaySeconds`), per-user `activityFeedOptOut`, and account eligibility filters. |
 | `GET` | `/v1/levels` | User Bearer | Returns level curve configuration, Milestone Pass levels, user XP progress, unlocks, and claimable rewards. Gap or blank-titled levels inherit the most recent defined non-empty rank title at or below that level (`resolveLevelTitle`), staying empty (`""`) if none earlier is named instead of falling back to `"Level X"`. |
-| `POST` | `/v1/levels/:levelNumber/claim` | User Bearer, `20/m` | Body: `{ rewardId }`. Atomically claims a `manual_claim` level reward (currency or XP) with idempotency key protection and finance ledger sync. |
+| `POST` | `/v1/levels/:levelNumber/claim` | User Bearer, `20/m` | Body: `{ rewardId }`. Atomically claims a `manual_claim` level reward (currency, XP, or Mystery Chest `drop` table grant) with idempotency key protection and finance ledger sync. |
+| `GET` | `/v1/drops` | User Bearer | Enforces `feature.drops` display gate (`403 FEATURE_DISABLED` if `hidden`/`disabled`). Returns sealed/recent chests, configured drop-table prize probability previews (`tables`), active inventory items, active timed boost state, and daily/weekly open counts. |
+| `POST` | `/v1/drops/:grantId/open` | User Bearer, `20/m` | Enforces `feature.drops` gate, user eligibility, daily/weekly chest limits, and treasury floor protection (`pay_full_then_pause`). Atomically marks chest `opened`, rolls CSPRNG weighted reward (supporting primary + `bonusRewards` multi-prize packs), credits P/XP/inventory items, and syncs `drop_reward_payout` finance events. |
+| `POST` | `/v1/drops/inventory/:itemId/activate-boost` | User Bearer, `15/m` | Enforces `feature.drops` gate and single-active timed boost constraint inside an atomic DB transaction; activates a stacked inventory boost item for its configured `durationHours`. |
 | `GET` | `/v1/payouts` | User Bearer | Lists the current user's payout requests (`pending`, `approved`, `paid`, `rejected`). |
-| `POST` | `/v1/payouts` | User Bearer, `10/m`, Turnstile, Maintenance Guard | Body: `{ method: "paypal" \| "bank" \| "crypto", destination, amount, turnstileToken? }`. Blocked during maintenance grace/active for non-bypass users (`503 PLATFORM_MAINTENANCE`). Enforces `feature.payouts` gate (`403 PAYOUTS_UNAVAILABLE` when `disabled`/`hidden`, including during onboarding lock), validates minimums (with level payout-min discount), checks payout holds, atomically debits `payout_hold`, and queues payout. |
+| `POST` | `/v1/payouts` | User Bearer, `10/m`, Turnstile, Maintenance Guard | Body: `{ method: "paypal" \| "bank" \| "crypto", destination, amount, turnstileToken? }`. Blocked during maintenance grace/active for non-bypass users (`503 PLATFORM_MAINTENANCE`). Enforces `feature.payouts` gate (`403 PAYOUTS_UNAVAILABLE`), validates minimums (with level payout-min discount), checks payout holds, atomically debits `payout_hold` (with automatic `payout_refund` rollback if payout row persistence fails), and queues payout. |
 
-### 4.3 Internal Surveys (User Flow)
+### 4.3 Internal Surveys & Community Surveys (User Flow)
 | Method | Path | Auth / Limits | Request / Notes |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/v1/internal-surveys` | User Bearer | Returns active eligible internal surveys filtered by platform/user targeting and prior completions. |
+| `GET` | `/v1/internal-surveys` | User Bearer | Returns active eligible internal surveys filtered by platform/user targeting and prior completions (excludes `is_community = 1`). |
 | `GET` | `/v1/internal-surveys/:surveyId` | User Bearer | Returns full survey definition, ordered questions, screenout/quality metadata, and resume state. |
 | `POST` | `/v1/surveys/internal/:surveyId/check-step` | User Bearer, `60/m` | Body: `{ stepIndex, answers }`. Evaluates real-time screener/qualifier logic per step without final submission; supports partial screenout awards. |
 | `POST` | `/v1/surveys/internal/:surveyId/submit` | User Bearer, `20/m` | Body: `{ answers, elapsedMs?, screenoutAtStep? }`. Validates quality checks & quotas, credits reward + XP (or screenout compensation), fires auto-level rewards & finance ledger entries. Allowed during `grace_period` so active submissions finish cleanly. |
+| `GET` | `/v1/community-surveys` | User Bearer | Enforces `feature.community_surveys` gate (`403 FEATURE_DISABLED`). Returns active non-flagged community surveys (`is_community = 1`, excluding host's own and already completed), plus `hostQuota` and `handleDisplayMode`. |
+| `GET` | `/v1/community-surveys/mine` | User Bearer | Enforces `feature.community_surveys` gate. Returns surveys hosted by the signed-in user with aggregated option counts and recent text responses. |
+| `GET` | `/v1/community-surveys/:surveyId` | User Bearer | Enforces `feature.community_surveys` gate. Returns survey questions and cap preview for answering. |
+| `POST` | `/v1/community-surveys` | User Bearer, `20/m` | Enforces `feature.community_surveys`, social eligibility (blocks `pending_review`/`blocked`), `minHostLevel`, atomic weekly free host quota, configurable question caps (`maxQuestionsFree` / `maxQuestionsBoosted`), blocked-word + external-URL filters, and optional paid P boost (`community_survey_boost` with automatic refund rollback if persistence fails). |
+| `POST` | `/v1/community-surveys/:surveyId/submit` | User Bearer, `30/m` | Enforces `feature.community_surveys`, participant eligibility, non-self check, atomic completion + conditional `completions_count` quota enforcement in one transaction, daily/weekly/host XP caps, cooldowns, and silent vs visible cap notices. |
+| `POST` | `/v1/community-surveys/:surveyId/flag` | User Bearer, `20/m` | Enforces `feature.community_surveys` and participant eligibility (prevents blocked/`pending_review` report brigading). Rejects already-hidden/removed or own surveys; auto-flags/hides surveys when open reports reach `autoHideFlagThreshold`. |
+| `DELETE` | `/v1/community-surveys/:surveyId` | User Bearer | Enforces `feature.community_surveys`. Archives the signed-in host's own Community Survey (`is_active = 0`). |
 
 ### 4.4 Challenge Arena (User Hub & Server-Authoritative Gameplay)
 | Method | Path | Auth / Limits | Request / Notes |
@@ -170,9 +184,9 @@ Guarded by `requirePlatformContext` + `requireSS` (`platformId === "ss"`):
 | `POST` | `/v1/surveys/:surveyId/complete` | User Bearer | **Disabled:** Always returns `410 SIMULATED_SURVEYS_DISABLED`. |
 | `GET` | `/v1/perks` | User Bearer | Returns active, unclaimed, eligible gifts, polls, missions, and daily/streak perks with user progress/claim status. Level-locked perks (`user.level < eligibilityRules.minLevel`, i.e. `!meetsEligibility`) are filtered out server-side and hidden until the required level is achieved. Supports cross-loop Survey ↔ Arena criteria (`total_earned`, `surveys_completed`, `survey_screenouts`, `perks_claimed`, `referrals_count`, `membership_days`, `user_level`, `chat_messages`, `profile_completeness`, plus 12 Arena metrics: `arena_matches_played`, `arena_matches_settled`, `arena_unique_formats`, `arena_wins`, `arena_podium_finishes`, `arena_prizes_won_p`, `arena_xp_won`, `arena_best_score`, `arena_peak_multiplier`, `arena_max_chain`, `arena_tiles_cleared`, `arena_move_accuracy_pct`) with `since_perk_start` / `lifetime` scopes and optional `requireCleanReplay` Fair Play Lock. Arena-linked missions also appear in the Arena tab's collapsible **Arena Challenges** card when both `section.arena` and `section.incentives` are enabled. |
 | `POST` | `/v1/perks/:perkId/claim` | User Bearer, `25/m` | Body: `{ optionValue? }`. Claims a perk or records a poll vote (no Turnstile required), crediting currency + XP and recording finance pool deltas (exclusively from the `perks` pot). |
-| `GET` | `/v1/leaderboard` | User Bearer | Returns SocialSurveys global user XP/earnings leaderboard with current user rank. |
+| `GET` | `/v1/leaderboard` | User Bearer | Returns SocialSurveys net-clean user XP/earnings leaderboard (`?period=daily\|weekly\|monthly\|all`), dynamic podium brackets/rewards, and current user rank (excludes Community Survey XP and blocked/`pending_review` accounts per config). |
 | `GET` | `/v1/chat` | User Bearer | Returns the last `50` non-deleted messages from the `global` chat room (oldest → newest). |
-| `POST` | `/v1/chat` | User Bearer, `20/m` | Body: `{ body }` (`1–280` chars, room hardcoded to `global`). Enforces `feature.chat` display gate (`403 FEATURE_DISABLED`), rate limit, and posts sanitized message. |
+| `POST` | `/v1/chat` | User Bearer, `20/m` | Body: `{ body }` (`1–280` chars, room hardcoded to `global`). Enforces `feature.chat` display gate (`403 FEATURE_DISABLED`), blocked-word moderation filter (`400 MESSAGE_BLOCKED`), rate limit, and posts sanitized message. |
 | `GET` | `/v1/callbacks/cpx` | CPX HMAC (`hash` / `secure_hash`) | Public S2S callback (exempt from active maintenance blocking) for CPX Research completions (`status=1` → `third_party_revenue`), screenouts (`type`/`event`/`status=screenout`, `status=3`, or `is_screenout=1` → `third_party_screenout`, supporting user credit, platform-only receivable, split, or zero-value log), and chargeback reversals (`status=2` → `third_party_reversal` + `survey_reversal`, capped at available balance with shortfall absorbed from `reserve`). Awards configurable flat XP via 4-tier Master → Provider inheritance (`global master` → `global provider override` → `platform master override` → `platform provider override`). Resolves platform share from explicit platform/gross params, `amount_usd` × `CPX_USD_TO_LOCAL_RATE`, or equal 50/50 fallback; verifies `CPX_POSTBACK_SECRET` MD5 signature before deduplication. |
 
 ---
@@ -232,7 +246,7 @@ Requires Staff Bearer JWT (`requireStaffAuth`) with RBAC roles (`super_admin`, `
 ### 6.3 Finance, Analytics & Audit Logs
 | Method | Path | Min Role | Description |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/v1/admin/:platformId/finance` | Any Staff | Returns 10-pool treasury balances (`reserve`, `users`, `cashout`, `arena_held`, `third_party`, `surveys`, `booster`, `perks`, `arena`, `referrals`), point valuation rates (`pPerGbp`, `pPerEur`, `pPerUsd`), liability warnings, and filterable financial ledger. |
+| `GET` | `/v1/admin/:platformId/finance` | Any Staff | Returns 10-pool treasury balances (`reserve`, `users`, `cashout`, `arena_held`, `third_party`, `surveys`, `booster`, `perks`, `arena`, `referrals`), point valuation rates (`pPerGbp`, `pPerEur`, `pPerUsd`), liability warnings, and filterable financial ledger (including `leaderboard_prize_payout`, `drop_reward_payout`, `community_survey_boost`). |
 | `POST` | `/v1/admin/:platformId/finance/adjust` | `platform_admin`+ | Records capital deposit, operational expense, or master treasury adjustment. |
 | `POST` | `/v1/admin/:platformId/finance/transfer` | `platform_admin`+ | Reallocates funds between allocatable treasury pools. |
 | `POST` | `/v1/admin/:platformId/finance/settle-3p` | `platform_admin`+ | Settles pending third-party survey revenue (`third_party` → `reserve`). |
@@ -273,6 +287,16 @@ Requires Staff Bearer JWT (`requireStaffAuth`) with RBAC roles (`super_admin`, `
 | `GET` | `/v1/admin/:platformId/alpha-feedback` | Any Staff (platform-scoped) | Lists submitted closed-Alpha feedback entries and form metadata for review/export. |
 | `DELETE` | `/v1/admin/:platformId/alpha-feedback/:submissionId` | `super_admin` | Deletes a submitted Alpha feedback entry and records audit action `alpha_feedback.delete`. |
 
+### 6.7 Social Economy: Leaderboards, Drops & Community Survey Moderation
+| Method | Path | Min Role | Description |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/v1/admin/:platformId/leaderboards/settlements` | Any Staff | Lists settled leaderboard windows and per-rank podium prize disbursements (`leaderboard_window_settlements`, `leaderboard_podium_awards`). |
+| `POST` | `/v1/admin/:platformId/leaderboards/settle` | `platform_admin`+ | Settles a closed `daily`, `weekly`, or `monthly` leaderboard window, honoring net-clean metrics, social ceilings, `podiumTopK`, custom rank brackets, and automatic Mystery Chest awards. |
+| `GET` | `/v1/admin/:platformId/drops/audit` | Any Staff | Returns `drop_audit_log` CSPRNG roll audits, weight snapshots, cap reasons, and treasury headroom telemetry. |
+| `POST` | `/v1/admin/:platformId/drops/grant` | `platform_admin`+ | Manually grants 1–10 Mystery Chests from a configured `tableKey` to a user (`drops.manual_grant`). |
+| `GET` | `/v1/admin/:platformId/community-surveys` | Any Staff | Lists Community Surveys (`?status=active\|flagged\|hidden\|removed`) with host risk summary and reporter flags. |
+| `POST` | `/v1/admin/:platformId/community-surveys/:surveyId/moderate` | `platform_admin`+ | Moderates a Community Survey (`action: "approve" \| "restore" \| "hide" \| "remove"`, optional `note`) and resolves open user flags. |
+
 ---
 
 ## 7. Runtime Environment & System Mirror APIs *(Implemented)*
@@ -285,7 +309,7 @@ Environment configuration (`server/env.ts`) and startup Test-DB hydration (`serv
 | `ALLOW_DEV_SEEDS` | Non-`live` Config | Optional boolean override (`false`/`0`/`no` disables dev treasury prefills in `local` or `test`). Ignored in `live` (always disabled). Automatic `1000 P` user starter balance grants (`grantDevStarterBalance`) are disabled in all environments. |
 | `TEST_DB_MIRROR_URL` | `local` Startup Sync | Remote non-`live` URL (`http://` or `https://`) polled once on `local` startup (`4000ms` timeout) to hydrate SQLite with remote Test DB state, falling back cleanly to local seed prefills if unreachable. |
 | `MIRROR_SYNC_SECRET` | `>= 16` char Shared Secret | Shared secret sent in `X-Mirror-Secret` header by local startup sync to authenticate `/v1/system/mirror-export`. |
-| `GET` `/v1/system/mirror-export` | Core Scope + `X-Mirror-Secret` | Exports topological JSON snapshot (`MIRROR_TABLE_ORDER`, excluding `platform_api_keys`, `request_nonces`, and `user_sessions`). Fails closed with `403 MIRROR_DISABLED_IN_LIVE` when `APP_ENV=live`, `503 MIRROR_SECRET_NOT_CONFIGURED` if secret `< 16` chars, and `403 INVALID_MIRROR_SECRET` on constant-time mismatch. |
+| `GET` `/v1/system/mirror-export` | Core Scope + `X-Mirror-Secret` | Exports topological JSON snapshot across all 47 operational tables (`MIRROR_TABLE_ORDER`, excluding `platform_api_keys`, `platform_external_keys`, `request_nonces`, and `user_sessions`). Fails closed with `403 MIRROR_DISABLED_IN_LIVE` when `APP_ENV=live`, `503 MIRROR_SECRET_NOT_CONFIGURED` if secret `< 16` chars, and `403 INVALID_MIRROR_SECRET` on constant-time mismatch. |
 | `GET` `/v1/admin/system/env-status` | Staff Bearer (`admin`) | Returns active `appEnv`, `devSeedsEnabled`, `mirrorExportAllowed`, `databaseEngine`, `mirrorConfig` (`configured`, `targetHost`, `hasSecret`), and `mirrorStatus` (`state`, `sourceHost`, `lastAttemptAt`, `tablesSynced`, `rowsSynced`, `note`). |
 | `POST` `/v1/system/arena-sweep` | Core Scope + `X-Sweep-Secret` | Scheduled Arena sweep hook for scale-to-zero hosting (e.g. Cloud Scheduler). Body: `{ platformId?: string }` (omit or `"all"` for all active platforms). Fails closed with `503 SWEEP_SECRET_NOT_CONFIGURED` if `ARENA_SWEEP_SECRET` is `< 16` chars, and `403 INVALID_SWEEP_SECRET` on constant-time mismatch. |
 | `ARENA_SWEEP_SECRET` | `>= 16` char Shared Secret | Authenticates `X-Sweep-Secret` on `POST /v1/system/arena-sweep`. |

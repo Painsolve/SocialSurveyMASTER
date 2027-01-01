@@ -906,59 +906,62 @@ export async function activateBoostInventoryItem(params: {
 }): Promise<UserInventoryItemDto> {
   const now = new Date();
   const nowIso = now.toISOString();
-  await expireOldBoostsForUser(params.platformId, params.userId, nowIso);
 
-  const activeExisting = (await db
-    .prepare(`
-      SELECT id, expires_at FROM user_reward_inventory
-      WHERE platform_id = ? AND user_id = ? AND item_type = 'boost_24h'
-        AND status = 'active' AND activated_at IS NOT NULL AND expires_at IS NOT NULL AND expires_at > ?
-      LIMIT 1
-    `)
-    .get(params.platformId, params.userId, nowIso)) as { id: string; expires_at: string } | undefined;
+  const finalRow = await db.transaction(async () => {
+    await expireOldBoostsForUser(params.platformId, params.userId, nowIso);
 
-  if (activeExisting) {
-    throw new DropError(
-      409,
-      'BOOST_ALREADY_ACTIVE',
-      'You already have an active timed boost. You can activate another once it expires.'
-    );
-  }
+    const activeExisting = (await db
+      .prepare(`
+        SELECT id, expires_at FROM user_reward_inventory
+        WHERE platform_id = ? AND user_id = ? AND item_type = 'boost_24h'
+          AND status = 'active' AND activated_at IS NOT NULL AND expires_at IS NOT NULL AND expires_at > ?
+        LIMIT 1
+      `)
+      .get(params.platformId, params.userId, nowIso)) as { id: string; expires_at: string } | undefined;
 
-  const itemRow = (await db
-    .prepare(`
-      SELECT * FROM user_reward_inventory
-      WHERE platform_id = ? AND user_id = ? AND id = ? AND item_type = 'boost_24h'
-      LIMIT 1
-    `)
-    .get(params.platformId, params.userId, params.itemId)) as Record<string, unknown> | undefined;
+    if (activeExisting) {
+      throw new DropError(
+        409,
+        'BOOST_ALREADY_ACTIVE',
+        'You already have an active timed boost. You can activate another once it expires.'
+      );
+    }
 
-  if (!itemRow) {
-    throw new DropError(404, 'BOOST_ITEM_NOT_FOUND', 'Boost item not found in your inventory.');
-  }
-  if (String(itemRow.status) !== 'active' || itemRow.activated_at) {
-    throw new DropError(409, 'BOOST_ALREADY_USED', 'This boost item has already been activated or expired.');
-  }
+    const itemRow = (await db
+      .prepare(`
+        SELECT * FROM user_reward_inventory
+        WHERE platform_id = ? AND user_id = ? AND id = ? AND item_type = 'boost_24h'
+        LIMIT 1
+      `)
+      .get(params.platformId, params.userId, params.itemId)) as Record<string, unknown> | undefined;
 
-  const meta = safeJson<{ durationHours?: number }>(itemRow.metadata_json, {});
-  const durationHours = Math.max(1, Math.min(168, Math.floor(meta.durationHours ?? 24)));
-  const expiresAt = new Date(now.getTime() + durationHours * 3_600_000).toISOString();
+    if (!itemRow) {
+      throw new DropError(404, 'BOOST_ITEM_NOT_FOUND', 'Boost item not found in your inventory.');
+    }
+    if (String(itemRow.status) !== 'active' || itemRow.activated_at) {
+      throw new DropError(409, 'BOOST_ALREADY_USED', 'This boost item has already been activated or expired.');
+    }
 
-  const updated = await db
-    .prepare(`
-      UPDATE user_reward_inventory
-      SET activated_at = ?, expires_at = ?
-      WHERE id = ? AND platform_id = ? AND user_id = ? AND status = 'active' AND activated_at IS NULL
-    `)
-    .run(nowIso, expiresAt, params.itemId, params.platformId, params.userId);
+    const meta = safeJson<{ durationHours?: number }>(itemRow.metadata_json, {});
+    const durationHours = Math.max(1, Math.min(168, Math.floor(meta.durationHours ?? 24)));
+    const expiresAt = new Date(now.getTime() + durationHours * 3_600_000).toISOString();
 
-  if (updated.changes === 0) {
-    throw new DropError(409, 'BOOST_ALREADY_USED', 'This boost item could not be activated.');
-  }
+    const updated = await db
+      .prepare(`
+        UPDATE user_reward_inventory
+        SET activated_at = ?, expires_at = ?
+        WHERE id = ? AND platform_id = ? AND user_id = ? AND status = 'active' AND activated_at IS NULL
+      `)
+      .run(nowIso, expiresAt, params.itemId, params.platformId, params.userId);
 
-  const finalRow = (await db
-    .prepare(`SELECT * FROM user_reward_inventory WHERE id = ? AND platform_id = ? LIMIT 1`)
-    .get(params.itemId, params.platformId)) as Record<string, unknown>;
+    if (updated.changes === 0) {
+      throw new DropError(409, 'BOOST_ALREADY_USED', 'This boost item could not be activated.');
+    }
+
+    return (await db
+      .prepare(`SELECT * FROM user_reward_inventory WHERE id = ? AND platform_id = ? LIMIT 1`)
+      .get(params.itemId, params.platformId)) as Record<string, unknown>;
+  });
 
   return mapInventoryRow(finalRow);
 }

@@ -968,10 +968,29 @@ platformCoreRouter.post(
 );
 
 // Mystery / Chance Reward Drops & User Inventory
+async function assertDropsFeatureEnabled(platformId: string, userId: string): Promise<{ code: string; message: string } | null> {
+  const userRow = (await db
+    .prepare(`SELECT level FROM platform_users WHERE platform_id = ? AND id = ?`)
+    .get(platformId, userId)) as { level?: number } | undefined;
+  const resolved = await resolveConfigForUser(platformId, userId, Number(userRow?.level ?? 1));
+  const gate = resolved.effective.displaySettings['feature.drops'];
+  if (gate?.type === 'hidden' || gate?.type === 'disabled') {
+    return {
+      code: 'FEATURE_DISABLED',
+      message: gate.unlockRequirement || 'Mystery Drops are currently unavailable for your account.',
+    };
+  }
+  return null;
+}
+
 platformCoreRouter.get('/v1/drops', requireUserAuth, async (req: RequestWithContext, res, next) => {
   try {
     const platformId = req.platformId!;
     const userId = req.userClaims!.sub;
+    const blocked = await assertDropsFeatureEnabled(platformId, userId);
+    if (blocked) {
+      return sendError(res, req, 403, blocked.code, blocked.message);
+    }
     const summary = await getUserDropsSummary(platformId, userId);
     return sendOk(res, req, summary);
   } catch (err) {
@@ -987,6 +1006,10 @@ platformCoreRouter.post(
     try {
       const platformId = req.platformId!;
       const userId = req.userClaims!.sub;
+      const blocked = await assertDropsFeatureEnabled(platformId, userId);
+      if (blocked) {
+        return sendError(res, req, 403, blocked.code, blocked.message);
+      }
       const result = await openDropGrant({
         platformId,
         userId,
@@ -1017,6 +1040,10 @@ platformCoreRouter.post(
     try {
       const platformId = req.platformId!;
       const userId = req.userClaims!.sub;
+      const blocked = await assertDropsFeatureEnabled(platformId, userId);
+      if (blocked) {
+        return sendError(res, req, 403, blocked.code, blocked.message);
+      }
       const item = await activateBoostInventoryItem({
         platformId,
         userId,
@@ -1140,6 +1167,7 @@ platformCoreRouter.post(
       ? `Held for manual risk review (${secEval.riskProfile.flags.join(', ') || 'elevated risk'})`
       : '';
 
+    let debitCommitted = false;
     try {
       const ledgerRes = await executeAtomicLedgerMutation({
         platformId,
@@ -1151,13 +1179,32 @@ platformCoreRouter.post(
         idempotencyKey: `payout_${payoutId}`,
         metadata: { method, destinationMasked: masked, riskHold: Boolean(secEval.riskProfile?.payoutHold) },
       });
+      debitCommitted = !ledgerRes.duplicate;
 
-      await db.prepare(`
-        INSERT INTO payout_requests (
-          id, platform_id, user_id, method, destination_masked, destination_detail, amount, status, review_note, created_at
-        )
-        VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)
-      `).run(payoutId, platformId, userId, method, masked, destination.trim(), parsedAmount, holdNote, now);
+      try {
+        await db.prepare(`
+          INSERT INTO payout_requests (
+            id, platform_id, user_id, method, destination_masked, destination_detail, amount, status, review_note, created_at
+          )
+          VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)
+        `).run(payoutId, platformId, userId, method, masked, destination.trim(), parsedAmount, holdNote, now);
+      } catch (insertErr) {
+        if (debitCommitted) {
+          await executeAtomicLedgerMutation({
+            platformId,
+            userId,
+            txType: 'payout_refund',
+            amount: parsedAmount,
+            referenceType: 'payout_request',
+            referenceId: payoutId,
+            idempotencyKey: `payout_hold_rollback_${payoutId}`,
+            metadata: { reason: 'payout_insert_failed', method },
+          }).catch((rollbackErr) => {
+            console.error('[payout] compensating refund failed:', rollbackErr);
+          });
+        }
+        throw insertErr;
+      }
 
       await recordPlatformFinanceEvent({
         platformId,

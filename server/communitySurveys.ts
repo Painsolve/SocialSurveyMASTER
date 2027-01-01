@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { resolveConfigForUser } from './configResolver.ts';
 import { db, writeAuditLog } from './db.ts';
 import { recordPlatformFinanceEvent } from './finance.ts';
 import { executeAtomicLedgerMutation } from './ledger.ts';
@@ -121,6 +122,19 @@ async function getUserLevelAndStatus(platformId: string, userId: string): Promis
     balance: Number(row.balance ?? 0),
     username: String(row.username ?? 'Member'),
   };
+}
+
+async function assertCommunitySurveysEnabled(platformId: string, userId: string): Promise<void> {
+  const userInfo = await getUserLevelAndStatus(platformId, userId);
+  const resolved = await resolveConfigForUser(platformId, userId, userInfo?.level ?? 1);
+  const gate = resolved.effective.displaySettings['feature.community_surveys'];
+  if (gate?.type === 'hidden' || gate?.type === 'disabled') {
+    throw new CommunitySurveyError(
+      403,
+      'FEATURE_DISABLED',
+      gate.unlockRequirement || 'Community Surveys are currently unavailable for your account.'
+    );
+  }
 }
 
 export async function getHostQuotaForUser(
@@ -250,6 +264,7 @@ export async function listCommunitySurveysForUser(
   hostQuota: CommunitySurveyHostQuotaDto;
   handleDisplayMode: 'masked' | 'public_username';
 }> {
+  await assertCommunitySurveysEnabled(platformId, userId);
   const config = await getEffectiveSocialConfig(platformId);
   const handleDisplayMode = config.activityFeed.handleDisplayMode ?? 'masked';
   const hostQuota = await getHostQuotaForUser(platformId, userId, config);
@@ -301,6 +316,7 @@ export async function listMyHostedCommunitySurveys(
   platformId: string,
   userId: string
 ): Promise<CommunitySurveyMineDto[]> {
+  await assertCommunitySurveysEnabled(platformId, userId);
   const config = await getEffectiveSocialConfig(platformId);
   const handleDisplayMode = config.activityFeed.handleDisplayMode ?? 'masked';
 
@@ -395,6 +411,7 @@ export async function getCommunitySurveyDetail(
   userId: string,
   surveyId: string
 ): Promise<CommunitySurveyDetailDto> {
+  await assertCommunitySurveysEnabled(platformId, userId);
   const config = await getEffectiveSocialConfig(platformId);
   const handleDisplayMode = config.activityFeed.handleDisplayMode ?? 'masked';
 
@@ -497,6 +514,7 @@ export async function createCommunitySurvey(params: {
   questions: unknown;
 }): Promise<{ survey: CommunitySurveyMineDto; hostQuota: CommunitySurveyHostQuotaDto }> {
   const { platformId, userId } = params;
+  await assertCommunitySurveysEnabled(platformId, userId);
   const config = await getEffectiveSocialConfig(platformId);
   const comm = config.communitySurveys;
 
@@ -618,6 +636,7 @@ export async function createCommunitySurvey(params: {
 
   const surveyId = `cs_${crypto.randomUUID().slice(0, 12)}`;
   const nowIso = new Date().toISOString();
+  let debitCommitted = false;
 
   if (isBoosted && spendP > 0) {
     const debit = await executeAtomicLedgerMutation({
@@ -634,72 +653,121 @@ export async function createCommunitySurvey(params: {
       },
       skipLevelAutoGrant: true,
     });
-
-    if (!debit.duplicate) {
-      await recordPlatformFinanceEvent({
-        platformId,
-        entryType: 'community_survey_boost',
-        category: 'other',
-        masterDeltaP: 0,
-        userDeltaP: -spendP,
-        poolDeltas: {
-          users: -spendP,
-          [comm.boostRevenuePool]: spendP,
-        },
-        userId,
-        referenceType: 'community_survey',
-        referenceId: surveyId,
-        note: `Community Survey boost fee (${title}) — Users -P${spendP} → ${comm.boostRevenuePool} +P${spendP}`,
-        idempotencyKey: `fin_comm_boost_${surveyId}`,
-        metadata: {
-          surveyId,
-          boostRevenuePool: comm.boostRevenuePool,
-        },
-      });
-    }
+    debitCommitted = !debit.duplicate;
   }
 
-  await db
-    .prepare(`
-      INSERT INTO internal_surveys (
-        id, platform_id, scope, target_user_id, title, description,
-        reward_p, reward_xp, screenout_reward_p, screenout_reward_xp, screenout_min_pct,
-        estimated_minutes, quota, completions_count, quality_threshold,
-        is_onboarding, onboarding_profile_mapping_json, expires_at,
-        is_active, is_community, is_boosted, host_spend_p,
-        moderation_status, flag_count, created_by, created_at
-      ) VALUES (?, ?, 'platform', NULL, ?, ?, 0, ?, 0, 0, 0, ?, ?, 0, 0, 0, '{}', NULL, 1, 1, ?, ?, 'active', 0, ?, ?)
-    `)
-    .run(
-      surveyId,
-      platformId,
-      title,
-      description,
-      isBoosted ? comm.paidBoostedXp : comm.freeXp,
-      estimateMinutesFromQuestions(validatedQuestions.length),
-      parsedQuota,
-      isBoosted ? 1 : 0,
-      spendP,
-      userId,
-      nowIso
-    );
+  try {
+    await db.transaction(async () => {
+      if (!isBoosted) {
+        const weekBounds = getCurrentWindowBounds('weekly', config.cadences, new Date());
+        const hostedRow = (await db
+          .prepare(`
+            SELECT COALESCE(COUNT(*), 0) AS cnt
+            FROM internal_surveys
+            WHERE platform_id = ?
+              AND COALESCE(is_community, 0) = 1
+              AND COALESCE(is_boosted, 0) = 0
+              AND created_by = ?
+              AND created_at >= ?
+              AND created_at < ?
+          `)
+          .get(platformId, userId, weekBounds.startIso, weekBounds.endIso)) as { cnt: number } | undefined;
+        if (Number(hostedRow?.cnt ?? 0) >= comm.freeHostQuotaPerWeek) {
+          throw new CommunitySurveyError(
+            429,
+            'FREE_HOST_QUOTA_REACHED',
+            `You have used all ${comm.freeHostQuotaPerWeek} free Community Survey slots this week. Boost this survey to publish immediately.`
+          );
+        }
+      }
 
-  for (let i = 0; i < validatedQuestions.length; i += 1) {
-    const q = validatedQuestions[i];
-    await db
-      .prepare(`
-        INSERT INTO internal_survey_questions (
-          id, survey_id, sort_order, question_text, question_type, answer_format, options_json, expected_answer, quality_weight
-        ) VALUES (?, ?, ?, ?, 'regular', ?, ?, NULL, 0)
-      `)
-      .run(
-        `csq_${crypto.randomUUID().slice(0, 12)}`,
+      await db
+        .prepare(`
+          INSERT INTO internal_surveys (
+            id, platform_id, scope, target_user_id, title, description,
+            reward_p, reward_xp, screenout_reward_p, screenout_reward_xp, screenout_min_pct,
+            estimated_minutes, quota, completions_count, quality_threshold,
+            is_onboarding, onboarding_profile_mapping_json, expires_at,
+            is_active, is_community, is_boosted, host_spend_p,
+            moderation_status, flag_count, created_by, created_at
+          ) VALUES (?, ?, 'platform', NULL, ?, ?, 0, ?, 0, 0, 0, ?, ?, 0, 0, 0, '{}', NULL, 1, 1, ?, ?, 'active', 0, ?, ?)
+        `)
+        .run(
+          surveyId,
+          platformId,
+          title,
+          description,
+          isBoosted ? comm.paidBoostedXp : comm.freeXp,
+          estimateMinutesFromQuestions(validatedQuestions.length),
+          parsedQuota,
+          isBoosted ? 1 : 0,
+          spendP,
+          userId,
+          nowIso
+        );
+
+      for (let i = 0; i < validatedQuestions.length; i += 1) {
+        const q = validatedQuestions[i];
+        await db
+          .prepare(`
+            INSERT INTO internal_survey_questions (
+              id, survey_id, sort_order, question_text, question_type, answer_format, options_json, expected_answer, quality_weight
+            ) VALUES (?, ?, ?, ?, 'regular', ?, ?, NULL, 0)
+          `)
+          .run(
+            `csq_${crypto.randomUUID().slice(0, 12)}`,
+            surveyId,
+            i,
+            q.questionText,
+            q.answerFormat,
+            JSON.stringify(q.options)
+          );
+      }
+    });
+  } catch (err) {
+    if (debitCommitted && spendP > 0) {
+      await executeAtomicLedgerMutation({
+        platformId,
+        userId,
+        txType: 'community_survey_boost',
+        amount: spendP,
+        referenceType: 'community_survey',
+        referenceId: surveyId,
+        idempotencyKey: `comm_boost_refund_${surveyId}`,
+        metadata: {
+          title,
+          reason: 'create_rollback',
+          boostRevenuePool: comm.boostRevenuePool,
+        },
+        skipLevelAutoGrant: true,
+      }).catch((refundErr) => {
+        console.error('[communitySurveys] boost rollback failed:', refundErr);
+      });
+    }
+    throw err;
+  }
+
+  if (debitCommitted && spendP > 0) {
+    await recordPlatformFinanceEvent({
+      platformId,
+      entryType: 'community_survey_boost',
+      category: 'other',
+      masterDeltaP: 0,
+      userDeltaP: -spendP,
+      poolDeltas: {
+        users: -spendP,
+        [comm.boostRevenuePool]: spendP,
+      },
+      userId,
+      referenceType: 'community_survey',
+      referenceId: surveyId,
+      note: `Community Survey boost fee (${title}) — Users -P${spendP} → ${comm.boostRevenuePool} +P${spendP}`,
+      idempotencyKey: `fin_comm_boost_${surveyId}`,
+      metadata: {
         surveyId,
-        i,
-        q.questionText,
-        q.answerFormat,
-        JSON.stringify(q.options)
-      );
+        boostRevenuePool: comm.boostRevenuePool,
+      },
+    });
   }
 
   await writeAuditLog({
@@ -740,6 +808,7 @@ export async function submitCommunitySurvey(params: {
   message: string;
 }> {
   const { platformId, userId, surveyId, answers } = params;
+  await assertCommunitySurveysEnabled(platformId, userId);
   const config = await getEffectiveSocialConfig(platformId);
 
   const eligibility = await evaluateSocialRewardEligibility(platformId, userId, config);
@@ -831,25 +900,47 @@ export async function submitCommunitySurvey(params: {
   const completionId = `csc_${crypto.randomUUID().slice(0, 12)}`;
 
   try {
-    await db
-      .prepare(`
-        INSERT INTO internal_survey_completions (
-          id, survey_id, platform_id, user_id, answers_json,
-          outcome, passed_checks, quality_score, reward_credited, xp_credited, created_at
-        ) VALUES (?, ?, ?, ?, ?, 'completed', 1, 100, 0, ?, ?)
-      `)
-      .run(completionId, surveyId, platformId, userId, JSON.stringify(sanitizedAnswers), awardXp, nowIso);
+    await db.transaction(async () => {
+      await db
+        .prepare(`
+          INSERT INTO internal_survey_completions (
+            id, survey_id, platform_id, user_id, answers_json,
+            outcome, passed_checks, quality_score, reward_credited, xp_credited, created_at
+          ) VALUES (?, ?, ?, ?, ?, 'completed', 1, 100, 0, ?, ?)
+        `)
+        .run(completionId, surveyId, platformId, userId, JSON.stringify(sanitizedAnswers), awardXp, nowIso);
+
+      const quotaUpdate = await db
+        .prepare(`
+          UPDATE internal_surveys
+          SET completions_count = COALESCE(completions_count, 0) + 1
+          WHERE id = ?
+            AND platform_id = ?
+            AND COALESCE(is_community, 0) = 1
+            AND is_active = 1
+            AND moderation_status = 'active'
+            AND (quota IS NULL OR COALESCE(completions_count, 0) < quota)
+        `)
+        .run(surveyId, platformId);
+
+      if (quotaUpdate.changes === 0) {
+        throw new CommunitySurveyError(
+          409,
+          'COMMUNITY_SURVEY_FULL',
+          'This Community Survey has closed or reached its response limit.'
+        );
+      }
+    });
   } catch (err: unknown) {
+    if (err instanceof CommunitySurveyError) {
+      throw err;
+    }
     const msg = err instanceof Error ? err.message : '';
     if (msg.toLowerCase().includes('unique') || msg.toLowerCase().includes('duplicate')) {
       throw new CommunitySurveyError(409, 'ALREADY_COMPLETED', 'You have already answered this Community Survey.');
     }
     throw err;
   }
-
-  await db
-    .prepare(`UPDATE internal_surveys SET completions_count = COALESCE(completions_count, 0) + 1 WHERE id = ?`)
-    .run(surveyId);
 
   if (awardXp > 0) {
     await executeAtomicLedgerMutation({
@@ -897,6 +988,18 @@ export async function flagCommunitySurvey(params: {
   details?: unknown;
 }): Promise<{ flagged: boolean; autoHidden: boolean; flagCount: number }> {
   const { platformId, userId, surveyId } = params;
+  await assertCommunitySurveysEnabled(platformId, userId);
+
+  const config = await getEffectiveSocialConfig(platformId);
+  const eligibility = await evaluateSocialRewardEligibility(platformId, userId, config);
+  if (!eligibility.eligible) {
+    throw new CommunitySurveyError(
+      403,
+      'COMMUNITY_FLAG_INELIGIBLE',
+      'Your account is currently restricted from reporting Community Surveys.'
+    );
+  }
+
   const reasonRaw = typeof params.reason === 'string' ? params.reason.trim().toLowerCase() : '';
   if (!VALID_FLAG_REASONS.has(reasonRaw as CommunitySurveyFlagReason)) {
     throw new CommunitySurveyError(400, 'INVALID_FLAG_REASON', 'Please select a valid report reason.');
@@ -905,13 +1008,21 @@ export async function flagCommunitySurvey(params: {
   const details = sanitizeText(params.details, 300);
 
   const row = (await db
-    .prepare(`SELECT id, created_by, moderation_status, title FROM internal_surveys WHERE id = ? AND platform_id = ? AND COALESCE(is_community, 0) = 1 LIMIT 1`)
+    .prepare(`SELECT id, created_by, is_active, moderation_status, title FROM internal_surveys WHERE id = ? AND platform_id = ? AND COALESCE(is_community, 0) = 1 LIMIT 1`)
     .get(surveyId, platformId)) as
-    | { id: string; created_by: string | null; moderation_status: string; title: string }
+    | { id: string; created_by: string | null; is_active: number; moderation_status: string; title: string }
     | undefined;
 
   if (!row) {
     throw new CommunitySurveyError(404, 'COMMUNITY_SURVEY_NOT_FOUND', 'Community survey not found.');
+  }
+  const currentMod = toModerationStatus(row.moderation_status);
+  if (!row.is_active || currentMod === 'hidden' || currentMod === 'removed') {
+    throw new CommunitySurveyError(
+      404,
+      'COMMUNITY_SURVEY_UNAVAILABLE',
+      'This Community Survey has already been hidden or removed.'
+    );
   }
   if (row.created_by && row.created_by === userId) {
     throw new CommunitySurveyError(400, 'CANNOT_FLAG_OWN', 'You cannot report your own survey.');
@@ -938,7 +1049,6 @@ export async function flagCommunitySurvey(params: {
     .get(surveyId)) as { cnt: number } | undefined;
   const openFlagCount = Number(countRow?.cnt ?? 0);
 
-  const config = await getEffectiveSocialConfig(platformId);
   const threshold = Math.max(1, config.communitySurveys.autoHideFlagThreshold);
   const shouldAutoHide = openFlagCount >= threshold && toModerationStatus(row.moderation_status) === 'active';
 
@@ -980,6 +1090,7 @@ export async function archiveOwnCommunitySurvey(
   userId: string,
   surveyId: string
 ): Promise<{ archived: boolean }> {
+  await assertCommunitySurveysEnabled(platformId, userId);
   const row = (await db
     .prepare(`SELECT id, created_by FROM internal_surveys WHERE id = ? AND platform_id = ? AND COALESCE(is_community, 0) = 1 LIMIT 1`)
     .get(surveyId, platformId)) as { id: string; created_by: string | null } | undefined;
