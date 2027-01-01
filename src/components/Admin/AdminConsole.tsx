@@ -1872,6 +1872,11 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
           <PerkStudio
             selectedPlatform={selectedPlatform}
             perks={perks}
+            availableDropTables={(
+              platformOverrides.social?.drops?.tables ??
+              globalSocial.drops?.tables ??
+              []
+            ).map((t) => ({ key: t.key, label: t.label }))}
             arenaEnabled={
               (platformOverrides.features?.['section.arena']?.type ??
                 globalFeatures?.['section.arena']?.type ??

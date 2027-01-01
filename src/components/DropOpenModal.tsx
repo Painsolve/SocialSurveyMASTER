@@ -347,7 +347,7 @@ export default function DropOpenModal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[120] flex items-center justify-center p-3 sm:p-5 bg-black/80 backdrop-blur-md"
+      className="fixed inset-0 z-[4600] h-[100dvh] w-screen flex items-center justify-center p-3 sm:p-5 bg-black/80 backdrop-blur-md"
       onClick={() => {
         if (stage !== 'rolling' && !isRequesting) onClose();
       }}

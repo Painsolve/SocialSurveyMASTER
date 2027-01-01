@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
   BarChart3,
@@ -104,6 +105,9 @@ export default function CommunitySurveysView({
   const maxAllowedQuestions = cBoosted
     ? (hostQuota?.maxQuestionsBoosted ?? 10)
     : (hostQuota?.maxQuestionsFree ?? 5);
+  const maxAllowedResponses = cBoosted
+    ? (hostQuota?.maxResponsesBoosted ?? 500)
+    : (hostQuota?.maxResponsesFree ?? 50);
 
   const openCreateModal = () => {
     setCreateError(null);
@@ -509,10 +513,10 @@ export default function CommunitySurveysView({
       )}
 
       {/* Create Survey Modal */}
-      {createOpen && hostQuota && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
-          <div className="bg-[#121226] border border-white/15 rounded-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden shadow-2xl">
-            <div className="flex items-center justify-between px-5 py-3.5 border-b border-white/10">
+      {createOpen && hostQuota && typeof document !== 'undefined' && createPortal(
+        <div className="fixed inset-0 z-[4600] h-[100dvh] w-screen bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5">
+          <div className="bg-[#121226] border border-white/15 rounded-2xl w-full max-w-2xl max-h-[calc(100dvh-2rem)] sm:max-h-[90vh] flex flex-col overflow-hidden shadow-2xl">
+            <div className="shrink-0 flex items-center justify-between px-5 py-3.5 border-b border-white/10">
               <h3 className="text-sm font-extrabold uppercase tracking-wider text-white">
                 Create Community Survey
               </h3>
@@ -526,7 +530,7 @@ export default function CommunitySurveysView({
               </button>
             </div>
 
-            <div className="p-5 space-y-4 overflow-y-auto">
+            <div className="flex-1 min-h-0 p-5 space-y-4 overflow-y-auto">
               {/* Free vs Boosted selector */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <button
@@ -535,6 +539,13 @@ export default function CommunitySurveysView({
                     setCBoosted(false);
                     if (cQuestions.length > hostQuota.maxQuestionsFree) {
                       setCQuestions((prev) => prev.slice(0, hostQuota.maxQuestionsFree));
+                    }
+                    if (
+                      hostQuota.maxResponsesFree > 0 &&
+                      cQuota.trim() &&
+                      Number(cQuota) > hostQuota.maxResponsesFree
+                    ) {
+                      setCQuota(String(hostQuota.maxResponsesFree));
                     }
                   }}
                   disabled={hostQuota.freeQuotaRemaining <= 0}
@@ -546,12 +557,22 @@ export default function CommunitySurveysView({
                 >
                   <div className="text-xs font-extrabold">Free Survey</div>
                   <div className="text-[0.66rem] text-gray-300 mt-0.5">
-                    {hostQuota.freeQuotaRemaining} left this week · up to {hostQuota.maxQuestionsFree} Qs · +{hostQuota.freeXp} XP
+                    {hostQuota.freeQuotaRemaining} left this week · up to {hostQuota.maxQuestionsFree} Qs ·{' '}
+                    {hostQuota.maxResponsesFree > 0 ? `max ${hostQuota.maxResponsesFree} replies` : 'unlimited replies'} · +{hostQuota.freeXp} XP
                   </div>
                 </button>
                 <button
                   type="button"
-                  onClick={() => setCBoosted(true)}
+                  onClick={() => {
+                    setCBoosted(true);
+                    if (
+                      hostQuota.maxResponsesBoosted > 0 &&
+                      cQuota.trim() &&
+                      Number(cQuota) > hostQuota.maxResponsesBoosted
+                    ) {
+                      setCQuota(String(hostQuota.maxResponsesBoosted));
+                    }
+                  }}
                   className={`p-3 rounded-xl border text-left transition-colors cursor-pointer ${
                     cBoosted
                       ? 'bg-amber-500/15 border-amber-400/50 text-white'
@@ -563,7 +584,8 @@ export default function CommunitySurveysView({
                     Boosted Survey ({hostQuota.paidHostMinSpendP.toLocaleString()} P)
                   </div>
                   <div className="text-[0.66rem] text-gray-300 mt-0.5">
-                    Featured first · up to {hostQuota.maxQuestionsBoosted} Qs · +{hostQuota.paidBoostedXp} XP
+                    Featured first · up to {hostQuota.maxQuestionsBoosted} Qs ·{' '}
+                    {hostQuota.maxResponsesBoosted > 0 ? `max ${hostQuota.maxResponsesBoosted} replies` : 'unlimited replies'} · +{hostQuota.paidBoostedXp} XP
                   </div>
                 </button>
               </div>
@@ -587,14 +609,16 @@ export default function CommunitySurveysView({
                   />
                 </label>
                 <label className="block space-y-1">
-                  <span className="text-[0.68rem] font-semibold text-gray-300">Max Replies (optional)</span>
+                  <span className="text-[0.68rem] font-semibold text-gray-300">
+                    Max Replies {maxAllowedResponses > 0 ? `(1–${maxAllowedResponses})` : '(optional)'}
+                  </span>
                   <input
                     type="number"
                     min={1}
-                    max={5000}
+                    max={maxAllowedResponses > 0 ? maxAllowedResponses : 5000}
                     value={cQuota}
                     onChange={(e) => setCQuota(e.target.value)}
-                    placeholder="Unlimited"
+                    placeholder={maxAllowedResponses > 0 ? `Default ${maxAllowedResponses}` : 'Unlimited'}
                     className="w-full bg-black/50 border border-white/10 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-[#00d4ff]/50"
                   />
                 </label>
@@ -754,11 +778,11 @@ export default function CommunitySurveysView({
               )}
             </div>
 
-            <div className="px-5 py-3.5 border-t border-white/10 flex justify-end gap-2">
+            <div className="shrink-0 px-5 py-3.5 border-t border-white/10 bg-[#121226] flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setCreateOpen(false)}
-                className="px-4 min-h-[40px] rounded-xl bg-white/5 hover:bg-white/10 text-xs font-semibold text-gray-300 cursor-pointer"
+                className="px-4 min-h-[44px] rounded-xl bg-white/5 hover:bg-white/10 text-xs font-semibold text-gray-300 cursor-pointer"
               >
                 Cancel
               </button>
@@ -766,20 +790,21 @@ export default function CommunitySurveysView({
                 type="button"
                 disabled={createBusy}
                 onClick={() => void handleCreateSubmit()}
-                className="px-5 min-h-[40px] rounded-xl bg-[#00d4ff] hover:bg-[#5ce1ff] text-black text-xs font-extrabold uppercase tracking-wider cursor-pointer disabled:opacity-50"
+                className="px-5 min-h-[44px] rounded-xl bg-[#00d4ff] hover:bg-[#5ce1ff] text-black text-xs font-extrabold uppercase tracking-wider cursor-pointer disabled:opacity-50"
               >
                 {createBusy ? 'Publishing...' : cBoosted ? `Publish (${hostQuota.paidHostMinSpendP.toLocaleString()} P)` : 'Publish Free'}
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* Answer Modal */}
-      {(detailLoading || activeDetail) && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
-          <div className="bg-[#121226] border border-white/15 rounded-2xl w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden shadow-2xl">
-            <div className="flex items-center justify-between px-5 py-3.5 border-b border-white/10">
+      {(detailLoading || activeDetail) && typeof document !== 'undefined' && createPortal(
+        <div className="fixed inset-0 z-[4600] h-[100dvh] w-screen bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5">
+          <div className="bg-[#121226] border border-white/15 rounded-2xl w-full max-w-xl max-h-[calc(100dvh-2rem)] sm:max-h-[90vh] flex flex-col overflow-hidden shadow-2xl">
+            <div className="shrink-0 flex items-center justify-between px-5 py-3.5 border-b border-white/10">
               <h3 className="text-sm font-extrabold text-white truncate pr-2">
                 {activeDetail?.title ?? 'Loading survey...'}
               </h3>
@@ -800,7 +825,7 @@ export default function CommunitySurveysView({
               <div className="p-8 text-center text-xs text-gray-400">Loading questions...</div>
             ) : (
               <>
-                <div className="p-5 space-y-4 overflow-y-auto">
+                <div className="flex-1 min-h-0 p-5 space-y-4 overflow-y-auto">
                   {activeDetail.description && (
                     <p className="text-xs text-gray-300">{activeDetail.description}</p>
                   )}
@@ -858,11 +883,11 @@ export default function CommunitySurveysView({
                   )}
                 </div>
 
-                <div className="px-5 py-3.5 border-t border-white/10 flex justify-end gap-2">
+                <div className="shrink-0 px-5 py-3.5 border-t border-white/10 bg-[#121226] flex justify-end gap-2">
                   <button
                     type="button"
                     onClick={() => setActiveDetail(null)}
-                    className="px-4 min-h-[40px] rounded-xl bg-white/5 hover:bg-white/10 text-xs font-semibold text-gray-300 cursor-pointer"
+                    className="px-4 min-h-[44px] rounded-xl bg-white/5 hover:bg-white/10 text-xs font-semibold text-gray-300 cursor-pointer"
                   >
                     Cancel
                   </button>
@@ -870,7 +895,7 @@ export default function CommunitySurveysView({
                     type="button"
                     disabled={submitBusy}
                     onClick={() => void handleAnswerSubmit()}
-                    className="px-5 min-h-[40px] rounded-xl bg-[#00ff88] hover:opacity-90 text-black text-xs font-extrabold uppercase tracking-wider cursor-pointer disabled:opacity-50"
+                    className="px-5 min-h-[44px] rounded-xl bg-[#00ff88] hover:opacity-90 text-black text-xs font-extrabold uppercase tracking-wider cursor-pointer disabled:opacity-50"
                   >
                     {submitBusy ? 'Submitting...' : 'Submit Answers'}
                   </button>
@@ -878,13 +903,14 @@ export default function CommunitySurveysView({
               </>
             )}
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* Report Modal */}
-      {flagTarget && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#121226] border border-white/15 rounded-2xl w-full max-w-md p-5 space-y-4 shadow-2xl">
+      {flagTarget && typeof document !== 'undefined' && createPortal(
+        <div className="fixed inset-0 z-[4600] h-[100dvh] w-screen bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-[#121226] border border-white/15 rounded-2xl w-full max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto p-5 space-y-4 shadow-2xl">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-extrabold text-white flex items-center gap-2">
                 <Flag size={15} className="text-amber-300" />
@@ -943,7 +969,8 @@ export default function CommunitySurveysView({
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

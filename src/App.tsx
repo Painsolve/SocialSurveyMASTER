@@ -496,11 +496,15 @@ export default function App() {
         setPerks((prev) => prev.filter((p) => p.id !== res.removedPerkId));
       }
 
-      const message = data?.value
+      const baseMessage = data?.value
         ? `Answer "${data.value}" recorded! ${RESPONSES.INCENTIVE_CLAIMED(res.creditedReward, res.creditedExp)}`
         : RESPONSES.INCENTIVE_CLAIMED(res.creditedReward, res.creditedExp);
+      const chestNote =
+        (res.grantedDropsCount ?? 0) > 0
+          ? ` + ${res.grantedDropsCount} Mystery Chest${(res.grantedDropsCount ?? 0) > 1 ? 's' : ''} (open in Account → Mystery Drops)!`
+          : '';
 
-      showNotification(message, 'success');
+      showNotification(`${baseMessage}${chestNote}`, 'success');
       if (globalPopup.isOpen) {
         setGlobalPopup({ ...globalPopup, isOpen: false });
       }

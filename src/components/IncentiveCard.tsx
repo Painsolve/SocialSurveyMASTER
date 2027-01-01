@@ -105,12 +105,19 @@ export default function IncentiveCard({ perk, onClaim }: IncentiveCardProps) {
     >
       {/* Reward Badges */}
       <div className="absolute top-3 right-3 flex flex-col gap-1 items-end">
-        <span className="bg-[#00ff88]/15 text-[#00ff88] px-2 py-1 rounded-md text-[0.65rem] font-extrabold border border-[#00ff88]/30">
-          P{perk.reward.toLocaleString()}
-        </span>
+        {perk.reward > 0 && (
+          <span className="bg-[#00ff88]/15 text-[#00ff88] px-2 py-1 rounded-md text-[0.65rem] font-extrabold border border-[#00ff88]/30">
+            P{perk.reward.toLocaleString()}
+          </span>
+        )}
         {perk.exp > 0 && (
           <span className="bg-[#00d4ff]/15 text-[#00d4ff] px-2 py-1 rounded-md text-[0.65rem] font-extrabold border border-[#00d4ff]/30">
             {perk.exp}XP
+          </span>
+        )}
+        {(perk.dropCount ?? 0) > 0 && (
+          <span className="bg-[#eb008b]/15 text-[#ff70c0] px-2 py-1 rounded-md text-[0.65rem] font-extrabold border border-[#eb008b]/30">
+            +{perk.dropCount}x Chest
           </span>
         )}
       </div>
@@ -208,7 +215,16 @@ export default function IncentiveCard({ perk, onClaim }: IncentiveCardProps) {
           onClick={() => onClaim(perk.reward, perk.exp || 0, perk.id)}
           className="w-full bg-[#00ff88]/90 text-black py-2 rounded-xl font-extrabold text-[0.7rem] transition-colors duration-200 border border-white/10"
         >
-          CLAIM P{perk.reward.toLocaleString()} {perk.exp > 0 ? `+ ${perk.exp}XP` : ''}
+          CLAIM{' '}
+          {[
+            perk.reward > 0 ? `P${perk.reward.toLocaleString()}` : '',
+            perk.exp > 0 ? `${perk.exp}XP` : '',
+            (perk.dropCount ?? 0) > 0
+              ? `${perk.dropCount} MYSTERY CHEST${(perk.dropCount ?? 0) > 1 ? 'S' : ''}`
+              : '',
+          ]
+            .filter(Boolean)
+            .join(' + ') || 'REWARD'}
         </motion.button>
       )}
 

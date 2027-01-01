@@ -566,6 +566,8 @@ const CORE_SCHEMA_SQL = `
     icon_key TEXT NOT NULL DEFAULT 'gift',
     reward INTEGER NOT NULL DEFAULT 0,
     exp INTEGER NOT NULL DEFAULT 0,
+    drop_table_key TEXT,
+    drop_count INTEGER NOT NULL DEFAULT 0,
     is_global_slot INTEGER NOT NULL DEFAULT 0,
     criteria TEXT NOT NULL DEFAULT '[]',
     options TEXT NOT NULL DEFAULT '[]',
@@ -1104,6 +1106,8 @@ const CORE_SCHEMA_SQL = `
     requested_p BIGINT NOT NULL DEFAULT 0,
     awarded_p BIGINT NOT NULL DEFAULT 0,
     awarded_xp INTEGER NOT NULL DEFAULT 0,
+    drop_table_key TEXT,
+    awarded_drop_count INTEGER NOT NULL DEFAULT 0,
     badge_key TEXT,
     capped_reasons_json TEXT NOT NULL DEFAULT '[]',
     settled_at TEXT NOT NULL,
@@ -1349,6 +1353,8 @@ export const DEFAULT_GLOBAL_CONFIG: ConfigValues = {
       autoHideFlagThreshold: 3,
       maxQuestionsFree: 5,
       maxQuestionsBoosted: 10,
+      maxResponsesFree: 50,
+      maxResponsesBoosted: 500,
     },
     activityFeed: {
       enabled: true,
@@ -1974,6 +1980,10 @@ export async function initDatabase(): Promise<void> {
     await ensureColumn('internal_surveys', 'host_notified_at', `host_notified_at TEXT`);
     await ensureColumn('platform_users', 'onboarding_completed', `onboarding_completed INTEGER NOT NULL DEFAULT 1`);
     await ensureColumn('platform_users', 'activity_feed_opt_out', `activity_feed_opt_out INTEGER NOT NULL DEFAULT 0`);
+    await ensureColumn('perk_definitions', 'drop_table_key', `drop_table_key TEXT`);
+    await ensureColumn('perk_definitions', 'drop_count', `drop_count INTEGER NOT NULL DEFAULT 0`);
+    await ensureColumn('leaderboard_podium_awards', 'drop_table_key', `drop_table_key TEXT`);
+    await ensureColumn('leaderboard_podium_awards', 'awarded_drop_count', `awarded_drop_count INTEGER NOT NULL DEFAULT 0`);
 
     await db.exec(CORE_INDEX_SQL);
     try {

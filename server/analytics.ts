@@ -8,6 +8,7 @@ import type {
   ArenaControlModeStats,
   ArenaDailyTrendPoint,
   ArenaFormatBreakdownRow,
+  CommunitySurveyAnalyticsSummary,
   GlobalAnalyticsSnapshot,
   GlobalPlatformComparisonRow,
   PlatformAnalyticsSnapshot,
@@ -1256,6 +1257,86 @@ async function buildAdminDailySeries(params: {
   });
 }
 
+async function queryCommunitySurveyAnalytics(
+  platformId?: string,
+  sinceIso?: string | null
+): Promise<CommunitySurveyAnalyticsSummary> {
+  const sWhere: string[] = [`is_community = 1`];
+  const sArgs: (string | number)[] = [];
+  if (platformId) {
+    sWhere.push(`platform_id = ?`);
+    sArgs.push(platformId);
+  }
+  const surveyAgg = (await db
+    .prepare(
+      `SELECT
+        COUNT(*) AS hosted_total,
+        COALESCE(SUM(CASE WHEN is_boosted = 0 THEN 1 ELSE 0 END), 0) AS hosted_free,
+        COALESCE(SUM(CASE WHEN is_boosted = 1 THEN 1 ELSE 0 END), 0) AS hosted_boosted,
+        COALESCE(SUM(CASE WHEN is_active = 1 AND moderation_status = 'active' THEN 1 ELSE 0 END), 0) AS active_count,
+        COALESCE(SUM(CASE WHEN moderation_status = 'flagged' OR (flag_count > 0 AND moderation_status = 'active') THEN 1 ELSE 0 END), 0) AS flagged_count,
+        COALESCE(SUM(CASE WHEN moderation_status IN ('hidden', 'removed') THEN 1 ELSE 0 END), 0) AS hidden_or_removed_count
+       FROM internal_surveys
+       WHERE ${sWhere.join(' AND ')}`
+    )
+    .get(...sArgs)) as {
+    hosted_total: number;
+    hosted_free: number;
+    hosted_boosted: number;
+    active_count: number;
+    flagged_count: number;
+    hidden_or_removed_count: number;
+  };
+
+  const rWhere: string[] = [`s.is_community = 1`];
+  const rArgs: (string | number)[] = [];
+  if (platformId) {
+    rWhere.push(`s.platform_id = ?`);
+    rArgs.push(platformId);
+  }
+  if (sinceIso) {
+    rWhere.push(`s.created_at >= ?`);
+    rArgs.push(sinceIso);
+  }
+  const spendRow = (await db
+    .prepare(
+      `SELECT COALESCE(SUM(CASE WHEN s.is_boosted = 1 THEN s.host_spend_p ELSE 0 END), 0) AS boost_spend
+       FROM internal_surveys s
+       WHERE ${rWhere.join(' AND ')}`
+    )
+    .get(...rArgs)) as { boost_spend: number };
+
+  const cWhere: string[] = [`s.is_community = 1`, `c.outcome = 'completed'`];
+  const cArgs: (string | number)[] = [];
+  if (platformId) {
+    cWhere.push(`c.platform_id = ?`);
+    cArgs.push(platformId);
+  }
+  if (sinceIso) {
+    cWhere.push(`c.created_at >= ?`);
+    cArgs.push(sinceIso);
+  }
+  const compRow = (await db
+    .prepare(
+      `SELECT COUNT(*) AS completions_in_range
+       FROM internal_survey_completions c
+       JOIN internal_surveys s ON s.id = c.survey_id
+       WHERE ${cWhere.join(' AND ')}`
+    )
+    .get(...cArgs)) as { completions_in_range: number };
+
+  return {
+    hostedTotal: Number(surveyAgg?.hosted_total ?? 0),
+    hostedFree: Number(surveyAgg?.hosted_free ?? 0),
+    hostedBoosted: Number(surveyAgg?.hosted_boosted ?? 0),
+    activeCount: Number(surveyAgg?.active_count ?? 0),
+    flaggedCount: Number(surveyAgg?.flagged_count ?? 0),
+    hiddenOrRemovedCount: Number(surveyAgg?.hidden_or_removed_count ?? 0),
+    completionsInRange: Number(compRow?.completions_in_range ?? 0),
+    boostSpendPInRange: Number(spendRow?.boost_spend ?? 0),
+  };
+}
+
 export async function getPlatformAnalyticsSnapshot(
   platformId: string,
   rawTimeframe?: unknown
@@ -1423,6 +1504,7 @@ export async function getPlatformAnalyticsSnapshot(
       pendingPayoutsP: Number(pendingRow?.pending_total ?? 0),
     },
     surveys: funnel,
+    communitySurveys: await queryCommunitySurveyAnalytics(platformId, sinceIso),
     treasury: {
       masterBalanceP: financeSnap.masterBalanceP,
       availableBalanceP: financeSnap.availableBalanceP,
@@ -1544,6 +1626,7 @@ export async function getGlobalAnalyticsSnapshot(rawTimeframe?: unknown): Promis
       pendingPayoutsP: Number(pendingRow?.pending_total ?? 0),
     },
     surveys: funnel,
+    communitySurveys: await queryCommunitySurveyAnalytics(undefined, sinceIso),
     platforms: platformRows,
     dailySeries: await buildAdminDailySeries({
       sinceIso,

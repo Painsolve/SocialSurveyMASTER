@@ -199,6 +199,13 @@ export function normalizeSocialConfig(
         1,
         50
       ),
+      maxResponsesFree: clampInt(comm?.maxResponsesFree, base.communitySurveys.maxResponsesFree, 0, 5000),
+      maxResponsesBoosted: clampInt(
+        comm?.maxResponsesBoosted,
+        base.communitySurveys.maxResponsesBoosted,
+        0,
+        5000
+      ),
     },
     activityFeed: {
       enabled: asBool(feed?.enabled, base.activityFeed.enabled),
@@ -443,11 +450,24 @@ function normalizePrizeBrackets(
       const rankTo = clampInt(obj.rankTo, rankFrom, rankFrom, 100);
       const prizeP = clampInt(obj.prizeP, 0, 0, 1_000_000);
       const prizeXp = clampInt(obj.prizeXp, 0, 0, 100_000);
+      const dropCount = clampInt(obj.dropCount, 0, 0, 5);
+      const dropTableKeyRaw =
+        typeof obj.dropTableKey === 'string' && obj.dropTableKey.trim()
+          ? obj.dropTableKey.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 48)
+          : undefined;
+      const dropTableKey = dropCount > 0 ? dropTableKeyRaw || 'default' : undefined;
       const badgeKey =
         typeof obj.badgeKey === 'string' && obj.badgeKey.trim()
           ? obj.badgeKey.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 40)
           : undefined;
-      return { rankFrom, rankTo, prizeP, prizeXp, ...(badgeKey ? { badgeKey } : {}) };
+      return {
+        rankFrom,
+        rankTo,
+        prizeP,
+        prizeXp,
+        ...(dropCount > 0 ? { dropCount, dropTableKey } : {}),
+        ...(badgeKey ? { badgeKey } : {}),
+      };
     })
     .filter((x): x is NonNullable<typeof x> => Boolean(x))
     .sort((a, b) => a.rankFrom - b.rankFrom || a.rankTo - b.rankTo)

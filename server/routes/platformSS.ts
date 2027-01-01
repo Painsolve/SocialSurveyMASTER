@@ -12,6 +12,7 @@ import { getLeaderboardSnapshot } from '../leaderboards.ts';
 import { checkAndEmitCleanSurveyMilestone } from '../activityFeed.ts';
 import { enforceActiveMaintenance } from '../maintenance.ts';
 import { checkTextAgainstBlocklist } from '../moderation.ts';
+import { grantDropChest } from '../drops.ts';
 import {
   rateLimitPlatform,
   requirePlatformClient,
@@ -254,6 +255,10 @@ platformSSRouter.post(
         now
       );
 
+      const dropCount = Math.max(0, Math.min(5, Math.floor(Number(perk.drop_count ?? 0) || 0)));
+      const dropTableKey = dropCount > 0 ? (perk.drop_table_key ? String(perk.drop_table_key) : 'default') : null;
+      let grantedDropsCount = 0;
+
       if (!tx.duplicate) {
         if (reward > 0) {
           await recordPlatformFinanceEvent({
@@ -271,12 +276,28 @@ platformSSRouter.post(
             metadata: { slug: perk.slug, optionValue: optionValue ?? null },
           });
         }
+        if (dropCount > 0 && dropTableKey) {
+          for (let c = 0; c < dropCount; c += 1) {
+            const chestRes = await grantDropChest({
+              platformId,
+              userId,
+              sourceType: 'perk_claim',
+              sourceRefId: perkId,
+              tableKey: dropTableKey,
+              idempotencyKey: `perk_drop_${platformId}_${userId}_${perkId}_${c + 1}`,
+              note: `Perk reward: ${String(perk.title)}`,
+            });
+            if (chestRes.granted && !chestRes.duplicate) {
+              grantedDropsCount += 1;
+            }
+          }
+        }
         await recordSecurityEventAndEvaluateRisk({
           req,
           platformId,
           userId,
           eventType: 'perk_claim',
-          metadata: { perkId, slug: perk.slug, reward },
+          metadata: { perkId, slug: perk.slug, reward, grantedDropsCount, dropTableKey },
         });
       }
 
@@ -284,6 +305,8 @@ platformSSRouter.post(
         removedPerkId: perkId,
         creditedReward: tx.duplicate ? 0 : reward,
         creditedExp: tx.duplicate ? 0 : exp,
+        grantedDropsCount,
+        dropTableKey: grantedDropsCount > 0 ? dropTableKey : null,
         balance: tx.balanceAfter,
         xp: tx.xpAfter,
         level: tx.levelAfter,

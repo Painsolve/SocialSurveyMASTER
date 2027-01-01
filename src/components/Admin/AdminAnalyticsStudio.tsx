@@ -500,6 +500,91 @@ export default function AdminAnalyticsStudio({
             </div>
           </div>
 
+          {/* Community Surveys Telemetry */}
+          {activeData.communitySurveys && (
+            <div className="glass-card rounded-2xl p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-extrabold uppercase tracking-wider text-white flex items-center gap-1.5">
+                    <Users size={14} className="text-[#00d4ff]" /> Community Surveys Telemetry
+                    <InfoHint
+                      label="Community Surveys Telemetry"
+                      text="Overview of member-hosted Community Surveys: total hosted vs Free/Boosted split, current moderation queue status, completions in range, and host Boost spend credited to the configured boost revenue pool."
+                    />
+                  </h3>
+                  <p className="text-xs text-gray-400 mt-0.5">
+                    Member-created survey volume, moderation health, and boost economy metrics.
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="p-3.5 rounded-xl bg-black/40 border border-white/10 space-y-1">
+                  <div className="flex items-center justify-between text-[0.65rem] uppercase tracking-wider text-gray-400 font-bold">
+                    <span>Hosted Surveys</span>
+                    <InfoHint
+                      label="Hosted Surveys"
+                      text="All-time member-created Community Surveys split between Free weekly quota slots and Paid Boosted slots."
+                    />
+                  </div>
+                  <div className="text-xl font-black font-mono tabular-nums text-white">
+                    {activeData.communitySurveys.hostedTotal.toLocaleString()}
+                  </div>
+                  <div className="text-[0.7rem] font-mono tabular-nums text-gray-400">
+                    <span className="text-gray-200">{activeData.communitySurveys.hostedFree}</span> Free &middot;{' '}
+                    <span className="text-[#b500ff] font-semibold">{activeData.communitySurveys.hostedBoosted}</span> Boosted
+                  </div>
+                </div>
+
+                <div className="p-3.5 rounded-xl bg-black/40 border border-white/10 space-y-1">
+                  <div className="flex items-center justify-between text-[0.65rem] uppercase tracking-wider text-gray-400 font-bold">
+                    <span>Moderation Health</span>
+                    <InfoHint
+                      label="Moderation Health"
+                      text="Live Community Survey statuses: Active (live to members), Flagged (awaiting staff review), and Hidden/Removed by staff or auto-hide threshold."
+                    />
+                  </div>
+                  <div className="text-xl font-black font-mono tabular-nums text-[#00ff88]">
+                    {activeData.communitySurveys.activeCount.toLocaleString()}{' '}
+                    <span className="text-xs font-bold text-gray-300">Active</span>
+                  </div>
+                  <div className="text-[0.7rem] font-mono tabular-nums text-gray-400">
+                    <span className="text-amber-300">{activeData.communitySurveys.flaggedCount}</span> Flagged &middot;{' '}
+                    <span className="text-red-300">{activeData.communitySurveys.hiddenOrRemovedCount}</span> Hidden/Removed
+                  </div>
+                </div>
+
+                <div className="p-3.5 rounded-xl bg-black/40 border border-white/10 space-y-1">
+                  <div className="flex items-center justify-between text-[0.65rem] uppercase tracking-wider text-gray-400 font-bold">
+                    <span>Completions (Range)</span>
+                    <InfoHint
+                      label="Member Completions"
+                      text="Total Community Survey responses submitted within the selected timeframe."
+                    />
+                  </div>
+                  <div className="text-xl font-black font-mono tabular-nums text-[#00d4ff]">
+                    {activeData.communitySurveys.completionsInRange.toLocaleString()}
+                  </div>
+                  <div className="text-[0.7rem] text-gray-400">Submitted responses in window</div>
+                </div>
+
+                <div className="p-3.5 rounded-xl bg-black/40 border border-white/10 space-y-1">
+                  <div className="flex items-center justify-between text-[0.65rem] uppercase tracking-wider text-gray-400 font-bold">
+                    <span>Host Boost Spend (Range)</span>
+                    <InfoHint
+                      label="Host Boost Revenue"
+                      text="Total P spent by hosts upgrading Community Surveys to Boosted visibility & higher caps during the selected timeframe."
+                    />
+                  </div>
+                  <div className="text-xl font-black font-mono tabular-nums text-[#eb008b]">
+                    {formatP(activeData.communitySurveys.boostSpendPInRange, sym)}
+                  </div>
+                  <div className="text-[0.7rem] text-gray-400">Paid P boost fees collected</div>
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Daily Trend Chart */}
           <div className="glass-card rounded-2xl p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">

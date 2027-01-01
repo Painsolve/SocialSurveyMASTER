@@ -11,6 +11,7 @@ import {
   type NetCleanUserMetrics,
 } from './socialGuardrails.ts';
 import { emitActivityFeedEvent } from './activityFeed.ts';
+import { grantDropChest } from './drops.ts';
 import type {
   LeaderboardEntryDto,
   LeaderboardPeriod,
@@ -156,7 +157,7 @@ async function fetchLatestSettledWinners(
     .prepare(`
       SELECT
         rank, user_id, username, net_earnings_p, net_surveys_completed,
-        awarded_p, awarded_xp, badge_key, capped_reasons_json,
+        awarded_p, awarded_xp, drop_table_key, awarded_drop_count, badge_key, capped_reasons_json,
         window_start_iso, window_end_iso, settled_at
       FROM leaderboard_podium_awards
       WHERE settlement_id = ?
@@ -179,6 +180,8 @@ async function fetchLatestSettledWinners(
       netSurveysCompleted: Number(r.net_surveys_completed ?? 0),
       awardedP: Number(r.awarded_p ?? 0),
       awardedXp: Number(r.awarded_xp ?? 0),
+      dropTableKey: r.drop_table_key ? String(r.drop_table_key) : null,
+      awardedDropCount: Number(r.awarded_drop_count ?? 0),
       badgeKey: r.badge_key ? String(r.badge_key) : null,
       cappedReasons: Array.isArray(cappedReasons) ? cappedReasons : [],
       windowStartIso: String(r.window_start_iso),
@@ -234,7 +237,7 @@ export async function settleClosedLeaderboardWindow(params: {
     const existingAwards = (await db
       .prepare(`
         SELECT rank, user_id, username, net_earnings_p, net_surveys_completed,
-               awarded_p, awarded_xp, badge_key, capped_reasons_json,
+               awarded_p, awarded_xp, drop_table_key, awarded_drop_count, badge_key, capped_reasons_json,
                window_start_iso, window_end_iso, settled_at
         FROM leaderboard_podium_awards
         WHERE settlement_id = ?
@@ -258,6 +261,8 @@ export async function settleClosedLeaderboardWindow(params: {
         netSurveysCompleted: Number(r.net_surveys_completed ?? 0),
         awardedP: Number(r.awarded_p ?? 0),
         awardedXp: Number(r.awarded_xp ?? 0),
+        dropTableKey: r.drop_table_key ? String(r.drop_table_key) : null,
+        awardedDropCount: Number(r.awarded_drop_count ?? 0),
         badgeKey: r.badge_key ? String(r.badge_key) : null,
         cappedReasons: (() => {
           try {
@@ -347,6 +352,8 @@ export async function settleClosedLeaderboardWindow(params: {
       const candidate = qualified[idx];
       const requestedP = Math.max(0, Math.floor(bracket.prizeP));
       const awardedXp = Math.max(0, Math.floor(bracket.prizeXp));
+      const dropCount = Math.max(0, Math.min(5, Math.floor(bracket.dropCount ?? 0)));
+      const dropTableKey = dropCount > 0 ? bracket.dropTableKey || 'default' : null;
 
       let awardedP = 0;
       let cappedReasons: string[] = [];
@@ -364,7 +371,7 @@ export async function settleClosedLeaderboardWindow(params: {
         cappedReasons = capCheck.cappedReasons;
       }
 
-      if (awardedP > 0 || awardedXp > 0 || bracket.badgeKey) {
+      if (awardedP > 0 || awardedXp > 0 || dropCount > 0 || bracket.badgeKey) {
         const idempKey = `lb_${platformId}_${period}_${windowStartIso}_r${rank}_${candidate.userId}`;
         if (awardedP > 0 || awardedXp > 0) {
           const tx = await executeAtomicLedgerMutation({
@@ -414,14 +421,33 @@ export async function settleClosedLeaderboardWindow(params: {
           }
         }
 
+        let awardedDropCount = 0;
+        if (dropCount > 0 && dropTableKey) {
+          for (let c = 0; c < dropCount; c += 1) {
+            const chestRes = await grantDropChest({
+              platformId,
+              userId: candidate.userId,
+              sourceType: 'leaderboard_podium',
+              sourceRefId: settlementId,
+              tableKey: dropTableKey,
+              idempotencyKey: `lb_drop_${platformId}_${period}_${windowStartIso}_r${rank}_${candidate.userId}_${c + 1}`,
+              note: `${period.toUpperCase()} leaderboard #${rank} prize`,
+              configOverride: config,
+            });
+            if (chestRes.granted && !chestRes.duplicate) {
+              awardedDropCount += 1;
+            }
+          }
+        }
+
         await db
           .prepare(`
             INSERT INTO leaderboard_podium_awards (
               id, settlement_id, platform_id, period, window_start_iso, window_end_iso,
               rank, user_id, username, net_earnings_p, net_surveys_completed,
-              requested_p, awarded_p, awarded_xp, badge_key, capped_reasons_json, settled_at
+              requested_p, awarded_p, awarded_xp, drop_table_key, awarded_drop_count, badge_key, capped_reasons_json, settled_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT (platform_id, period, window_start_iso, user_id) DO NOTHING
           `)
           .run(
@@ -439,6 +465,8 @@ export async function settleClosedLeaderboardWindow(params: {
             requestedP,
             awardedP,
             awardedXp,
+            awardedDropCount > 0 ? dropTableKey : null,
+            awardedDropCount,
             bracket.badgeKey ?? null,
             JSON.stringify(cappedReasons),
             settledAt
@@ -457,6 +485,7 @@ export async function settleClosedLeaderboardWindow(params: {
               period,
               rank,
               badgeKey: bracket.badgeKey ?? null,
+              awardedDropCount,
             },
             dedupeKey: `lb_podium_${platformId}_${period}_${windowStartIso}_${candidate.userId}`,
             configOverride: config,
@@ -474,6 +503,8 @@ export async function settleClosedLeaderboardWindow(params: {
           netSurveysCompleted: candidate.netSurveysCompleted,
           awardedP,
           awardedXp,
+          dropTableKey: awardedDropCount > 0 ? dropTableKey : null,
+          awardedDropCount,
           badgeKey: bracket.badgeKey ?? null,
           cappedReasons,
           windowStartIso,
@@ -614,6 +645,9 @@ export async function getLeaderboardSnapshot(params: {
             prizePreview: {
               prizeP: bracket.prizeP,
               prizeXp: bracket.prizeXp,
+              ...(bracket.dropCount && bracket.dropCount > 0
+                ? { dropCount: bracket.dropCount, dropTableKey: bracket.dropTableKey || 'default' }
+                : {}),
               ...(bracket.badgeKey ? { badgeKey: bracket.badgeKey } : {}),
             },
           }

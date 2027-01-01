@@ -200,6 +200,8 @@ export async function getHostQuotaForUser(
     boostRevenuePool: comm.boostRevenuePool,
     maxQuestionsFree: comm.maxQuestionsFree,
     maxQuestionsBoosted: comm.maxQuestionsBoosted,
+    maxResponsesFree: comm.maxResponsesFree,
+    maxResponsesBoosted: comm.maxResponsesBoosted,
     freeXp: comm.freeXp,
     paidBoostedXp: comm.paidBoostedXp,
     blockExternalUrls: comm.blockExternalUrls,
@@ -555,13 +557,22 @@ export async function createCommunitySurvey(params: {
   }
   const description = sanitizeText(params.description, 400);
 
-  let parsedQuota: number | null = null;
+  const maxRepliesCap = isBoosted ? comm.maxResponsesBoosted : comm.maxResponsesFree;
+  let parsedQuota: number | null = maxRepliesCap > 0 ? maxRepliesCap : null;
   if (params.quota !== undefined && params.quota !== null && params.quota !== '') {
     const qNum = Number(params.quota);
     if (!Number.isFinite(qNum) || qNum < 1 || qNum > 5000) {
       throw new CommunitySurveyError(400, 'INVALID_QUOTA', 'Response limit must be between 1 and 5000.');
     }
-    parsedQuota = Math.floor(qNum);
+    const floored = Math.floor(qNum);
+    if (maxRepliesCap > 0 && floored > maxRepliesCap) {
+      throw new CommunitySurveyError(
+        400,
+        'INVALID_QUOTA',
+        `${isBoosted ? 'Boosted' : 'Free'} Community Surveys support up to ${maxRepliesCap} responses.`
+      );
+    }
+    parsedQuota = floored;
   }
 
   if (!Array.isArray(params.questions) || params.questions.length === 0) {

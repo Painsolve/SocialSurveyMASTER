@@ -2205,6 +2205,8 @@ coreAdminRouter.get(
             iconKey: String(r.icon_key),
             reward: Number(r.reward),
             exp: Number(r.exp),
+            dropTableKey: r.drop_table_key ? String(r.drop_table_key) : null,
+            dropCount: Number(r.drop_count ?? 0),
             isGlobalSlot: Boolean(r.is_global_slot),
             criteria: Array.isArray(parsedCriteria) ? parsedCriteria : [],
             loyaltyConfig: isLoyalty && !Array.isArray(parsedCriteria) ? parsedCriteria : undefined,
@@ -2247,9 +2249,10 @@ coreAdminRouter.post(
         await db.prepare(`
           INSERT INTO perk_definitions (
             id, platform_id, slug, type, title, description, icon_key, reward, exp,
-            is_global_slot, criteria, options, eligibility_rules, starts_at, expires_at, is_active, created_at
+            drop_table_key, drop_count, is_global_slot, criteria, options, eligibility_rules,
+            starts_at, expires_at, is_active, created_at
           )
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `).run(
           id,
           platformId,
@@ -2260,6 +2263,8 @@ coreAdminRouter.post(
           d.iconKey,
           d.reward,
           d.exp,
+          d.dropTableKey,
+          d.dropCount,
           d.isGlobalSlot ? 1 : 0,
           JSON.stringify(d.criteria),
           JSON.stringify(d.options),
@@ -2280,7 +2285,15 @@ coreAdminRouter.post(
         action: 'perk.create',
         targetType: 'perk_definition',
         targetId: id,
-        diff: { slug: safeSlug, type: d.type, title: d.title, reward: d.reward, exp: d.exp },
+        diff: {
+          slug: safeSlug,
+          type: d.type,
+          title: d.title,
+          reward: d.reward,
+          exp: d.exp,
+          dropTableKey: d.dropTableKey,
+          dropCount: d.dropCount,
+        },
       });
 
       return sendOk(res, req, { id, slug: safeSlug }, 201);
@@ -2313,7 +2326,8 @@ coreAdminRouter.patch(
       const d = validation.data;
       await db.prepare(`
         UPDATE perk_definitions
-        SET type = ?, title = ?, description = ?, icon_key = ?, reward = ?, exp = ?, is_global_slot = ?,
+        SET type = ?, title = ?, description = ?, icon_key = ?, reward = ?, exp = ?,
+            drop_table_key = ?, drop_count = ?, is_global_slot = ?,
             criteria = ?, options = ?, eligibility_rules = ?, starts_at = ?, expires_at = ?, is_active = ?
         WHERE platform_id = ? AND id = ?
       `).run(
@@ -2323,6 +2337,8 @@ coreAdminRouter.patch(
         d.iconKey,
         d.reward,
         d.exp,
+        d.dropTableKey,
+        d.dropCount,
         d.isGlobalSlot ? 1 : 0,
         JSON.stringify(d.criteria),
         JSON.stringify(d.options),

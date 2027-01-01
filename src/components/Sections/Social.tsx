@@ -72,10 +72,18 @@ function formatBracketRange(rankFrom: number, rankTo: number): string {
   return `#${rankFrom}–#${rankTo}`;
 }
 
-function formatPrizeSummary(prizeP: number, prizeXp: number, badgeKey?: string | null): string[] {
+function formatPrizeSummary(
+  prizeP: number,
+  prizeXp: number,
+  badgeKey?: string | null,
+  dropCount?: number | null
+): string[] {
   const parts: string[] = [];
   if (prizeP > 0) parts.push(`P${prizeP.toLocaleString()}`);
   if (prizeXp > 0) parts.push(`+${prizeXp.toLocaleString()} XP`);
+  if ((dropCount ?? 0) > 0) {
+    parts.push(`${dropCount}x Chest${(dropCount ?? 0) > 1 ? 's' : ''}`);
+  }
   if (badgeKey) parts.push(formatBadgeLabel(badgeKey));
   return parts;
 }
@@ -419,7 +427,12 @@ export default function Social({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
                   {topWinnerPrizes.map((bracket) => {
-                    const summary = formatPrizeSummary(bracket.prizeP, bracket.prizeXp, bracket.badgeKey);
+                    const summary = formatPrizeSummary(
+                      bracket.prizeP,
+                      bracket.prizeXp,
+                      bracket.badgeKey,
+                      bracket.dropCount
+                    );
                     return (
                       <div
                         key={`${bracket.rankFrom}-${bracket.rankTo}`}
@@ -438,7 +451,9 @@ export default function Social({
                                     ? 'bg-[#00ff88]/15 text-[#00ff88]'
                                     : part.startsWith('+')
                                       ? 'bg-[#eb008b]/15 text-[#ff70c0]'
-                                      : 'bg-amber-400/15 text-amber-200'
+                                      : part.includes('Chest')
+                                        ? 'bg-[#b500ff]/20 text-[#e09bff]'
+                                        : 'bg-amber-400/15 text-amber-200'
                                 }`}
                               >
                                 {part}
@@ -485,6 +500,11 @@ export default function Social({
                           ]
                             .filter(Boolean)
                             .join(' · ')}
+                        </span>
+                      )}
+                      {(winner.awardedDropCount ?? 0) > 0 && (
+                        <span className="px-1.5 py-0.5 rounded bg-[#b500ff]/20 text-[#e09bff] text-[0.6rem] font-semibold tabular-nums">
+                          +{winner.awardedDropCount}x Chest{(winner.awardedDropCount ?? 0) > 1 ? 's' : ''}
                         </span>
                       )}
                       {winner.badgeKey && (
@@ -555,7 +575,8 @@ export default function Social({
                             ? formatPrizeSummary(
                                 entry.prizePreview.prizeP,
                                 entry.prizePreview.prizeXp,
-                                entry.prizePreview.badgeKey
+                                entry.prizePreview.badgeKey,
+                                entry.prizePreview.dropCount
                               )
                             : [];
                           return (
@@ -603,7 +624,9 @@ export default function Social({
                                               ? 'bg-[#00ff88]/15 text-[#00ff88]'
                                               : tag.startsWith('+')
                                                 ? 'bg-[#eb008b]/15 text-[#ff70c0]'
-                                                : 'bg-amber-400/15 text-amber-200'
+                                                : tag.includes('Chest')
+                                                  ? 'bg-[#b500ff]/20 text-[#e09bff]'
+                                                  : 'bg-amber-400/15 text-amber-200'
                                           }`}
                                         >
                                           {tag}

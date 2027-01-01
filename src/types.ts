@@ -95,6 +95,8 @@ export interface Perk {
   description: string;
   reward: number;
   exp: number;
+  dropTableKey?: string | null;
+  dropCount?: number;
   icon?: LucideIcon;
   iconKey?: string;
   isClaimable?: boolean;
@@ -122,6 +124,8 @@ export interface AdminPerk {
   iconKey: PerkIconKey;
   reward: number;
   exp: number;
+  dropTableKey?: string | null;
+  dropCount?: number;
   isGlobalSlot: boolean;
   criteria: Array<{
     type: 'money' | 'time' | 'action' | 'count';
@@ -229,6 +233,8 @@ export interface SocialCommunitySurveyConfig {
   autoHideFlagThreshold: number;
   maxQuestionsFree: number;
   maxQuestionsBoosted: number;
+  maxResponsesFree: number;
+  maxResponsesBoosted: number;
 }
 
 export type CommunitySurveyModerationStatus = 'active' | 'flagged' | 'hidden' | 'removed';
@@ -252,6 +258,8 @@ export interface CommunitySurveyHostQuota {
   boostRevenuePool: 'perks' | 'reserve' | 'surveys';
   maxQuestionsFree: number;
   maxQuestionsBoosted: number;
+  maxResponsesFree: number;
+  maxResponsesBoosted: number;
   freeXp: number;
   paidBoostedXp: number;
   blockExternalUrls: boolean;
@@ -403,6 +411,8 @@ export interface LeaderboardPrizeBracket {
   rankTo: number;
   prizeP: number;
   prizeXp: number;
+  dropTableKey?: string;
+  dropCount?: number;
   badgeKey?: string;
 }
 
@@ -621,6 +631,8 @@ export interface LeaderboardPodiumAward {
   netSurveysCompleted: number;
   awardedP: number;
   awardedXp: number;
+  dropTableKey?: string | null;
+  awardedDropCount?: number;
   badgeKey: string | null;
   cappedReasons: string[];
   windowStartIso: string;
@@ -672,6 +684,8 @@ export interface TieredLeaderboardResponse {
     prizePreview?: {
       prizeP: number;
       prizeXp: number;
+      dropTableKey?: string;
+      dropCount?: number;
       badgeKey?: string;
     };
   }>;
@@ -1580,6 +1594,17 @@ export interface PlatformSurveyBreakdownRow {
   isActive: boolean;
 }
 
+export interface CommunitySurveyAnalyticsSummary {
+  hostedTotal: number;
+  hostedFree: number;
+  hostedBoosted: number;
+  activeCount: number;
+  flaggedCount: number;
+  hiddenOrRemovedCount: number;
+  completionsInRange: number;
+  boostSpendPInRange: number;
+}
+
 export interface PlatformAnalyticsSnapshot {
   platformId: string;
   platformName: string;
@@ -1601,6 +1626,7 @@ export interface PlatformAnalyticsSnapshot {
     pendingPayoutsP: number;
   };
   surveys: SurveyFunnelStats;
+  communitySurveys?: CommunitySurveyAnalyticsSummary;
   treasury: {
     masterBalanceP: number;
     availableBalanceP: number;
@@ -1653,6 +1679,7 @@ export interface GlobalAnalyticsSnapshot {
     pendingPayoutsP: number;
   };
   surveys: SurveyFunnelStats;
+  communitySurveys?: CommunitySurveyAnalyticsSummary;
   platforms: GlobalPlatformComparisonRow[];
   dailySeries: AdminAnalyticsDailyPoint[];
   arena: ArenaAnalyticsSlot;

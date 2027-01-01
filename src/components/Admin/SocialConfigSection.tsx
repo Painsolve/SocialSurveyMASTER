@@ -95,6 +95,8 @@ export const DEFAULT_SOCIAL_ECONOMY_CONFIG: SocialEconomyConfig = {
     autoHideFlagThreshold: 3,
     maxQuestionsFree: 5,
     maxQuestionsBoosted: 10,
+    maxResponsesFree: 50,
+    maxResponsesBoosted: 500,
   },
   activityFeed: {
     enabled: true,
@@ -910,6 +912,22 @@ export default function SocialConfigSection({
                     (v) => patchSection('communitySurveys', { maxQuestionsBoosted: v }),
                     'Maximum number of questions allowed in a paid/boosted Community Survey (default: 10, safe range: 1–50). Rewards paying hosts with extra question slots.'
                   )}
+                  {numberField(
+                    'Max Replies (Free)',
+                    communitySurveys.maxResponsesFree ?? 50,
+                    0,
+                    5000,
+                    (v) => patchSection('communitySurveys', { maxResponsesFree: v }),
+                    'Maximum responses accepted for a free user-hosted Community Survey (default: 50, safe range: 0–5000; 0 = Unlimited). Blank limits auto-default to this cap.'
+                  )}
+                  {numberField(
+                    'Max Replies (Boosted)',
+                    communitySurveys.maxResponsesBoosted ?? 500,
+                    0,
+                    5000,
+                    (v) => patchSection('communitySurveys', { maxResponsesBoosted: v }),
+                    'Maximum responses accepted for a paid/boosted Community Survey (default: 500, safe range: 0–5000; 0 = Unlimited). Gives boosted surveys higher reach.'
+                  )}
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
                   {toggleField(
@@ -1366,7 +1384,7 @@ export default function SocialConfigSection({
                               No podium places configured — click Add Place to set rewards.
                             </p>
                           ) : (
-                            <div className="space-y-1.5">
+                            <div className="space-y-2">
                               <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,1.1fr)_minmax(0,1.4fr)_auto] gap-1 text-[0.52rem] uppercase font-bold text-gray-500 px-0.5">
                                 <span>From</span>
                                 <span>To</span>
@@ -1375,98 +1393,153 @@ export default function SocialConfigSection({
                                 <span>Badge</span>
                                 <span className="w-6" aria-hidden="true" />
                               </div>
-                              {pCfg.prizes.map((br, idx) => (
-                                <div
-                                  key={`${pKey}-${idx}`}
-                                  className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,1.1fr)_minmax(0,1.4fr)_auto] gap-1 items-center"
-                                >
-                                  <input
-                                    type="number"
-                                    min={1}
-                                    max={100}
-                                    value={br.rankFrom}
-                                    aria-label={`${pKey} bracket ${idx + 1} from rank`}
-                                    onChange={(e) => {
-                                      const nextFrom = parseIntClamped(e.target.value, br.rankFrom, 1, 100);
-                                      const nextTo = Math.max(nextFrom, br.rankTo);
-                                      const next = [...pCfg.prizes];
-                                      next[idx] = { ...br, rankFrom: nextFrom, rankTo: nextTo };
-                                      patchLeaderboardPeriod(pKey, { prizes: next });
-                                    }}
-                                    title="From rank (1–100)"
-                                    className="w-full bg-black/50 border border-white/10 rounded px-1 py-1 text-[0.65rem] text-white tabular-nums outline-none"
-                                  />
-                                  <input
-                                    type="number"
-                                    min={br.rankFrom}
-                                    max={100}
-                                    value={br.rankTo}
-                                    aria-label={`${pKey} bracket ${idx + 1} to rank`}
-                                    onChange={(e) => {
-                                      const nextTo = parseIntClamped(e.target.value, br.rankTo, br.rankFrom, 100);
-                                      const next = [...pCfg.prizes];
-                                      next[idx] = { ...br, rankTo: nextTo };
-                                      patchLeaderboardPeriod(pKey, { prizes: next });
-                                    }}
-                                    title="To rank (must be ≥ From rank)"
-                                    className="w-full bg-black/50 border border-white/10 rounded px-1 py-1 text-[0.65rem] text-white tabular-nums outline-none"
-                                  />
-                                  <input
-                                    type="number"
-                                    min={0}
-                                    max={1000000}
-                                    value={br.prizeP}
-                                    aria-label={`${pKey} bracket ${idx + 1} prize P`}
-                                    onChange={(e) => {
-                                      const next = [...pCfg.prizes];
-                                      next[idx] = { ...br, prizeP: parseIntClamped(e.target.value, br.prizeP, 0, 1000000) };
-                                      patchLeaderboardPeriod(pKey, { prizes: next });
-                                    }}
-                                    title="Prize P"
-                                    className="w-full bg-black/50 border border-white/10 rounded px-1 py-1 text-[0.65rem] text-white tabular-nums outline-none"
-                                  />
-                                  <input
-                                    type="number"
-                                    min={0}
-                                    max={100000}
-                                    value={br.prizeXp}
-                                    aria-label={`${pKey} bracket ${idx + 1} prize XP`}
-                                    onChange={(e) => {
-                                      const next = [...pCfg.prizes];
-                                      next[idx] = { ...br, prizeXp: parseIntClamped(e.target.value, br.prizeXp, 0, 100000) };
-                                      patchLeaderboardPeriod(pKey, { prizes: next });
-                                    }}
-                                    title="Prize XP"
-                                    className="w-full bg-black/50 border border-white/10 rounded px-1 py-1 text-[0.65rem] text-white tabular-nums outline-none"
-                                  />
-                                  <input
-                                    type="text"
-                                    value={br.badgeKey ?? ''}
-                                    placeholder="badge"
-                                    aria-label={`${pKey} bracket ${idx + 1} badge key`}
-                                    onChange={(e) => {
-                                      const next = [...pCfg.prizes];
-                                      const v = e.target.value.trim();
-                                      next[idx] = { ...br, ...(v ? { badgeKey: v } : { badgeKey: undefined }) };
-                                      patchLeaderboardPeriod(pKey, { prizes: next });
-                                    }}
-                                    title="Badge key"
-                                    className="w-full bg-black/50 border border-white/10 rounded px-1 py-1 text-[0.65rem] text-gray-200 outline-none"
-                                  />
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      const next = pCfg.prizes.filter((_, i) => i !== idx);
-                                      patchLeaderboardPeriod(pKey, { prizes: next });
-                                    }}
-                                    aria-label={`Remove ${pKey} rank ${br.rankFrom}${br.rankTo > br.rankFrom ? `-${br.rankTo}` : ''}`}
-                                    title="Remove bracket"
-                                    className="w-6 h-6 inline-flex items-center justify-center rounded text-gray-400 hover:text-[#eb008b] hover:bg-[#eb008b]/15 transition-colors shrink-0"
+                              {pCfg.prizes.map((br, idx) => {
+                                const chestTables =
+                                  drops.tables && drops.tables.length > 0
+                                    ? drops.tables
+                                    : [{ key: 'default', label: 'Mystery Chest' }];
+                                const chestQty = Math.max(0, Math.min(5, br.dropCount ?? 0));
+                                return (
+                                  <div
+                                    key={`${pKey}-${idx}`}
+                                    className="space-y-1 bg-black/25 rounded-lg p-1.5 border border-white/5"
                                   >
-                                    <Trash2 size={12} />
-                                  </button>
-                                </div>
-                              ))}
+                                    <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,1.1fr)_minmax(0,1.4fr)_auto] gap-1 items-center">
+                                      <input
+                                        type="number"
+                                        min={1}
+                                        max={100}
+                                        value={br.rankFrom}
+                                        aria-label={`${pKey} bracket ${idx + 1} from rank`}
+                                        onChange={(e) => {
+                                          const nextFrom = parseIntClamped(e.target.value, br.rankFrom, 1, 100);
+                                          const nextTo = Math.max(nextFrom, br.rankTo);
+                                          const next = [...pCfg.prizes];
+                                          next[idx] = { ...br, rankFrom: nextFrom, rankTo: nextTo };
+                                          patchLeaderboardPeriod(pKey, { prizes: next });
+                                        }}
+                                        title="From rank (1–100)"
+                                        className="w-full bg-black/50 border border-white/10 rounded px-1 py-1 text-[0.65rem] text-white tabular-nums outline-none"
+                                      />
+                                      <input
+                                        type="number"
+                                        min={br.rankFrom}
+                                        max={100}
+                                        value={br.rankTo}
+                                        aria-label={`${pKey} bracket ${idx + 1} to rank`}
+                                        onChange={(e) => {
+                                          const nextTo = parseIntClamped(e.target.value, br.rankTo, br.rankFrom, 100);
+                                          const next = [...pCfg.prizes];
+                                          next[idx] = { ...br, rankTo: nextTo };
+                                          patchLeaderboardPeriod(pKey, { prizes: next });
+                                        }}
+                                        title="To rank (must be ≥ From rank)"
+                                        className="w-full bg-black/50 border border-white/10 rounded px-1 py-1 text-[0.65rem] text-white tabular-nums outline-none"
+                                      />
+                                      <input
+                                        type="number"
+                                        min={0}
+                                        max={1000000}
+                                        value={br.prizeP}
+                                        aria-label={`${pKey} bracket ${idx + 1} prize P`}
+                                        onChange={(e) => {
+                                          const next = [...pCfg.prizes];
+                                          next[idx] = { ...br, prizeP: parseIntClamped(e.target.value, br.prizeP, 0, 1000000) };
+                                          patchLeaderboardPeriod(pKey, { prizes: next });
+                                        }}
+                                        title="Prize P"
+                                        className="w-full bg-black/50 border border-white/10 rounded px-1 py-1 text-[0.65rem] text-white tabular-nums outline-none"
+                                      />
+                                      <input
+                                        type="number"
+                                        min={0}
+                                        max={100000}
+                                        value={br.prizeXp}
+                                        aria-label={`${pKey} bracket ${idx + 1} prize XP`}
+                                        onChange={(e) => {
+                                          const next = [...pCfg.prizes];
+                                          next[idx] = { ...br, prizeXp: parseIntClamped(e.target.value, br.prizeXp, 0, 100000) };
+                                          patchLeaderboardPeriod(pKey, { prizes: next });
+                                        }}
+                                        title="Prize XP"
+                                        className="w-full bg-black/50 border border-white/10 rounded px-1 py-1 text-[0.65rem] text-white tabular-nums outline-none"
+                                      />
+                                      <input
+                                        type="text"
+                                        value={br.badgeKey ?? ''}
+                                        placeholder="badge"
+                                        aria-label={`${pKey} bracket ${idx + 1} badge key`}
+                                        onChange={(e) => {
+                                          const next = [...pCfg.prizes];
+                                          const v = e.target.value.trim();
+                                          next[idx] = { ...br, ...(v ? { badgeKey: v } : { badgeKey: undefined }) };
+                                          patchLeaderboardPeriod(pKey, { prizes: next });
+                                        }}
+                                        title="Badge key"
+                                        className="w-full bg-black/50 border border-white/10 rounded px-1 py-1 text-[0.65rem] text-gray-200 outline-none"
+                                      />
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          const next = pCfg.prizes.filter((_, i) => i !== idx);
+                                          patchLeaderboardPeriod(pKey, { prizes: next });
+                                        }}
+                                        aria-label={`Remove ${pKey} rank ${br.rankFrom}${br.rankTo > br.rankFrom ? `-${br.rankTo}` : ''}`}
+                                        title="Remove bracket"
+                                        className="w-6 h-6 inline-flex items-center justify-center rounded text-gray-400 hover:text-[#eb008b] hover:bg-[#eb008b]/15 transition-colors shrink-0"
+                                      >
+                                        <Trash2 size={12} />
+                                      </button>
+                                    </div>
+                                    <div className="flex items-center gap-1.5 pt-0.5 text-[0.58rem] text-gray-400">
+                                      <span className="inline-flex items-center gap-0.5 font-bold uppercase text-[#ff70c0] shrink-0">
+                                        Chests
+                                        <InfoHint
+                                          label="Podium Mystery Chests"
+                                          text="Optional sealed Mystery Chests (0–5) awarded to winners in this rank bracket alongside or instead of P/XP."
+                                        />
+                                      </span>
+                                      <input
+                                        type="number"
+                                        min={0}
+                                        max={5}
+                                        value={chestQty}
+                                        aria-label={`${pKey} bracket ${idx + 1} chest count`}
+                                        onChange={(e) => {
+                                          const nextQty = parseIntClamped(e.target.value, chestQty, 0, 5);
+                                          const next = [...pCfg.prizes];
+                                          next[idx] = {
+                                            ...br,
+                                            dropCount: nextQty > 0 ? nextQty : undefined,
+                                            dropTableKey: nextQty > 0 ? br.dropTableKey || 'default' : undefined,
+                                          };
+                                          patchLeaderboardPeriod(pKey, { prizes: next });
+                                        }}
+                                        title="Mystery Chest count (0–5)"
+                                        className="w-11 bg-black/50 border border-white/10 rounded px-1.5 py-0.5 text-[0.62rem] text-white tabular-nums outline-none"
+                                      />
+                                      <select
+                                        disabled={chestQty <= 0}
+                                        value={br.dropTableKey ?? 'default'}
+                                        aria-label={`${pKey} bracket ${idx + 1} chest table`}
+                                        onChange={(e) => {
+                                          const next = [...pCfg.prizes];
+                                          next[idx] = { ...br, dropTableKey: e.target.value };
+                                          patchLeaderboardPeriod(pKey, { prizes: next });
+                                        }}
+                                        title="Chest Drop Table"
+                                        className="flex-1 min-w-0 bg-black/50 border border-white/10 rounded px-1.5 py-0.5 text-[0.62rem] text-gray-200 outline-none disabled:opacity-40"
+                                      >
+                                        {chestTables.map((t) => (
+                                          <option key={t.key} value={t.key}>
+                                            {t.label}
+                                          </option>
+                                        ))}
+                                      </select>
+                                    </div>
+                                  </div>
+                                );
+                              })}
                             </div>
                           )}
 

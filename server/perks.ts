@@ -121,6 +121,8 @@ export interface NormalizedPerkPayload {
   iconKey: PerkIconKey;
   reward: number;
   exp: number;
+  dropTableKey: string | null;
+  dropCount: number;
   isGlobalSlot: boolean;
   criteria: PerkCriterionDefinition[] | LoyaltyConfig;
   options: PerkOptionDefinition[];
@@ -159,10 +161,24 @@ export function validateAndNormalizePerkInput(
 
   const reward = rawBody.reward !== undefined ? Math.trunc(Number(rawBody.reward)) : Number(existing?.reward ?? 0);
   const exp = rawBody.exp !== undefined ? Math.trunc(Number(rawBody.exp)) : Number(existing?.exp ?? 0);
+  const rawDropCount = rawBody.dropCount !== undefined ? Math.trunc(Number(rawBody.dropCount)) : Number(existing?.drop_count ?? 0);
 
   if (!Number.isFinite(reward) || reward < 0 || !Number.isFinite(exp) || exp < 0) {
     return { error: { code: 'INVALID_PERK_REWARD', message: 'Reward and XP must be non-negative integers.' } };
   }
+  if (!Number.isFinite(rawDropCount) || rawDropCount < 0 || rawDropCount > 5) {
+    return { error: { code: 'INVALID_PERK_DROP_COUNT', message: 'Mystery Chest quantity must be between 0 and 5.' } };
+  }
+  const dropCount = rawDropCount;
+  const rawTableKey =
+    rawBody.dropTableKey !== undefined
+      ? rawBody.dropTableKey
+        ? String(rawBody.dropTableKey).trim().toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 48)
+        : ''
+      : existing?.drop_table_key
+        ? String(existing.drop_table_key).trim().toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 48)
+        : '';
+  const dropTableKey = dropCount > 0 ? rawTableKey || 'default' : null;
 
   const isGlobalSlot =
     rawBody.isGlobalSlot !== undefined ? Boolean(rawBody.isGlobalSlot) : Boolean(existing?.is_global_slot);
@@ -363,6 +379,8 @@ export function validateAndNormalizePerkInput(
       iconKey,
       reward,
       exp,
+      dropTableKey,
+      dropCount,
       isGlobalSlot,
       criteria,
       options,
@@ -740,6 +758,8 @@ export interface EvaluatedPerk {
   iconKey: string;
   reward: number;
   exp: number;
+  dropTableKey: string | null;
+  dropCount: number;
   isGlobal: boolean;
   isClaimable: boolean;
   meetsEligibility: boolean;
@@ -766,6 +786,8 @@ export async function evaluatePerkForUser(
   const eligibilityRules = JSON.parse(String(p.eligibility_rules ?? '{}')) as PerkEligibilityRules;
   const startsAt = p.starts_at ? String(p.starts_at) : null;
   const expiresAt = p.expires_at ? String(p.expires_at) : undefined;
+  const dropCount = Math.max(0, Math.min(5, Math.floor(Number(p.drop_count ?? 0) || 0)));
+  const dropTableKey = dropCount > 0 ? (p.drop_table_key ? String(p.drop_table_key) : 'default') : null;
 
   const minLevel = Number(eligibilityRules?.minLevel ?? 1);
   const meetsEligibility = user.level >= minLevel;
@@ -823,6 +845,8 @@ export async function evaluatePerkForUser(
       iconKey: String(p.icon_key),
       reward: Number(p.reward),
       exp: Number(p.exp),
+      dropTableKey,
+      dropCount,
       isGlobal: Boolean(p.is_global_slot),
       isClaimable,
       meetsEligibility,
@@ -889,6 +913,8 @@ export async function evaluatePerkForUser(
       iconKey: String(p.icon_key),
       reward: Number(p.reward),
       exp: Number(p.exp),
+      dropTableKey,
+      dropCount,
       isGlobal: Boolean(p.is_global_slot),
       isClaimable,
       meetsEligibility,
@@ -914,6 +940,8 @@ export async function evaluatePerkForUser(
     iconKey: String(p.icon_key),
     reward: Number(p.reward),
     exp: Number(p.exp),
+    dropTableKey,
+    dropCount,
     isGlobal: Boolean(p.is_global_slot),
     isClaimable,
     meetsEligibility,

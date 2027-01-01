@@ -544,6 +544,8 @@ class DataService {
     removedPerkId: string;
     creditedReward: number;
     creditedExp: number;
+    grantedDropsCount?: number;
+    dropTableKey?: string | null;
     balance: number;
     xp: number;
     level: number;
