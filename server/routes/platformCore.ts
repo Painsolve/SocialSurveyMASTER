@@ -30,6 +30,14 @@ import {
   validateAndMergeDemographics,
 } from '../profiling.ts';
 import { checkReferralOverlap, recordSecurityEventAndEvaluateRisk } from '../fraud.ts';
+import { getPublicActivityFeed } from '../activityFeed.ts';
+import {
+  activateBoostInventoryItem,
+  DropError,
+  getUserDropsSummary,
+  grantDropChest,
+  openDropGrant,
+} from '../drops.ts';
 import {
   checkInternalSurveyStep,
   getInternalSurveyDetailForUser,
@@ -179,6 +187,7 @@ async function buildUserResponse(platformId: string, userRow: Record<string, unk
     onboardingRequired,
     onboardingCompleted,
     onboardingSurveyId,
+    activityFeedOptOut: Boolean(userRow.activity_feed_opt_out ?? 0),
   };
 }
 
@@ -612,7 +621,7 @@ platformCoreRouter.patch('/v1/me', requireUserAuth, rateLimitPlatform('profile_u
   try {
     const platformId = req.platformId!;
     const userId = req.userClaims!.sub;
-    const { location, demographics } = req.body ?? {};
+    const { location, demographics, activityFeedOptOut } = req.body ?? {};
 
     const existing = (await db
       .prepare(`SELECT * FROM platform_users WHERE platform_id = ? AND id = ?`)
@@ -622,37 +631,79 @@ platformCoreRouter.patch('/v1/me', requireUserAuth, rateLimitPlatform('profile_u
       return sendError(res, req, 404, 'USER_NOT_FOUND', 'User not found.');
     }
 
-    const merged = validateAndMergeDemographics(existing.demographics, demographics ?? {});
-    if ('error' in merged) {
-      return sendError(res, req, 400, merged.error.code, merged.error.message);
+    const hasOptOutUpdate = typeof activityFeedOptOut === 'boolean';
+    const nextOptOut = hasOptOutUpdate ? (activityFeedOptOut ? 1 : 0) : Number(existing.activity_feed_opt_out ?? 0);
+    const hasProfilePayload = typeof location === 'string' || (demographics !== undefined && demographics !== null);
+
+    if (hasProfilePayload) {
+      const merged = validateAndMergeDemographics(existing.demographics, demographics ?? {});
+      if ('error' in merged) {
+        return sendError(res, req, 400, merged.error.code, merged.error.message);
+      }
+
+      await db.prepare(`
+        UPDATE platform_users
+        SET location = ?, demographics = ?, profile_completeness_pct = ?, activity_feed_opt_out = ?
+        WHERE platform_id = ? AND id = ?
+      `).run(
+        typeof location === 'string' ? location.trim() : String(existing.location ?? ''),
+        JSON.stringify(merged.data),
+        merged.completenessPct,
+        nextOptOut,
+        platformId,
+        userId
+      );
+
+      await recordSecurityEventAndEvaluateRisk({
+        req,
+        platformId,
+        userId,
+        eventType: 'profile_update',
+        profileCountryCode: merged.data.countryCode,
+        metadata: { completenessPct: merged.completenessPct },
+      });
+    } else if (hasOptOutUpdate) {
+      await db.prepare(`
+        UPDATE platform_users
+        SET activity_feed_opt_out = ?
+        WHERE platform_id = ? AND id = ?
+      `).run(nextOptOut, platformId, userId);
     }
-
-    await db.prepare(`
-      UPDATE platform_users
-      SET location = ?, demographics = ?, profile_completeness_pct = ?
-      WHERE platform_id = ? AND id = ?
-    `).run(
-      typeof location === 'string' ? location.trim() : String(existing.location ?? ''),
-      JSON.stringify(merged.data),
-      merged.completenessPct,
-      platformId,
-      userId
-    );
-
-    await recordSecurityEventAndEvaluateRisk({
-      req,
-      platformId,
-      userId,
-      eventType: 'profile_update',
-      profileCountryCode: merged.data.countryCode,
-      metadata: { completenessPct: merged.completenessPct },
-    });
 
     const updated = (await db
       .prepare(`SELECT * FROM platform_users WHERE platform_id = ? AND id = ?`)
       .get(platformId, userId)) as Record<string, unknown>;
 
     return sendOk(res, req, await buildUserResponse(platformId, updated, req.platform?.cpx_app_id ?? null));
+  } catch (err) {
+    return next(err);
+  }
+});
+
+// Public / Live Wins Activity Feed (respects display gate, delay, eligibility, and opt-out)
+platformCoreRouter.get('/v1/activity-feed', requireUserAuth, async (req: RequestWithContext, res, next) => {
+  try {
+    const platformId = req.platformId!;
+    const userId = req.userClaims!.sub;
+    const userRow = (await db
+      .prepare(`SELECT level FROM platform_users WHERE platform_id = ? AND id = ?`)
+      .get(platformId, userId)) as { level?: number } | undefined;
+
+    const resolved = await resolveConfigForUser(platformId, userId, Number(userRow?.level ?? 1));
+    const gate = resolved.effective.displaySettings['feature.activity_feed'];
+    if (gate && (gate.type === 'hidden' || gate.type === 'disabled')) {
+      return sendOk(res, req, {
+        enabled: false,
+        emptyStateMode: 'hide',
+        handleDisplayMode: 'masked',
+        delaySeconds: 0,
+        maxItems: 0,
+        items: [],
+      });
+    }
+
+    const feed = await getPublicActivityFeed(platformId, userId);
+    return sendOk(res, req, feed);
   } catch (err) {
     return next(err);
   }
@@ -809,6 +860,27 @@ platformCoreRouter.post(
         if (!inserted) continue;
 
         const resolvedVal = await resolveRewardValue(platformId, rw);
+        if (rw.type === 'drop') {
+          const chestCount = Math.max(1, Math.min(5, Math.floor(rw.amount || 1)));
+          for (let c = 0; c < chestCount; c += 1) {
+            await grantDropChest({
+              platformId,
+              userId,
+              sourceType: 'level_reward',
+              sourceRefId: `L${targetLevel}_${rw.id}`,
+              tableKey: rw.dropTableKey || 'default',
+              idempotencyKey: `lvl_drop_${platformId}_${userId}_L${targetLevel}_${rw.id}_${c + 1}`,
+              note: `Level ${targetLevel} reward: ${resolvedVal.resolvedTitle}`,
+            });
+          }
+          claimedRewards.push({
+            id: rw.id,
+            title: chestCount > 1 ? `${resolvedVal.resolvedTitle} (x${chestCount})` : resolvedVal.resolvedTitle,
+            amount: 0,
+            exp: 0,
+          });
+          continue;
+        }
         if (resolvedVal.creditAmount > 0 || resolvedVal.creditXp > 0) {
           const lvlTx = await executeAtomicLedgerMutation({
             platformId,
@@ -880,6 +952,78 @@ platformCoreRouter.post(
         milestonePass,
       });
     } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+// Mystery / Chance Reward Drops & User Inventory
+platformCoreRouter.get('/v1/drops', requireUserAuth, async (req: RequestWithContext, res, next) => {
+  try {
+    const platformId = req.platformId!;
+    const userId = req.userClaims!.sub;
+    const summary = await getUserDropsSummary(platformId, userId);
+    return sendOk(res, req, summary);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+platformCoreRouter.post(
+  '/v1/drops/:grantId/open',
+  requireUserAuth,
+  rateLimitPlatform('drop_open', 20),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const platformId = req.platformId!;
+      const userId = req.userClaims!.sub;
+      const result = await openDropGrant({
+        platformId,
+        userId,
+        grantId: req.params.grantId,
+      });
+      const updatedUserRow = (await db
+        .prepare(`SELECT * FROM platform_users WHERE platform_id = ? AND id = ?`)
+        .get(platformId, userId)) as Record<string, unknown> | undefined;
+      const userResp = updatedUserRow
+        ? await buildUserResponse(platformId, updatedUserRow, req.platform?.cpx_app_id ?? null)
+        : null;
+      const summary = await getUserDropsSummary(platformId, userId);
+      return sendOk(res, req, { ...result, user: userResp, summary });
+    } catch (err) {
+      if (err instanceof DropError) {
+        return sendError(res, req, err.status, err.code, err.message);
+      }
+      return next(err);
+    }
+  }
+);
+
+platformCoreRouter.post(
+  '/v1/drops/inventory/:itemId/activate-boost',
+  requireUserAuth,
+  rateLimitPlatform('drop_boost_activate', 15),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const platformId = req.platformId!;
+      const userId = req.userClaims!.sub;
+      const item = await activateBoostInventoryItem({
+        platformId,
+        userId,
+        itemId: req.params.itemId,
+      });
+      const updatedUserRow = (await db
+        .prepare(`SELECT * FROM platform_users WHERE platform_id = ? AND id = ?`)
+        .get(platformId, userId)) as Record<string, unknown> | undefined;
+      const userResp = updatedUserRow
+        ? await buildUserResponse(platformId, updatedUserRow, req.platform?.cpx_app_id ?? null)
+        : null;
+      const summary = await getUserDropsSummary(platformId, userId);
+      return sendOk(res, req, { item, user: userResp, summary });
+    } catch (err) {
+      if (err instanceof DropError) {
+        return sendError(res, req, err.status, err.code, err.message);
+      }
       return next(err);
     }
   }

@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { ChevronDown, ChevronRight, ShieldCheck } from 'lucide-react';
+import { ChevronDown, ChevronRight, Plus, ShieldCheck, Trash2 } from 'lucide-react';
 import type { SocialEconomyConfig, SparseSocialEconomyConfig } from '../../types';
 import InfoHint from './InfoHint';
+import DropsConfigPanel from './DropsConfigPanel';
 
 const DAY_OPTIONS = [
   { value: 0, label: 'Sunday' },
@@ -100,6 +101,9 @@ export const DEFAULT_SOCIAL_ECONOMY_CONFIG: SocialEconomyConfig = {
     includePodiumWins: true,
     includeGroupDrops: true,
     includeFriendVaults: true,
+    handleDisplayMode: 'masked',
+    emptyStateMode: 'hide',
+    includeSoloInArenaStreak: false,
   },
   eligibility: {
     disqualifyBlocked: true,
@@ -145,6 +149,89 @@ export const DEFAULT_SOCIAL_ECONOMY_CONFIG: SocialEconomyConfig = {
         ],
       },
     },
+  },
+  drops: {
+    enabled: true,
+    fundingPool: 'perks',
+    floorFallbackMode: 'pay_full_then_pause',
+    fallbackXp: 15,
+    maxDropsPerUserPerDay: 5,
+    maxDropsPerUserPerWeek: 20,
+    emitToActivityFeed: true,
+    minFeedPayoutP: 50,
+    entries: [
+      {
+        key: 'xp_small',
+        label: '+25 XP',
+        rewardType: 'bonus_xp',
+        value: 25,
+        weight: 32,
+        rarity: 'common',
+        enabled: true,
+        announceInFeed: false,
+      },
+      {
+        key: 'p_small',
+        label: 'P25 Bonus',
+        rewardType: 'bonus_p',
+        value: 25,
+        weight: 26,
+        rarity: 'common',
+        enabled: true,
+        announceInFeed: false,
+      },
+      {
+        key: 'boost_24h_10',
+        label: '+10% Boost (24h)',
+        rewardType: 'boost_24h',
+        value: 10,
+        durationHours: 24,
+        weight: 16,
+        rarity: 'uncommon',
+        enabled: true,
+        announceInFeed: true,
+      },
+      {
+        key: 'streak_shield_1',
+        label: 'Streak Shield',
+        rewardType: 'streak_shield',
+        value: 1,
+        weight: 10,
+        rarity: 'uncommon',
+        enabled: true,
+        announceInFeed: false,
+      },
+      {
+        key: 'arena_ticket_50',
+        label: 'P50 Arena Ticket',
+        rewardType: 'arena_ticket',
+        value: 50,
+        weight: 8,
+        rarity: 'rare',
+        enabled: true,
+        announceInFeed: true,
+      },
+      {
+        key: 'fee_free_voucher',
+        label: 'Fee-Free Payout Voucher',
+        rewardType: 'fee_free_payout_voucher',
+        value: 1,
+        weight: 5,
+        rarity: 'rare',
+        enabled: true,
+        announceInFeed: true,
+      },
+      {
+        key: 'p_jackpot',
+        label: 'P250 Jackpot',
+        rewardType: 'bonus_p',
+        value: 250,
+        weight: 3,
+        rarity: 'epic',
+        enabled: true,
+        announceInFeed: true,
+      },
+    ],
   },
 };
 
@@ -329,6 +416,7 @@ export default function SocialConfigSection({
   const activityFeed = getSection('activityFeed');
   const eligibility = getSection('eligibility');
   const leaderboard = getSection('leaderboard');
+  const drops = getSection('drops');
 
   const patchLeaderboardPeriod = (
     periodKey: 'daily' | 'weekly' | 'monthly',
@@ -864,7 +952,7 @@ export default function SocialConfigSection({
                       0,
                       1_000_000,
                       (v) => patchSection('activityFeed', { minPayoutEventP: v }),
-                      'Minimum approved/paid cashout amount (P) before an event appears on the public social ticker.'
+                      'Minimum paid cashout amount (P) before an event emits to the Live Wins ticker. Only triggers when payout status moves to paid (not approved/pending). Default: 500 P. Safe range: 0–1,000,000 P. Higher values reduce noise and hide micro-cashouts.'
                     )}
                     {numberField(
                       'Min Arena Streak',
@@ -872,7 +960,7 @@ export default function SocialConfigSection({
                       1,
                       100,
                       (v) => patchSection('activityFeed', { minArenaWinStreak: v }),
-                      'Minimum consecutive Challenge Arena win streak needed to trigger a public feed shout-out.'
+                      'Minimum consecutive settled #1 Arena wins needed to trigger a Live Wins streak shout-out. Breaks on non-#1, voided, or held replays. Default: 2 wins. Safe range: 1–100. Higher values keep ticker focused on standout streaks.'
                     )}
                     {numberField(
                       'Min Clean Milestone',
@@ -880,7 +968,7 @@ export default function SocialConfigSection({
                       1,
                       1000,
                       (v) => patchSection('activityFeed', { minCleanSurveyMilestone: v }),
-                      'Clean survey milestone interval (e.g. every 5 clean surveys) that generates a public celebration item.'
+                      'Clean survey milestone interval (every Nth net-clean non-onboarding, non-community survey completion) that emits a celebration event. Default: 5 surveys. Safe range: 1–1,000. Lower values increase ticker activity.'
                     )}
                     {numberField(
                       'Feed Delay (Sec)',
@@ -888,7 +976,7 @@ export default function SocialConfigSection({
                       0,
                       86_400,
                       (v) => patchSection('activityFeed', { delaySeconds: v }),
-                      'Privacy/anti-sniping delay in seconds before newly recorded events surface in the live activity ticker.'
+                      'Privacy and anti-timing delay in seconds before newly emitted events become visible on the ticker. Default: 60s. Safe range: 0–86,400s (24h). Set higher to obscure exact completion/payout timestamps.'
                     )}
                     {numberField(
                       'Max Items',
@@ -896,33 +984,83 @@ export default function SocialConfigSection({
                       5,
                       200,
                       (v) => patchSection('activityFeed', { maxItems: v }),
-                      'Maximum number of recent public events returned to clients per feed fetch.'
+                      'Maximum number of recent eligible events returned per Live Wins fetch. Default: 50 items. Safe range: 5–200. Higher values increase payload size and scroll depth.'
                     )}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                    <label className="block">
+                      <span className="text-[0.6rem] uppercase text-gray-400 inline-flex items-center gap-1 mb-1">
+                        <span>Handle Display Mode</span>
+                        <InfoHint
+                          label="Handle display mode info"
+                          text="Controls how player handles appear on the Live Wins ticker. Star-Masked (e.g. T***1) protects privacy while keeping momentum personal; Public Username shows full chosen username. Default: Star-Masked. Events always store only the masked handle in the table and honor this mode live on read."
+                        />
+                      </span>
+                      <select
+                        value={activityFeed.handleDisplayMode ?? 'masked'}
+                        onChange={(e) =>
+                          patchSection('activityFeed', {
+                            handleDisplayMode: e.target.value as 'masked' | 'public_username',
+                          })
+                        }
+                        className="w-full bg-black/50 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white outline-none"
+                      >
+                        <option value="masked">Star-Masked (T***1)</option>
+                        <option value="public_username">Public Username</option>
+                      </select>
+                    </label>
+                    <label className="block">
+                      <span className="text-[0.6rem] uppercase text-gray-400 inline-flex items-center gap-1 mb-1">
+                        <span>Empty Feed State</span>
+                        <InfoHint
+                          label="Empty feed state info"
+                          text="Determines what users see when there are zero eligible visible events (for example right after launch or when all events are delayed). Hide removes the ticker bar completely; Friendly Prompt displays a subtle call-to-action encouraging the first win. Default: Hide."
+                        />
+                      </span>
+                      <select
+                        value={activityFeed.emptyStateMode ?? 'hide'}
+                        onChange={(e) =>
+                          patchSection('activityFeed', {
+                            emptyStateMode: e.target.value as 'hide' | 'prompt',
+                          })
+                        }
+                        className="w-full bg-black/50 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white outline-none"
+                      >
+                        <option value="hide">Hide Ticker</option>
+                        <option value="prompt">Show Friendly Prompt</option>
+                      </select>
+                    </label>
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     {toggleField(
                       'Feed Enabled',
                       activityFeed.enabled,
                       (v) => patchSection('activityFeed', { enabled: v }),
-                      'Master switch for emitting and displaying social ticker activity feed events on this platform.'
+                      'Master switch for emitting and serving Live Wins ticker events on this platform. Default: Enabled. Disabling stops both new event emission and public display immediately.'
+                    )}
+                    {toggleField(
+                      'Include Solo Arena Streaks',
+                      Boolean(activityFeed.includeSoloInArenaStreak),
+                      (v) => patchSection('activityFeed', { includeSoloInArenaStreak: v }),
+                      'When off (default), Arena win streaks only count multi-player / 1v1 settled #1 finishes. Turn on to include solo PvE ladder #1 finishes in streak counting. Higher impact on noisy tickers if solo mode is popular.'
                     )}
                     {toggleField(
                       'Include Podium Wins',
                       activityFeed.includePodiumWins,
                       (v) => patchSection('activityFeed', { includePodiumWins: v }),
-                      'Broadcast Daily/Weekly/Monthly leaderboard podium winners to the activity feed.'
+                      'Broadcast Daily/Weekly/Monthly leaderboard podium winners (ranks 1–3) when windows settle. Default: Enabled. Also filters existing podium rows live on read.'
                     )}
                     {toggleField(
                       'Include Group Drops',
                       activityFeed.includeGroupDrops,
                       (v) => patchSection('activityFeed', { includeGroupDrops: v }),
-                      'Broadcast completed Group Drop team bonus payouts to the activity feed.'
+                      'Reserved toggle for Tier 1 #3: broadcast completed Group Drop team bonus payouts to the Live Wins ticker. Default: Enabled.'
                     )}
                     {toggleField(
                       'Include Friend Vaults',
                       activityFeed.includeFriendVaults,
                       (v) => patchSection('activityFeed', { includeFriendVaults: v }),
-                      'Broadcast settled Friend Vault pair payouts to the activity feed.'
+                      'Reserved toggle for Tier 2: broadcast settled Friend Vault pair payouts to the Live Wins ticker. Default: Enabled.'
                     )}
                   </div>
                 </div>
@@ -1047,9 +1185,18 @@ export default function SocialConfigSection({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 xl:grid-cols-3 gap-3">
                   {(['daily', 'weekly', 'monthly'] as const).map((pKey) => {
                     const pCfg = leaderboard.periods[pKey];
+                    const hasOverlap = pCfg.prizes.some((a, i) =>
+                      pCfg.prizes.some((b, j) => i !== j && a.rankFrom <= b.rankTo && b.rankFrom <= a.rankTo)
+                    );
+                    const nextStartRank =
+                      pCfg.prizes.length === 0
+                        ? 1
+                        : Math.min(100, Math.max(...pCfg.prizes.map((br) => br.rankTo)) + 1);
+                    const canAddPlace = pCfg.prizes.length < 20 && (pCfg.prizes.length === 0 || Math.max(...pCfg.prizes.map((br) => br.rankTo)) < 100);
+
                     return (
                       <div key={pKey} className="bg-black/30 border border-white/10 rounded-xl p-3 space-y-2.5">
                         <div className="flex items-center justify-between">
@@ -1079,61 +1226,146 @@ export default function SocialConfigSection({
                             `Minimum net clean earnings (P) required in this ${pKey} window so low-activity periods don't over-pay.`
                           )}
                         </div>
-                        <div className="space-y-1.5 pt-1 border-t border-white/10">
-                          <span className="text-[0.55rem] uppercase font-bold text-gray-400 inline-flex items-center gap-1">
-                            <span>Podium Brackets (Rank · P · XP · Badge)</span>
-                            <InfoHint
-                              label="Podium Brackets info"
-                              text="Payout per rank bracket at settlement: Column 1 = Points (P) credited from Funding Pool, Column 2 = Bonus XP, Column 3 = Badge slug stored on the user's trophy record."
-                            />
-                          </span>
-                          {pCfg.prizes.map((br, idx) => (
-                            <div key={`${pKey}-${idx}`} className="grid grid-cols-4 gap-1.5 items-center">
-                              <span className="text-[0.65rem] font-bold text-gray-300">
-                                #{br.rankFrom}
-                                {br.rankTo > br.rankFrom ? `–${br.rankTo}` : ''}
-                              </span>
-                              <input
-                                type="number"
-                                min={0}
-                                max={100000}
-                                value={br.prizeP}
-                                onChange={(e) => {
-                                  const next = [...pCfg.prizes];
-                                  next[idx] = { ...br, prizeP: parseIntClamped(e.target.value, br.prizeP, 0, 100000) };
-                                  patchLeaderboardPeriod(pKey, { prizes: next });
-                                }}
-                                title="Prize P"
-                                className="w-full bg-black/50 border border-white/10 rounded px-1.5 py-1 text-[0.65rem] text-white outline-none"
+                        <div className="space-y-2 pt-2 border-t border-white/10">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[0.55rem] uppercase font-bold text-gray-400 inline-flex items-center gap-1">
+                              <span>Podium Brackets</span>
+                              <InfoHint
+                                label="Podium Brackets info"
+                                text="Configure any winning rank or rank range (e.g. #1–#1, #4–#4, or #4–#10). Columns: From Rank, To Rank, Prize P (from Funding Pool), Bonus XP, and optional Badge slug. Safe range: ranks 1–100, up to 20 brackets per period. Removing all brackets disables payouts for this period. Saved brackets auto-sort by rank."
                               />
-                              <input
-                                type="number"
-                                min={0}
-                                max={100000}
-                                value={br.prizeXp}
-                                onChange={(e) => {
-                                  const next = [...pCfg.prizes];
-                                  next[idx] = { ...br, prizeXp: parseIntClamped(e.target.value, br.prizeXp, 0, 100000) };
-                                  patchLeaderboardPeriod(pKey, { prizes: next });
-                                }}
-                                title="Prize XP"
-                                className="w-full bg-black/50 border border-white/10 rounded px-1.5 py-1 text-[0.65rem] text-white outline-none"
-                              />
-                              <input
-                                type="text"
-                                value={br.badgeKey ?? ''}
-                                placeholder="badge"
-                                onChange={(e) => {
-                                  const next = [...pCfg.prizes];
-                                  const v = e.target.value.trim();
-                                  next[idx] = { ...br, ...(v ? { badgeKey: v } : { badgeKey: undefined }) };
-                                  patchLeaderboardPeriod(pKey, { prizes: next });
-                                }}
-                                title="Badge key"
-                                className="w-full bg-black/50 border border-white/10 rounded px-1.5 py-1 text-[0.65rem] text-gray-200 outline-none"
-                              />
+                            </span>
+                            <button
+                              type="button"
+                              disabled={!canAddPlace}
+                              onClick={() => {
+                                const next = [
+                                  ...pCfg.prizes,
+                                  { rankFrom: nextStartRank, rankTo: nextStartRank, prizeP: 0, prizeXp: 0 },
+                                ];
+                                patchLeaderboardPeriod(pKey, { prizes: next });
+                              }}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[0.58rem] font-extrabold uppercase tracking-wider bg-[#00d4ff]/15 text-[#00d4ff] border border-[#00d4ff]/35 hover:bg-[#00d4ff]/25 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                            >
+                              <Plus size={11} />
+                              Add Place
+                            </button>
+                          </div>
+
+                          {pCfg.prizes.length === 0 ? (
+                            <p className="text-[0.65rem] text-gray-500 italic py-1.5">
+                              No podium places configured — click Add Place to set rewards.
+                            </p>
+                          ) : (
+                            <div className="space-y-1.5">
+                              <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,1.1fr)_minmax(0,1.4fr)_auto] gap-1 text-[0.52rem] uppercase font-bold text-gray-500 px-0.5">
+                                <span>From</span>
+                                <span>To</span>
+                                <span>P</span>
+                                <span>XP</span>
+                                <span>Badge</span>
+                                <span className="w-6" aria-hidden="true" />
+                              </div>
+                              {pCfg.prizes.map((br, idx) => (
+                                <div
+                                  key={`${pKey}-${idx}`}
+                                  className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,1.1fr)_minmax(0,1.4fr)_auto] gap-1 items-center"
+                                >
+                                  <input
+                                    type="number"
+                                    min={1}
+                                    max={100}
+                                    value={br.rankFrom}
+                                    aria-label={`${pKey} bracket ${idx + 1} from rank`}
+                                    onChange={(e) => {
+                                      const nextFrom = parseIntClamped(e.target.value, br.rankFrom, 1, 100);
+                                      const nextTo = Math.max(nextFrom, br.rankTo);
+                                      const next = [...pCfg.prizes];
+                                      next[idx] = { ...br, rankFrom: nextFrom, rankTo: nextTo };
+                                      patchLeaderboardPeriod(pKey, { prizes: next });
+                                    }}
+                                    title="From rank (1–100)"
+                                    className="w-full bg-black/50 border border-white/10 rounded px-1 py-1 text-[0.65rem] text-white tabular-nums outline-none"
+                                  />
+                                  <input
+                                    type="number"
+                                    min={br.rankFrom}
+                                    max={100}
+                                    value={br.rankTo}
+                                    aria-label={`${pKey} bracket ${idx + 1} to rank`}
+                                    onChange={(e) => {
+                                      const nextTo = parseIntClamped(e.target.value, br.rankTo, br.rankFrom, 100);
+                                      const next = [...pCfg.prizes];
+                                      next[idx] = { ...br, rankTo: nextTo };
+                                      patchLeaderboardPeriod(pKey, { prizes: next });
+                                    }}
+                                    title="To rank (must be ≥ From rank)"
+                                    className="w-full bg-black/50 border border-white/10 rounded px-1 py-1 text-[0.65rem] text-white tabular-nums outline-none"
+                                  />
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    max={1000000}
+                                    value={br.prizeP}
+                                    aria-label={`${pKey} bracket ${idx + 1} prize P`}
+                                    onChange={(e) => {
+                                      const next = [...pCfg.prizes];
+                                      next[idx] = { ...br, prizeP: parseIntClamped(e.target.value, br.prizeP, 0, 1000000) };
+                                      patchLeaderboardPeriod(pKey, { prizes: next });
+                                    }}
+                                    title="Prize P"
+                                    className="w-full bg-black/50 border border-white/10 rounded px-1 py-1 text-[0.65rem] text-white tabular-nums outline-none"
+                                  />
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    max={100000}
+                                    value={br.prizeXp}
+                                    aria-label={`${pKey} bracket ${idx + 1} prize XP`}
+                                    onChange={(e) => {
+                                      const next = [...pCfg.prizes];
+                                      next[idx] = { ...br, prizeXp: parseIntClamped(e.target.value, br.prizeXp, 0, 100000) };
+                                      patchLeaderboardPeriod(pKey, { prizes: next });
+                                    }}
+                                    title="Prize XP"
+                                    className="w-full bg-black/50 border border-white/10 rounded px-1 py-1 text-[0.65rem] text-white tabular-nums outline-none"
+                                  />
+                                  <input
+                                    type="text"
+                                    value={br.badgeKey ?? ''}
+                                    placeholder="badge"
+                                    aria-label={`${pKey} bracket ${idx + 1} badge key`}
+                                    onChange={(e) => {
+                                      const next = [...pCfg.prizes];
+                                      const v = e.target.value.trim();
+                                      next[idx] = { ...br, ...(v ? { badgeKey: v } : { badgeKey: undefined }) };
+                                      patchLeaderboardPeriod(pKey, { prizes: next });
+                                    }}
+                                    title="Badge key"
+                                    className="w-full bg-black/50 border border-white/10 rounded px-1 py-1 text-[0.65rem] text-gray-200 outline-none"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const next = pCfg.prizes.filter((_, i) => i !== idx);
+                                      patchLeaderboardPeriod(pKey, { prizes: next });
+                                    }}
+                                    aria-label={`Remove ${pKey} rank ${br.rankFrom}${br.rankTo > br.rankFrom ? `-${br.rankTo}` : ''}`}
+                                    title="Remove bracket"
+                                    className="w-6 h-6 inline-flex items-center justify-center rounded text-gray-400 hover:text-[#eb008b] hover:bg-[#eb008b]/15 transition-colors shrink-0"
+                                  >
+                                    <Trash2 size={12} />
+                                  </button>
+                                </div>
+                              ))}
                             </div>
-                          ))}
+                          )}
+
+                          {hasOverlap && (
+                            <p className="text-[0.6rem] text-amber-300 leading-snug">
+                              Warning: overlapping rank ranges detected. First matching bracket wins at settlement.
+                            </p>
+                          )}
                         </div>
                       </div>
                     );
@@ -1142,6 +1374,16 @@ export default function SocialConfigSection({
               </div>
             )}
           </div>
+
+          {/* 8. Mystery / Chance Reward Drops */}
+          <DropsConfigPanel
+            isGlobalScope={isGlobalScope}
+            selectedPlatform={selectedPlatform}
+            overridden={hasOverride('drops')}
+            drops={drops}
+            onToggleOverride={() => toggleOverride('drops')}
+            onPatch={(patch) => patchSection('drops', patch)}
+          />
         </div>
       )}
     </div>

@@ -462,6 +462,7 @@ const CORE_SCHEMA_SQL = `
     demographics TEXT NOT NULL DEFAULT '{}',
     profile_completeness_pct INTEGER NOT NULL DEFAULT 0,
     onboarding_completed INTEGER NOT NULL DEFAULT 1,
+    activity_feed_opt_out INTEGER NOT NULL DEFAULT 0,
     balance BIGINT NOT NULL DEFAULT 0 CHECK (balance >= 0),
     xp BIGINT NOT NULL DEFAULT 0 CHECK (xp >= 0),
     level INTEGER NOT NULL DEFAULT 1,
@@ -1087,6 +1088,78 @@ const CORE_SCHEMA_SQL = `
     settled_at TEXT NOT NULL,
     UNIQUE (platform_id, period, window_start_iso, user_id)
   );
+
+  CREATE TABLE IF NOT EXISTS activity_feed_events (
+    id TEXT PRIMARY KEY,
+    platform_id TEXT NOT NULL REFERENCES platforms(id) ON DELETE CASCADE,
+    user_id TEXT REFERENCES platform_users(id) ON DELETE CASCADE,
+    event_type TEXT NOT NULL,
+    actor_handle TEXT NOT NULL,
+    amount_p BIGINT,
+    amount_xp INTEGER,
+    metric_value INTEGER,
+    label TEXT NOT NULL,
+    metadata_json TEXT NOT NULL DEFAULT '{}',
+    dedupe_key TEXT NOT NULL,
+    visible_after TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE (platform_id, dedupe_key)
+  );
+
+  CREATE TABLE IF NOT EXISTS drop_grants (
+    id TEXT PRIMARY KEY,
+    platform_id TEXT NOT NULL REFERENCES platforms(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
+    table_key TEXT NOT NULL DEFAULT 'default',
+    source_type TEXT NOT NULL,
+    source_ref_id TEXT,
+    status TEXT NOT NULL DEFAULT 'sealed' CHECK (status IN ('sealed', 'opened', 'expired', 'revoked')),
+    idempotency_key TEXT NOT NULL,
+    granted_by TEXT,
+    note TEXT,
+    roll_result_json TEXT,
+    expires_at TEXT,
+    opened_at TEXT,
+    created_at TEXT NOT NULL,
+    UNIQUE (platform_id, idempotency_key)
+  );
+
+  CREATE TABLE IF NOT EXISTS user_reward_inventory (
+    id TEXT PRIMARY KEY,
+    platform_id TEXT NOT NULL REFERENCES platforms(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
+    item_type TEXT NOT NULL CHECK (item_type IN ('boost_24h', 'fee_free_payout_voucher', 'streak_shield', 'arena_ticket')),
+    label TEXT NOT NULL,
+    value_num INTEGER NOT NULL DEFAULT 0,
+    quantity INTEGER NOT NULL DEFAULT 1,
+    remaining_uses INTEGER NOT NULL DEFAULT 1,
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'consumed', 'expired', 'revoked')),
+    source_grant_id TEXT,
+    metadata_json TEXT NOT NULL DEFAULT '{}',
+    activated_at TEXT,
+    expires_at TEXT,
+    consumed_at TEXT,
+    created_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS drop_audit_log (
+    id TEXT PRIMARY KEY,
+    platform_id TEXT NOT NULL REFERENCES platforms(id) ON DELETE CASCADE,
+    grant_id TEXT NOT NULL,
+    user_id TEXT NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
+    table_key TEXT NOT NULL,
+    source_type TEXT NOT NULL,
+    action TEXT NOT NULL,
+    rolled_entry_key TEXT,
+    reward_type TEXT,
+    requested_value INTEGER,
+    awarded_value INTEGER,
+    weight_snapshot_json TEXT NOT NULL DEFAULT '{}',
+    capped_reasons_json TEXT NOT NULL DEFAULT '[]',
+    pool_balance_after_p BIGINT,
+    rng_ticket INTEGER,
+    created_at TEXT NOT NULL
+  );
 `;
 
 const CORE_INDEX_SQL = `
@@ -1115,6 +1188,13 @@ const CORE_INDEX_SQL = `
   CREATE INDEX IF NOT EXISTS idx_alpha_feedback_platform_time ON alpha_feedback_submissions (platform_id, created_at);
   CREATE INDEX IF NOT EXISTS idx_lb_settlements_plat_period ON leaderboard_window_settlements (platform_id, period, settled_at);
   CREATE INDEX IF NOT EXISTS idx_lb_podium_plat_period ON leaderboard_podium_awards (platform_id, period, window_start_iso, rank);
+  CREATE INDEX IF NOT EXISTS idx_activity_feed_visible ON activity_feed_events (platform_id, visible_after DESC);
+  CREATE INDEX IF NOT EXISTS idx_activity_feed_user ON activity_feed_events (platform_id, user_id);
+  CREATE INDEX IF NOT EXISTS idx_drop_grants_user_status ON drop_grants (platform_id, user_id, status, created_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_drop_grants_source ON drop_grants (platform_id, source_type, created_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_reward_inv_user_active ON user_reward_inventory (platform_id, user_id, item_type, status, expires_at);
+  CREATE INDEX IF NOT EXISTS idx_drop_audit_plat_created ON drop_audit_log (platform_id, created_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_drop_audit_grant ON drop_audit_log (platform_id, grant_id);
 `;
 
 async function ensureColumn(tableName: string, columnName: string, alterSql: string): Promise<void> {
@@ -1150,6 +1230,8 @@ export const DEFAULT_GLOBAL_CONFIG: ConfigValues = {
     'provider.inbrain': { type: 'disabled', unlockRequirement: 'InBrain integration in Closed Alpha roadmap' },
     'provider.pollfish': { type: 'disabled', unlockRequirement: 'Pollfish integration in Closed Alpha roadmap' },
     'feature.leaderboard': { type: 'display' },
+    'feature.activity_feed': { type: 'display' },
+    'feature.drops': { type: 'display' },
     'feature.referral': { type: 'display' },
     'feature.arena_tile_blitz': { type: 'display' },
     'feature.arena_grid_recall': { type: 'display' },
@@ -1246,6 +1328,9 @@ export const DEFAULT_GLOBAL_CONFIG: ConfigValues = {
       minCleanSurveyMilestone: 5,
       delaySeconds: 60,
       maxItems: 50,
+      handleDisplayMode: 'masked',
+      emptyStateMode: 'hide',
+      includeSoloInArenaStreak: false,
       includePodiumWins: true,
       includeGroupDrops: true,
       includeFriendVaults: true,
@@ -1294,6 +1379,89 @@ export const DEFAULT_GLOBAL_CONFIG: ConfigValues = {
           ],
         },
       },
+    },
+    drops: {
+      enabled: true,
+      fundingPool: 'perks',
+      floorFallbackMode: 'pay_full_then_pause',
+      fallbackXp: 15,
+      maxDropsPerUserPerDay: 5,
+      maxDropsPerUserPerWeek: 20,
+      emitToActivityFeed: true,
+      minFeedPayoutP: 50,
+      entries: [
+        {
+          key: 'xp_small',
+          label: '+25 XP',
+          rewardType: 'bonus_xp',
+          value: 25,
+          weight: 32,
+          rarity: 'common',
+          enabled: true,
+          announceInFeed: false,
+        },
+        {
+          key: 'p_small',
+          label: 'P25 Bonus',
+          rewardType: 'bonus_p',
+          value: 25,
+          weight: 26,
+          rarity: 'common',
+          enabled: true,
+          announceInFeed: false,
+        },
+        {
+          key: 'boost_24h_10',
+          label: '+10% Boost (24h)',
+          rewardType: 'boost_24h',
+          value: 10,
+          durationHours: 24,
+          weight: 16,
+          rarity: 'uncommon',
+          enabled: true,
+          announceInFeed: true,
+        },
+        {
+          key: 'streak_shield_1',
+          label: 'Streak Shield',
+          rewardType: 'streak_shield',
+          value: 1,
+          weight: 10,
+          rarity: 'uncommon',
+          enabled: true,
+          announceInFeed: false,
+        },
+        {
+          key: 'arena_ticket_50',
+          label: 'P50 Arena Ticket',
+          rewardType: 'arena_ticket',
+          value: 50,
+          weight: 8,
+          rarity: 'rare',
+          enabled: true,
+          announceInFeed: true,
+        },
+        {
+          key: 'fee_free_voucher',
+          label: 'Fee-Free Payout Voucher',
+          rewardType: 'fee_free_payout_voucher',
+          value: 1,
+          weight: 5,
+          rarity: 'rare',
+          enabled: true,
+          announceInFeed: true,
+        },
+        {
+          key: 'p_jackpot',
+          label: 'P250 Jackpot',
+          rewardType: 'bonus_p',
+          value: 250,
+          weight: 3,
+          rarity: 'epic',
+          enabled: true,
+          announceInFeed: true,
+        },
+      ],
     },
   },
 };
@@ -1714,6 +1882,7 @@ export async function initDatabase(): Promise<void> {
     await ensureColumn('internal_surveys', 'is_onboarding', `is_onboarding INTEGER NOT NULL DEFAULT 0`);
     await ensureColumn('internal_surveys', 'onboarding_profile_mapping_json', `onboarding_profile_mapping_json TEXT NOT NULL DEFAULT '{}'`);
     await ensureColumn('platform_users', 'onboarding_completed', `onboarding_completed INTEGER NOT NULL DEFAULT 1`);
+    await ensureColumn('platform_users', 'activity_feed_opt_out', `activity_feed_opt_out INTEGER NOT NULL DEFAULT 0`);
 
     await db.exec(CORE_INDEX_SQL);
     try {

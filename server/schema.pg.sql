@@ -101,6 +101,7 @@ CREATE TABLE IF NOT EXISTS platform_users (
   demographics TEXT NOT NULL DEFAULT '{}',
   profile_completeness_pct INTEGER NOT NULL DEFAULT 0,
   onboarding_completed INTEGER NOT NULL DEFAULT 1,
+  activity_feed_opt_out INTEGER NOT NULL DEFAULT 0,
   balance BIGINT NOT NULL DEFAULT 0 CHECK (balance >= 0),
   xp BIGINT NOT NULL DEFAULT 0 CHECK (xp >= 0),
   level INTEGER NOT NULL DEFAULT 1,
@@ -756,5 +757,87 @@ CREATE TABLE IF NOT EXISTS leaderboard_podium_awards (
 
 CREATE INDEX IF NOT EXISTS idx_lb_settlements_plat_period ON leaderboard_window_settlements (platform_id, period, settled_at);
 CREATE INDEX IF NOT EXISTS idx_lb_podium_plat_period ON leaderboard_podium_awards (platform_id, period, window_start_iso, rank);
+
+CREATE TABLE IF NOT EXISTS activity_feed_events (
+  id TEXT PRIMARY KEY,
+  platform_id TEXT NOT NULL REFERENCES platforms(id) ON DELETE CASCADE,
+  user_id TEXT REFERENCES platform_users(id) ON DELETE CASCADE,
+  event_type TEXT NOT NULL,
+  actor_handle TEXT NOT NULL,
+  amount_p BIGINT,
+  amount_xp INTEGER,
+  metric_value INTEGER,
+  label TEXT NOT NULL,
+  metadata_json TEXT NOT NULL DEFAULT '{}',
+  dedupe_key TEXT NOT NULL,
+  visible_after TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  UNIQUE (platform_id, dedupe_key)
+);
+
+CREATE INDEX IF NOT EXISTS idx_activity_feed_visible ON activity_feed_events (platform_id, visible_after DESC);
+CREATE INDEX IF NOT EXISTS idx_activity_feed_user ON activity_feed_events (platform_id, user_id);
+
+CREATE TABLE IF NOT EXISTS drop_grants (
+  id TEXT PRIMARY KEY,
+  platform_id TEXT NOT NULL REFERENCES platforms(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
+  table_key TEXT NOT NULL DEFAULT 'default',
+  source_type TEXT NOT NULL,
+  source_ref_id TEXT,
+  status TEXT NOT NULL DEFAULT 'sealed' CHECK (status IN ('sealed', 'opened', 'expired', 'revoked')),
+  idempotency_key TEXT NOT NULL,
+  granted_by TEXT,
+  note TEXT,
+  roll_result_json TEXT,
+  expires_at TEXT,
+  opened_at TEXT,
+  created_at TEXT NOT NULL,
+  UNIQUE (platform_id, idempotency_key)
+);
+
+CREATE TABLE IF NOT EXISTS user_reward_inventory (
+  id TEXT PRIMARY KEY,
+  platform_id TEXT NOT NULL REFERENCES platforms(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
+  item_type TEXT NOT NULL CHECK (item_type IN ('boost_24h', 'fee_free_payout_voucher', 'streak_shield', 'arena_ticket')),
+  label TEXT NOT NULL,
+  value_num INTEGER NOT NULL DEFAULT 0,
+  quantity INTEGER NOT NULL DEFAULT 1,
+  remaining_uses INTEGER NOT NULL DEFAULT 1,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'consumed', 'expired', 'revoked')),
+  source_grant_id TEXT,
+  metadata_json TEXT NOT NULL DEFAULT '{}',
+  activated_at TEXT,
+  expires_at TEXT,
+  consumed_at TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS drop_audit_log (
+  id TEXT PRIMARY KEY,
+  platform_id TEXT NOT NULL REFERENCES platforms(id) ON DELETE CASCADE,
+  grant_id TEXT NOT NULL,
+  user_id TEXT NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
+  table_key TEXT NOT NULL,
+  source_type TEXT NOT NULL,
+  action TEXT NOT NULL,
+  rolled_entry_key TEXT,
+  reward_type TEXT,
+  requested_value INTEGER,
+  awarded_value INTEGER,
+  weight_snapshot_json TEXT NOT NULL DEFAULT '{}',
+  capped_reasons_json TEXT NOT NULL DEFAULT '[]',
+  pool_balance_after_p BIGINT,
+  rng_ticket INTEGER,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_drop_grants_user_status ON drop_grants (platform_id, user_id, status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_drop_grants_source ON drop_grants (platform_id, source_type, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_reward_inv_user_active ON user_reward_inventory (platform_id, user_id, item_type, status, expires_at);
+CREATE INDEX IF NOT EXISTS idx_drop_audit_plat_created ON drop_audit_log (platform_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_drop_audit_grant ON drop_audit_log (platform_id, grant_id);
+
 
 

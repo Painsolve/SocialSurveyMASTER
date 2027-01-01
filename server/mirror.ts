@@ -40,6 +40,9 @@ export const MIRROR_TABLE_ORDER = [
   'arena_tournaments',
   'arena_entries',
   'arena_replays',
+  'drop_grants',
+  'user_reward_inventory',
+  'drop_audit_log',
 ] as const;
 
 export type MirrorTableName = (typeof MIRROR_TABLE_ORDER)[number];

@@ -5,6 +5,7 @@ import { resolveConfigForUser } from './configResolver.ts';
 import { checkReferralOverlap, recordSecurityEventAndEvaluateRisk } from './fraud.ts';
 import { executeAtomicLedgerMutation } from './ledger.ts';
 import { recordPlatformFinanceEvent } from './finance.ts';
+import { checkAndEmitCleanSurveyMilestone } from './activityFeed.ts';
 import { computeProfileCompleteness, parseDemographics, validateAndMergeDemographics } from './profiling.ts';
 import type {
   AdminInternalSurvey,
@@ -2068,6 +2069,13 @@ export async function submitInternalSurveyResponse(params: {
       metadata: { internalSurveyId: surveyId, rewardP, rewardXp, completenessPct, qualityScore, isOnboarding },
     });
     await creditInternalSurveyReferral(platformId, userId, rewardP, `int_survey_${userId}_${surveyId}`);
+    if (!isOnboarding && String(surveyRow.scope) !== 'user') {
+      await checkAndEmitCleanSurveyMilestone({
+        platformId,
+        userId,
+        source: 'internal_survey',
+      });
+    }
   }
 
   let finalCompleteness = Number(userRow.profile_completeness_pct ?? 0);

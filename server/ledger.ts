@@ -22,6 +22,7 @@ export type LedgerTxType =
   | 'arena_refund'
   | 'arena_prize'
   | 'leaderboard_prize'
+  | 'drop_reward'
   | 'admin_adjust';
 
 export interface LedgerMutationInput {
@@ -75,6 +76,24 @@ export async function processAutoGrantedLevelRewards(platformId: string, userId:
         grantMode: 'auto_grant',
       });
       if (!inserted) continue;
+
+      if (item.reward.type === 'drop') {
+        const chestCount = Math.max(1, Math.min(5, Math.floor(item.reward.amount || 1)));
+        const { grantDropChest } = await import('./drops.ts');
+        for (let c = 0; c < chestCount; c += 1) {
+          await grantDropChest({
+            platformId,
+            userId,
+            sourceType: 'level_reward',
+            sourceRefId: `L${item.levelNumber}_${item.reward.id}`,
+            tableKey: item.reward.dropTableKey || 'default',
+            idempotencyKey: `lvl_drop_${platformId}_${userId}_L${item.levelNumber}_${item.reward.id}_${c + 1}`,
+            note: `Level ${item.levelNumber} reward: ${item.resolvedTitle}`,
+          });
+        }
+        grantedCount += 1;
+        continue;
+      }
 
       if (item.creditAmount > 0 || item.creditXp > 0) {
         const res = await executeAtomicLedgerMutation({

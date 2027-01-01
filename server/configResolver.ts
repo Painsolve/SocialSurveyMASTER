@@ -193,6 +193,18 @@ export function normalizeSocialConfig(
       ),
       delaySeconds: clampInt(feed?.delaySeconds, base.activityFeed.delaySeconds, 0, 86_400),
       maxItems: clampInt(feed?.maxItems, base.activityFeed.maxItems, 5, 200),
+      handleDisplayMode:
+        feed?.handleDisplayMode === 'public_username' || feed?.handleDisplayMode === 'masked'
+          ? feed.handleDisplayMode
+          : base.activityFeed.handleDisplayMode,
+      emptyStateMode:
+        feed?.emptyStateMode === 'prompt' || feed?.emptyStateMode === 'hide'
+          ? feed.emptyStateMode
+          : base.activityFeed.emptyStateMode,
+      includeSoloInArenaStreak: asBool(
+        feed?.includeSoloInArenaStreak,
+        base.activityFeed.includeSoloInArenaStreak
+      ),
       includePodiumWins: asBool(feed?.includePodiumWins, base.activityFeed.includePodiumWins),
       includeGroupDrops: asBool(feed?.includeGroupDrops, base.activityFeed.includeGroupDrops),
       includeFriendVaults: asBool(feed?.includeFriendVaults, base.activityFeed.includeFriendVaults),
@@ -204,6 +216,87 @@ export function normalizeSocialConfig(
       disqualifyApprovedHold: asBool(elig?.disqualifyApprovedHold, base.eligibility.disqualifyApprovedHold),
     },
     leaderboard: normalizeLeaderboardConfig(raw?.leaderboard, base.leaderboard),
+    drops: normalizeDropsConfig(raw?.drops, base.drops),
+  };
+}
+
+function normalizeDropsConfig(
+  raw: SparseSocialEconomyConfig['drops'] | Partial<SocialEconomyConfig['drops']> | undefined,
+  base: SocialEconomyConfig['drops']
+): SocialEconomyConfig['drops'] {
+  const validPools = ['perks', 'reserve'] as const;
+  const fundingPool =
+    raw?.fundingPool && validPools.includes(raw.fundingPool) ? raw.fundingPool : base.fundingPool;
+  const validModes = ['pay_full_then_pause', 'reroll_non_cash', 'partial_or_zero'] as const;
+  const floorFallbackMode =
+    raw?.floorFallbackMode && validModes.includes(raw.floorFallbackMode)
+      ? raw.floorFallbackMode
+      : base.floorFallbackMode;
+
+  const validRewardTypes = [
+    'bonus_p',
+    'bonus_xp',
+    'boost_24h',
+    'fee_free_payout_voucher',
+    'streak_shield',
+    'arena_ticket',
+  ] as const;
+  const validRarities = ['common', 'uncommon', 'rare', 'epic'] as const;
+
+  let entries = base.entries;
+  if (Array.isArray(raw?.entries)) {
+    const seenKeys = new Set<string>();
+    entries = raw.entries
+      .map((item, idx) => {
+        if (!item || typeof item !== 'object') return null;
+        const obj = item as unknown as Record<string, unknown>;
+        const rawKey = typeof obj.key === 'string' ? obj.key.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '') : '';
+        let key = (rawKey || `drop_${idx + 1}`).slice(0, 48);
+        while (seenKeys.has(key)) {
+          key = `${key.slice(0, 43)}_${idx + 1}`;
+        }
+        seenKeys.add(key);
+
+        const rewardType = validRewardTypes.includes(obj.rewardType as (typeof validRewardTypes)[number])
+          ? (obj.rewardType as (typeof validRewardTypes)[number])
+          : 'bonus_xp';
+        const rarity = validRarities.includes(obj.rarity as (typeof validRarities)[number])
+          ? (obj.rarity as (typeof validRarities)[number])
+          : 'common';
+        const label =
+          typeof obj.label === 'string' && obj.label.trim()
+            ? obj.label.trim().slice(0, 60)
+            : key;
+        const value = clampInt(obj.value, 1, 0, 1_000_000);
+        const weight = clampInt(obj.weight, 0, 0, 100_000);
+        const durationHours =
+          rewardType === 'boost_24h' ? clampInt(obj.durationHours, 24, 1, 168) : undefined;
+        return {
+          key,
+          label,
+          rewardType,
+          value,
+          ...(durationHours !== undefined ? { durationHours } : {}),
+          weight,
+          rarity,
+          enabled: asBool(obj.enabled, true),
+          announceInFeed: asBool(obj.announceInFeed, false),
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => Boolean(x))
+      .slice(0, 40);
+  }
+
+  return {
+    enabled: asBool(raw?.enabled, base.enabled),
+    fundingPool,
+    floorFallbackMode,
+    fallbackXp: clampInt(raw?.fallbackXp, base.fallbackXp, 0, 10_000),
+    maxDropsPerUserPerDay: clampInt(raw?.maxDropsPerUserPerDay, base.maxDropsPerUserPerDay, 1, 100),
+    maxDropsPerUserPerWeek: clampInt(raw?.maxDropsPerUserPerWeek, base.maxDropsPerUserPerWeek, 1, 500),
+    emitToActivityFeed: asBool(raw?.emitToActivityFeed, base.emitToActivityFeed),
+    minFeedPayoutP: clampInt(raw?.minFeedPayoutP, base.minFeedPayoutP, 0, 1_000_000),
+    entries,
   };
 }
 
@@ -227,6 +320,7 @@ function normalizePrizeBrackets(
       return { rankFrom, rankTo, prizeP, prizeXp, ...(badgeKey ? { badgeKey } : {}) };
     })
     .filter((x): x is NonNullable<typeof x> => Boolean(x))
+    .sort((a, b) => a.rankFrom - b.rankFrom || a.rankTo - b.rankTo)
     .slice(0, 20);
   return cleaned;
 }
@@ -401,6 +495,7 @@ export async function getAdminPlatformConfigSnapshot(platformId: string) {
     activityFeed: sparse.social.activityFeed !== undefined ? 'platform' : 'global',
     eligibility: sparse.social.eligibility !== undefined ? 'platform' : 'global',
     leaderboard: sparse.social.leaderboard !== undefined ? 'platform' : 'global',
+    drops: sparse.social.drops !== undefined ? 'platform' : 'global',
   } as const;
 
   return {
@@ -502,18 +597,52 @@ export async function resolveConfigForUser(platformId: string, userId: string | 
     hasPlatformBoostOverride ? 'platform' : 'global'
   );
 
-  const levelAdjustedPct = platformBoost.pct + levelBonuses.boostPctBonus;
+  let activeTimedBoostPct = 0;
+  let activeTimedBoostLabel = '';
+  if (userId) {
+    try {
+      const nowIso = new Date().toISOString();
+      const timedRow = (await db
+        .prepare(`
+          SELECT label, value_num
+          FROM user_reward_inventory
+          WHERE platform_id = ? AND user_id = ? AND item_type = 'boost_24h'
+            AND status = 'active' AND activated_at IS NOT NULL AND expires_at IS NOT NULL AND expires_at > ?
+          ORDER BY activated_at ASC
+          LIMIT 1
+        `)
+        .get(platformId, userId, nowIso)) as { label: string; value_num: number } | undefined;
+      if (timedRow && Number(timedRow.value_num) > 0) {
+        activeTimedBoostPct = Math.max(0, Math.floor(Number(timedRow.value_num)));
+        activeTimedBoostLabel = String(timedRow.label || `+${activeTimedBoostPct}% DROP`);
+      }
+    } catch {
+      // Ignore if inventory table is not yet initialized during migration
+    }
+  }
+
+  const maxTotalBoostPct = Math.max(
+    0,
+    Number(effectivePlatform.social.ceilings?.maxTotalBoostPct ?? 100)
+  );
+  const rawStackedPct =
+    Math.max(0, platformBoost.pct) +
+    Math.max(0, levelBonuses.boostPctBonus) +
+    activeTimedBoostPct;
+  const stackedPct = Math.min(rawStackedPct, maxTotalBoostPct);
+  const labelParts: string[] = [];
+  if (platformBoost.pct > 0) labelParts.push(platformBoost.label);
+  if (levelBonuses.boostPctBonus > 0) labelParts.push(`+${levelBonuses.boostPctBonus}% LVL ${userLevel}`);
+  if (activeTimedBoostPct > 0) labelParts.push(`+${activeTimedBoostPct}% 24H`);
   const levelAdjustedLabel =
-    levelBonuses.boostPctBonus > 0
-      ? platformBoost.pct > 0
-        ? `${platformBoost.label} (+${levelBonuses.boostPctBonus}% LVL)`
-        : `+${levelBonuses.boostPctBonus}% LVL ${userLevel} BOOST`
-      : platformBoost.label;
+    labelParts.length > 0
+      ? `${labelParts.join(' · ')}${rawStackedPct > maxTotalBoostPct ? ` (CAP ${maxTotalBoostPct}%)` : ''}`
+      : activeTimedBoostLabel || platformBoost.label;
 
   let resolvedBoost: ResolvedBoost = {
-    pct: levelAdjustedPct,
+    pct: stackedPct,
     label: levelAdjustedLabel,
-    source: platformBoost.source,
+    source: activeTimedBoostPct > 0 && platformBoost.pct === 0 && levelBonuses.boostPctBonus === 0 ? 'platform' : platformBoost.source,
     globalDefaultPct: globalBoost.pct,
     platformDefaultPct: platformBoost.pct,
   };

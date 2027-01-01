@@ -2,6 +2,7 @@ import { motion } from 'motion/react';
 import { Star, Clock, Zap, Sparkles, ArrowRight, ShieldCheck } from 'lucide-react';
 import { BoostInfo, DisplaySettings, FeatureSettings, InternalSurveySummary, Survey } from '../../types';
 import DisplayWrapper from '../DisplayWrapper';
+import LiveWinsTicker from '../LiveWinsTicker';
 
 interface SurveysProps {
   onOpenSurvey: (url: string, id: string) => void;
@@ -145,6 +146,9 @@ export default function Surveys({
 
   return (
     <div className="space-y-4 sm:space-y-6">
+      {isAuthenticated && !onboardingRequired && (
+        <LiveWinsTicker displaySettings={displaySettings} enabled={isAuthenticated && !onboardingRequired} />
+      )}
       {onboardingRequired && (
         <div className="glass-card-purple rounded-xl sm:rounded-2xl p-3.5 sm:p-5 border border-[#00ff88]/35 flex flex-wrap items-center justify-between gap-3 sm:gap-4">
           <div className="flex items-start gap-3">

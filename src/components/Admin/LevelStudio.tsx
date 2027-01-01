@@ -1252,6 +1252,7 @@ export default function LevelStudio({ selectedPlatform, onNotify }: LevelStudioP
                           <option value="currency">Reward Points (P)</option>
                           <option value="xp">Bonus XP</option>
                           <option value="perk">Linked Perk</option>
+                          <option value="drop">Mystery Chest (Drop)</option>
                         </select>
 
                         {rw.type === 'perk' ? (
@@ -1285,19 +1286,32 @@ export default function LevelStudio({ selectedPlatform, onNotify }: LevelStudioP
                           </select>
                         ) : (
                           <NumericInput
-                            min={0}
-                            label={rw.type === 'xp' ? 'Reward XP Amount' : 'Reward Coins (P)'}
+                            min={rw.type === 'drop' ? 1 : 0}
+                            label={
+                              rw.type === 'xp'
+                                ? 'Reward XP Amount'
+                                : rw.type === 'drop'
+                                  ? 'Mystery Chest Count (1–5)'
+                                  : 'Reward Coins (P)'
+                            }
                             resetToken={`${selectedPlatform}-${selectedLevel.id}-${rw.id}-${levelResetTick}`}
-                            value={rw.amount}
+                            value={rw.type === 'drop' ? Math.max(1, Math.min(5, rw.amount || 1)) : rw.amount}
                             onChangeValue={(amount) => {
                               updateLevel(selectedLevel.id, (prev) => ({
                                 ...prev,
                                 rewards: prev.rewards.map((item, idx) =>
-                                  idx === rIdx ? { ...item, amount } : item
+                                  idx === rIdx
+                                    ? {
+                                        ...item,
+                                        amount: rw.type === 'drop' ? Math.max(1, Math.min(5, amount || 1)) : amount,
+                                      }
+                                    : item
                                 ),
                               }));
                             }}
-                            placeholder={rw.type === 'xp' ? 'XP amount' : 'P amount'}
+                            placeholder={
+                              rw.type === 'xp' ? 'XP amount' : rw.type === 'drop' ? 'Chests (1–5)' : 'P amount'
+                            }
                             className="bg-black/50 border border-white/10 rounded px-2 py-1 text-xs font-mono tabular-nums text-white outline-none"
                           />
                         )}
@@ -1306,6 +1320,11 @@ export default function LevelStudio({ selectedPlatform, onNotify }: LevelStudioP
                       {rw.type === 'perk' && (
                         <p className="text-[0.6rem] text-gray-400">
                           Linked perks come from Perks &amp; Missions and credit that perk&apos;s P &amp; XP payout.
+                        </p>
+                      )}
+                      {rw.type === 'drop' && (
+                        <p className="text-[0.6rem] text-[#eb008b]">
+                          Grants 1–5 sealed Mystery Chest(s) rolled against the weighted table in Social &amp; Guardrails → Mystery / Chance Reward Drops.
                         </p>
                       )}
 

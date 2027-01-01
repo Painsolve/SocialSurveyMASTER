@@ -151,6 +151,8 @@ const ENTRY_TYPE_LABELS: Record<FinanceEntryType, string> = {
   promo_survey_payout: 'Catalog Survey Payout',
   perk_payout: 'Perk Reward',
   level_reward_payout: 'Milestone Level Reward',
+  leaderboard_prize_payout: 'Leaderboard Podium Prize',
+  drop_reward_payout: 'Mystery Drop Reward',
   referral_payout: 'Referral Commission',
   arena_entry_hold: 'Arena Entry Fee Held',
   arena_entry_refund: 'Arena Entry Fee Refunded',

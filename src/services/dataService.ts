@@ -485,6 +485,7 @@ class DataService {
   async updateProfile(input: {
     location?: string;
     demographics?: Partial<StructuredDemographics>;
+    activityFeedOptOut?: boolean;
   }): Promise<UserProfile> {
     return this.request<UserProfile>(
       this.apiBase,
@@ -561,6 +562,16 @@ class DataService {
     return this.request<TieredLeaderboardResponse>(
       this.apiBase,
       `/v1/leaderboard${query}`,
+      {},
+      this.userToken,
+      'ss'
+    );
+  }
+
+  async getActivityFeed(): Promise<import('../types').ActivityFeedResponse> {
+    return this.request<import('../types').ActivityFeedResponse>(
+      this.apiBase,
+      '/v1/activity-feed',
       {},
       this.userToken,
       'ss'
@@ -1876,6 +1887,77 @@ class DataService {
       this.adminApiBase,
       `/v1/admin/${encodeURIComponent(platformId)}/alpha-feedback/${encodeURIComponent(submissionId)}`,
       { method: 'DELETE' },
+      this.staffToken
+    );
+  }
+
+  async getDrops(): Promise<import('../types').UserDropsSummary> {
+    return this.request<import('../types').UserDropsSummary>(
+      this.apiBase,
+      '/v1/drops',
+      {},
+      this.userToken,
+      'ss'
+    );
+  }
+
+  async openDrop(grantId: string): Promise<{
+    grant: import('../types').DropGrant;
+    rollResult: import('../types').DropRollResult;
+    alreadyOpened: boolean;
+    user: UserProfile | null;
+    summary: import('../types').UserDropsSummary;
+  }> {
+    return this.request(
+      this.apiBase,
+      `/v1/drops/${encodeURIComponent(grantId)}/open`,
+      { method: 'POST' },
+      this.userToken,
+      'ss'
+    );
+  }
+
+  async activateDropBoost(itemId: string): Promise<{
+    item: import('../types').UserInventoryItem;
+    user: UserProfile | null;
+    summary: import('../types').UserDropsSummary;
+  }> {
+    return this.request(
+      this.apiBase,
+      `/v1/drops/inventory/${encodeURIComponent(itemId)}/activate-boost`,
+      { method: 'POST' },
+      this.userToken,
+      'ss'
+    );
+  }
+
+  async getAdminDropAudit(
+    platformId: string,
+    limit = 50
+  ): Promise<{
+    poolKey: 'perks' | 'reserve';
+    poolBalanceP: number;
+    poolFloorP: number;
+    pausedBelowFloor: boolean;
+    recentBreachCount: number;
+    logs: import('../types').DropAuditLogEntry[];
+  }> {
+    return this.request(
+      this.adminApiBase,
+      `/v1/admin/${encodeURIComponent(platformId)}/drops/audit?limit=${encodeURIComponent(String(limit))}`,
+      { method: 'GET' },
+      this.staffToken
+    );
+  }
+
+  async grantAdminDrop(
+    platformId: string,
+    input: { userIdentifier: string; quantity?: number; note?: string; tableKey?: string }
+  ): Promise<{ userId: string; username: string; grantedCount: number; grantIds: string[] }> {
+    return this.request(
+      this.adminApiBase,
+      `/v1/admin/${encodeURIComponent(platformId)}/drops/grant`,
+      { method: 'POST', body: JSON.stringify(input) },
       this.staffToken
     );
   }

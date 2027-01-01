@@ -110,6 +110,41 @@ export interface SocialCommunitySurveyConfig {
   minHostLevel: number;
 }
 
+export type ActivityFeedHandleDisplayMode = 'masked' | 'public_username';
+export type ActivityFeedEmptyStateMode = 'hide' | 'prompt';
+
+export type ActivityFeedEventType =
+  | 'survey_milestone'
+  | 'payout_paid'
+  | 'arena_streak'
+  | 'leaderboard_podium'
+  | 'group_drop_win'
+  | 'friend_vault_win'
+  | 'drop_win'
+  | 'friend_streak';
+
+export interface ActivityFeedItemDto {
+  id: string;
+  eventType: ActivityFeedEventType;
+  actorHandle: string;
+  amountP: number | null;
+  amountXp: number | null;
+  metricValue: number | null;
+  label: string;
+  metadata: Record<string, string | number | boolean | null>;
+  createdAt: string;
+  isMine: boolean;
+}
+
+export interface ActivityFeedResponseDto {
+  enabled: boolean;
+  emptyStateMode: ActivityFeedEmptyStateMode;
+  handleDisplayMode: ActivityFeedHandleDisplayMode;
+  delaySeconds: number;
+  maxItems: number;
+  items: ActivityFeedItemDto[];
+}
+
 export interface SocialActivityFeedConfig {
   enabled: boolean;
   minPayoutEventP: number;
@@ -117,6 +152,9 @@ export interface SocialActivityFeedConfig {
   minCleanSurveyMilestone: number;
   delaySeconds: number;
   maxItems: number;
+  handleDisplayMode: ActivityFeedHandleDisplayMode;
+  emptyStateMode: ActivityFeedEmptyStateMode;
+  includeSoloInArenaStreak: boolean;
   includePodiumWins: boolean;
   includeGroupDrops: boolean;
   includeFriendVaults: boolean;
@@ -157,6 +195,124 @@ export interface SocialLeaderboardConfig {
   periods: Record<SettleableLeaderboardPeriod, LeaderboardPeriodConfig>;
 }
 
+export type DropRewardType =
+  | 'bonus_p'
+  | 'bonus_xp'
+  | 'boost_24h'
+  | 'fee_free_payout_voucher'
+  | 'streak_shield'
+  | 'arena_ticket';
+
+export type DropSourceType =
+  | 'level_reward'
+  | 'perk_claim'
+  | 'admin_grant'
+  | 'arena_win'
+  | 'leaderboard_podium'
+  | 'group_drop'
+  | 'friend_vault';
+
+export type DropRarity = 'common' | 'uncommon' | 'rare' | 'epic';
+
+export type DropFloorFallbackMode = 'pay_full_then_pause' | 'reroll_non_cash' | 'partial_or_zero';
+
+export interface DropTableEntry {
+  key: string;
+  label: string;
+  rewardType: DropRewardType;
+  value: number;
+  durationHours?: number;
+  weight: number;
+  rarity: DropRarity;
+  enabled: boolean;
+  announceInFeed?: boolean;
+}
+
+export interface SocialDropsConfig {
+  enabled: boolean;
+  fundingPool: 'perks' | 'reserve';
+  floorFallbackMode: DropFloorFallbackMode;
+  fallbackXp: number;
+  maxDropsPerUserPerDay: number;
+  maxDropsPerUserPerWeek: number;
+  emitToActivityFeed: boolean;
+  minFeedPayoutP: number;
+  entries: DropTableEntry[];
+}
+
+export interface DropRollResult {
+  entryKey: string;
+  label: string;
+  rewardType: DropRewardType;
+  rarity: DropRarity;
+  requestedValue: number;
+  awardedValue: number;
+  durationHours?: number;
+  cappedReasons: string[];
+  fallbackUsed: boolean;
+  poolBreachedFloor: boolean;
+  inventoryItemId?: string | null;
+  ledgerTxId?: string | null;
+  rolledAt: string;
+}
+
+export interface DropGrantDto {
+  id: string;
+  tableKey: string;
+  sourceType: DropSourceType;
+  sourceRefId: string | null;
+  status: 'sealed' | 'opened' | 'expired' | 'revoked';
+  note: string | null;
+  rollResult: DropRollResult | null;
+  expiresAt: string | null;
+  openedAt: string | null;
+  createdAt: string;
+}
+
+export interface UserInventoryItemDto {
+  id: string;
+  itemType: 'boost_24h' | 'fee_free_payout_voucher' | 'streak_shield' | 'arena_ticket';
+  label: string;
+  valueNum: number;
+  quantity: number;
+  remainingUses: number;
+  status: 'active' | 'consumed' | 'expired' | 'revoked';
+  activatedAt: string | null;
+  expiresAt: string | null;
+  createdAt: string;
+}
+
+export interface UserDropsSummaryDto {
+  enabled: boolean;
+  pausedBelowFloor: boolean;
+  dailyOpened: number;
+  dailyCap: number;
+  weeklyOpened: number;
+  weeklyCap: number;
+  sealedChests: DropGrantDto[];
+  recentOpened: DropGrantDto[];
+  inventory: UserInventoryItemDto[];
+  activeBoostItem: UserInventoryItemDto | null;
+}
+
+export interface DropAuditLogDto {
+  id: string;
+  grantId: string;
+  userId: string;
+  username: string | null;
+  tableKey: string;
+  sourceType: string;
+  action: string;
+  rolledEntryKey: string | null;
+  rewardType: string | null;
+  requestedValue: number | null;
+  awardedValue: number | null;
+  cappedReasons: string[];
+  poolBalanceAfterP: number | null;
+  rngTicket: number | null;
+  createdAt: string;
+}
+
 export interface SocialEconomyConfig {
   cadences: SocialCadenceConfig;
   ceilings: SocialStackingCeilingsConfig;
@@ -165,6 +321,7 @@ export interface SocialEconomyConfig {
   activityFeed: SocialActivityFeedConfig;
   eligibility: SocialEligibilityConfig;
   leaderboard: SocialLeaderboardConfig;
+  drops: SocialDropsConfig;
 }
 
 export interface SparseSocialEconomyConfig {
@@ -179,6 +336,7 @@ export interface SparseSocialEconomyConfig {
   leaderboard?: Omit<Partial<SocialLeaderboardConfig>, 'periods'> & {
     periods?: Partial<Record<SettleableLeaderboardPeriod, Partial<LeaderboardPeriodConfig>>>;
   };
+  drops?: Partial<SocialDropsConfig>;
 }
 
 export interface LeaderboardPodiumAwardDto {
@@ -448,7 +606,7 @@ export interface SurveyTargetingRules {
 }
 
 export type LevelFeatureLockedMode = 'disabled' | 'hidden';
-export type LevelRewardType = 'currency' | 'xp' | 'perk';
+export type LevelRewardType = 'currency' | 'xp' | 'perk' | 'drop';
 export type LevelRewardGrantMode = 'auto_grant' | 'manual_claim';
 
 export interface LevelFeatureUnlockRule {
@@ -462,6 +620,7 @@ export interface LevelRewardDefinition {
   type: LevelRewardType;
   amount: number;
   perkId?: string;
+  dropTableKey?: string;
   title: string;
   grantMode: LevelRewardGrantMode;
 }
@@ -673,6 +832,7 @@ export type FinanceEntryType =
   | 'perk_payout'
   | 'level_reward_payout'
   | 'leaderboard_prize_payout'
+  | 'drop_reward_payout'
   | 'referral_payout'
   | 'arena_entry_hold'
   | 'arena_entry_refund'

@@ -9,6 +9,7 @@ import { verifyCpxSignature } from '../security.ts';
 import { evaluatePerkForUser, recordUserCheckin } from '../perks.ts';
 import { checkReferralOverlap, recordSecurityEventAndEvaluateRisk } from '../fraud.ts';
 import { getLeaderboardSnapshot } from '../leaderboards.ts';
+import { checkAndEmitCleanSurveyMilestone } from '../activityFeed.ts';
 import { enforceActiveMaintenance } from '../maintenance.ts';
 import {
   rateLimitPlatform,
@@ -819,6 +820,11 @@ platformSSRouter.get('/v1/callbacks/cpx', requirePlatformContext, requireSS, asy
           amountUsd: split.amountUsd,
           usdRateApplied: split.usdRateApplied,
         },
+      });
+      await checkAndEmitCleanSurveyMilestone({
+        platformId,
+        userId: user.id,
+        source: 'cpx_postback',
       });
     }
 

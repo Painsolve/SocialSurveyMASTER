@@ -16,6 +16,7 @@ import { ApiError, dataService } from '../../services/dataService';
 import { RESPONSES } from '../../constants';
 import type { MilestonePassNode, MilestonePassResponse, MilestonePassReward, UserProfile } from '../../types';
 import DisplayWrapper from '../DisplayWrapper';
+import MysteryDropsPanel from '../MysteryDropsPanel';
 
 interface ProfileViewProps {
   user: UserProfile;
@@ -43,6 +44,9 @@ function formatRewardAmount(rw: MilestonePassReward): string {
     if (expAmt > 0) return `+${expAmt} XP`;
     return rw.linkedPerkTitle || 'Perk Drop';
   }
+  if (rw.type === 'drop') {
+    return rw.amount > 1 ? `${rw.amount} Mystery Chests` : 'Mystery Chest';
+  }
   return `+P${rw.amount.toLocaleString()}`;
 }
 
@@ -52,6 +56,7 @@ export default function ProfileView({ user, onUserUpdated, onNotify, previewMile
   const [loading, setLoading] = useState(true);
   const [claimingKey, setClaimingKey] = useState<string | null>(null);
   const [selectedLevel, setSelectedLevel] = useState<number>(user.level || 1);
+  const [dropsRefreshTick, setDropsRefreshTick] = useState(0);
 
   const loadMilestonePass = async () => {
     try {
@@ -116,6 +121,10 @@ export default function ProfileView({ user, onUserUpdated, onNotify, previewMile
       const parts: string[] = [];
       if (res.creditedReward > 0) parts.push(`+P${res.creditedReward}`);
       if (res.creditedExp > 0) parts.push(`+${res.creditedExp} XP`);
+      if (reward.type === 'drop') {
+        parts.push(reward.amount > 1 ? `${reward.amount} Mystery Chests` : 'Mystery Chest');
+        setDropsRefreshTick((t) => t + 1);
+      }
       onNotify(
         `Level ${levelNumber} reward claimed${parts.length > 0 ? `: ${parts.join(' & ')}` : ''}!`,
         'success'
@@ -535,6 +544,14 @@ export default function ProfileView({ user, onUserUpdated, onNotify, previewMile
           </div>
         </section>
       </DisplayWrapper>
+
+      {/* Mystery Chests & Reward Inventory (Phase 1.5, Tier 1 #3) */}
+      <MysteryDropsPanel
+        user={user}
+        onUserUpdated={onUserUpdated}
+        onNotify={onNotify}
+        refreshTick={dropsRefreshTick}
+      />
     </div>
   );
 }

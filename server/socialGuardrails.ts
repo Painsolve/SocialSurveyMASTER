@@ -18,6 +18,7 @@ const POOL_COLUMN_MAP: Record<keyof SocialPoolFloorsConfig, string> = {
 const SOCIAL_BONUS_TX_TYPES = [
   'social_bonus',
   'leaderboard_prize',
+  'drop_reward',
   'friend_streak_bonus',
   'friend_vault_bonus',
   'group_drop_bonus',

@@ -11,6 +11,9 @@ import {
   resolveConfigForUser,
 } from '../configResolver.ts';
 import { listLeaderboardSettlements, settleClosedLeaderboardWindow } from '../leaderboards.ts';
+import { getEffectiveSocialConfig } from '../socialGuardrails.ts';
+import { emitActivityFeedEvent } from '../activityFeed.ts';
+import { getAdminDropAuditSnapshot, grantDropChest } from '../drops.ts';
 import { executeAtomicLedgerMutation, processAutoGrantedLevelRewards } from '../ledger.ts';
 import {
   adjustMasterTreasuryBalance,
@@ -2554,7 +2557,7 @@ coreAdminRouter.patch(
       const payout = (await db
         .prepare(`SELECT * FROM payout_requests WHERE platform_id = ? AND id = ?`)
         .get(platformId, payoutId)) as
-        | { id: string; user_id: string; amount: number; status: string }
+        | { id: string; user_id: string; amount: number; status: string; method?: string | null }
         | undefined;
 
       if (!payout) {
@@ -2633,6 +2636,22 @@ coreAdminRouter.patch(
             providerTxId: typeof providerTxId === 'string' && providerTxId.trim() ? providerTxId.trim() : null,
           },
         });
+
+        const socialConfig = await getEffectiveSocialConfig(platformId);
+        if (payout.amount >= socialConfig.activityFeed.minPayoutEventP) {
+          await emitActivityFeedEvent({
+            platformId,
+            userId: payout.user_id,
+            eventType: 'payout_paid',
+            amountP: payout.amount,
+            label: `cashed out P${payout.amount}`,
+            metadata: {
+              methodCategory: payout.method ? String(payout.method).slice(0, 40) : 'payout',
+            },
+            dedupeKey: `payout_paid_${payout.id}`,
+            configOverride: socialConfig,
+          });
+        }
       }
 
       await writeAuditLog({
@@ -4249,3 +4268,105 @@ coreAdminRouter.post(
     }
   }
 );
+
+// Mystery / Chance Reward Drops (Admin Audit & Manual Grant)
+coreAdminRouter.get(
+  '/v1/admin/:platformId/drops/audit',
+  requireStaffAuth(undefined, 'platformId'),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId } = req.params;
+      const limit = Number(req.query.limit ?? 50);
+      return sendOk(res, req, await getAdminDropAuditSnapshot(platformId, limit));
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+coreAdminRouter.post(
+  '/v1/admin/:platformId/drops/grant',
+  requireStaffAuth(['super_admin', 'platform_admin'], 'platformId'),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId } = req.params;
+      const { userIdentifier, quantity, note, tableKey } = (req.body ?? {}) as {
+        userIdentifier?: string;
+        quantity?: number;
+        note?: string;
+        tableKey?: string;
+      };
+      const rawTarget = typeof userIdentifier === 'string' ? userIdentifier.trim() : '';
+      if (!rawTarget) {
+        return sendError(res, req, 400, 'USER_REQUIRED', 'Enter a username, email, or user ID.');
+      }
+
+      const targetUser = (await db
+        .prepare(`
+          SELECT id, username FROM platform_users
+          WHERE platform_id = ? AND (id = ? OR LOWER(username) = LOWER(?) OR LOWER(email) = LOWER(?))
+          LIMIT 1
+        `)
+        .get(platformId, rawTarget, rawTarget, rawTarget)) as { id: string; username: string } | undefined;
+
+      if (!targetUser) {
+        return sendError(res, req, 404, 'USER_NOT_FOUND', `No user matched "${rawTarget}" on this platform.`);
+      }
+
+      const safeQty = Math.max(1, Math.min(10, Math.floor(Number(quantity ?? 1) || 1)));
+      const batchId = crypto.randomUUID().slice(0, 8);
+      const grantedIds: string[] = [];
+      let blockedReason: string | null = null;
+
+      for (let i = 0; i < safeQty; i += 1) {
+        const result = await grantDropChest({
+          platformId,
+          userId: targetUser.id,
+          sourceType: 'admin_grant',
+          sourceRefId: `staff_${req.staffClaims!.sub}_${batchId}`,
+          tableKey: typeof tableKey === 'string' && tableKey.trim() ? tableKey.trim().slice(0, 48) : 'default',
+          idempotencyKey: `admin_drop_${batchId}_${targetUser.id}_${i + 1}`,
+          grantedBy: req.staffClaims!.sub,
+          note: typeof note === 'string' && note.trim() ? note.trim().slice(0, 200) : 'Staff Mystery Chest grant',
+        });
+        if (!result.granted) {
+          blockedReason = result.reason ?? 'not_granted';
+          break;
+        }
+        if (result.grantId) grantedIds.push(result.grantId);
+      }
+
+      if (grantedIds.length === 0) {
+        return sendError(
+          res,
+          req,
+          403,
+          'DROP_GRANT_BLOCKED',
+          blockedReason === 'drops_disabled'
+            ? 'Mystery Drops are currently disabled in Social & Guardrails.'
+            : 'This account is currently ineligible to receive Mystery Drops.'
+        );
+      }
+
+      await writeAuditLog({
+        actorType: 'staff',
+        actorId: req.staffClaims!.sub,
+        platformId,
+        action: 'drops.manual_grant',
+        targetType: 'platform_user',
+        targetId: targetUser.id,
+        diff: { username: targetUser.username, quantity: grantedIds.length, note: note ?? '' },
+      });
+
+      return sendOk(res, req, {
+        userId: targetUser.id,
+        username: targetUser.username,
+        grantedCount: grantedIds.length,
+        grantIds: grantedIds,
+      });
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+

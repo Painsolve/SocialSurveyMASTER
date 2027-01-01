@@ -10,6 +10,7 @@ import {
   getNetCleanWindowMetrics,
   type NetCleanUserMetrics,
 } from './socialGuardrails.ts';
+import { emitActivityFeedEvent } from './activityFeed.ts';
 import type {
   LeaderboardEntryDto,
   LeaderboardPeriod,
@@ -442,6 +443,26 @@ export async function settleClosedLeaderboardWindow(params: {
             JSON.stringify(cappedReasons),
             settledAt
           );
+
+        if (rank <= 3) {
+          await emitActivityFeedEvent({
+            platformId,
+            userId: candidate.userId,
+            eventType: 'leaderboard_podium',
+            amountP: awardedP,
+            amountXp: awardedXp,
+            metricValue: rank,
+            label: `placed #${rank} on ${period} leaderboard`,
+            metadata: {
+              period,
+              rank,
+              badgeKey: bracket.badgeKey ?? null,
+            },
+            dedupeKey: `lb_podium_${platformId}_${period}_${windowStartIso}_${candidate.userId}`,
+            configOverride: config,
+            now,
+          });
+        }
 
         totalAwardedP += awardedP;
         totalAwardedXp += awardedXp;
