@@ -58,6 +58,8 @@ interface ArenaProps {
   perks?: Perk[];
   onClaimPerk?: (amount: number, exp: number, perkId: string, data?: any) => void;
   previewData?: UserArenaOverview;
+  onOpenProfile?: (username: string) => void;
+  publicProfilesEnabled?: boolean;
 }
 
 const ENGINE_ICONS: Record<ArenaEngineType, typeof Zap> = {
@@ -209,7 +211,13 @@ export default function Arena({
   perks,
   onClaimPerk,
   previewData,
+  onOpenProfile,
+  publicProfilesEnabled,
 }: ArenaProps) {
+  const profileGate = displaySettings?.['feature.public_profiles'];
+  const canOpenProfiles = Boolean(
+    onOpenProfile && (publicProfilesEnabled ?? (!profileGate || profileGate.type === 'display'))
+  );
   const [overview, setOverview] = useState<UserArenaOverview | null>(previewData ?? null);
   const [loading, setLoading] = useState(!previewData);
   const [refreshing, setRefreshing] = useState(false);
@@ -1770,7 +1778,19 @@ export default function Arena({
                                   </span>
                                 )}
                               </div>
-                              <div className="text-sm font-extrabold text-white truncate">{row.username}</div>
+                              <div className="text-sm font-extrabold text-white truncate">
+                                {row.publicProfileEnabled !== false && canOpenProfiles && onOpenProfile ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => onOpenProfile(row.username)}
+                                    className="text-white hover:text-[#00d4ff] hover:underline transition-colors cursor-pointer text-left truncate max-w-full"
+                                  >
+                                    {row.username}
+                                  </button>
+                                ) : (
+                                  row.username
+                                )}
+                              </div>
                               <div className="text-2xl font-extrabold text-white tabular-nums">
                                 {row.score !== null ? row.score.toLocaleString() : '—'}
                               </div>
@@ -1811,7 +1831,17 @@ export default function Arena({
                             >
                               <div className="col-span-2 font-extrabold text-[#00d4ff]">#{row.rank}</div>
                               <div className="col-span-6 font-bold text-white truncate">
-                                {row.username}
+                                {row.publicProfileEnabled !== false && canOpenProfiles && onOpenProfile ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => onOpenProfile(row.username)}
+                                    className="text-white hover:text-[#00d4ff] hover:underline transition-colors cursor-pointer text-left"
+                                  >
+                                    {row.username}
+                                  </button>
+                                ) : (
+                                  row.username
+                                )}
                                 {row.attemptNumber > 1 ? ` (Run #${row.attemptNumber})` : ''}
                               </div>
                               <div className="col-span-2 text-right tabular-nums text-white">

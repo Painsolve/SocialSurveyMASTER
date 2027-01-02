@@ -201,6 +201,10 @@ export async function recordGroupDropSurveyContribution(params: {
     return { recorded: false, unlockedBoost: false };
   }
 
+  if (params.isCommunity && config.communitySurveys.excludeFromGroupDrops) {
+    return { recorded: false, unlockedBoost: false };
+  }
+
   const cleanOk = isCleanSurveyCompletion({
     outcome: params.outcome,
     isCommunity: params.isCommunity,

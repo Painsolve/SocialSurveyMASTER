@@ -1733,6 +1733,14 @@ export async function createProfileReport(params: {
   }
   const details = typeof params.details === 'string' ? params.details.trim().slice(0, 300) : '';
 
+  const reporterElig = await evaluateSocialRewardEligibility(params.platformId, params.reporterUserId);
+  if (
+    !reporterElig.eligible &&
+    (reporterElig.riskStatus === 'blocked' || reporterElig.reviewStatus === 'confirmed_blocked' || reporterElig.reviewStatus === 'pending_review')
+  ) {
+    throw new PublicProfileError(403, 'ACTION_NOT_PERMITTED', 'Your account is currently restricted from submitting reports.');
+  }
+
   const target = (await db
     .prepare(`
       SELECT u.id, u.status, COALESCE(u.public_profile_enabled, 1) AS public_profile_enabled,

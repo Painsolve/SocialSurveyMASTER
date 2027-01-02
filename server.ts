@@ -10,6 +10,7 @@ import { assertProductionSecurityConfig } from './server/security.ts';
 import { coreAdminRouter } from './server/routes/coreAdmin.ts';
 import { platformCoreRouter } from './server/routes/platformCore.ts';
 import { platformSSRouter } from './server/routes/platformSS.ts';
+import { APP_VERSION } from './src/version.ts';
 
 dotenv.config();
 
@@ -152,7 +153,7 @@ async function startServer() {
         platformId: ctx.platformId ?? 'ss',
         message: 'SocialSurveys API Gateway Active',
         scope: ctx.externalKey ? ctx.externalKey.permissionScope : 'public',
-        version: 'v0.1.1.19',
+        version: APP_VERSION,
         endpoints: {
           health: '/v1/health',
           platformStatus: '/v1/platform/status',
@@ -200,6 +201,32 @@ async function startServer() {
 
   await initializeStartupDatabaseState();
   startArenaAutoSweepWorker();
+
+  // Periodic idempotent auto-settlement for Friend Streaks and Friend Vaults
+  const runSocialAutoSettlement = async () => {
+    try {
+      const { db } = await import('./server/db.ts');
+      const { getEffectiveSocialConfig } = await import('./server/socialGuardrails.ts');
+      const { settleFriendStreaksForWindow } = await import('./server/friendStreaks.ts');
+      const { settleFriendVaultsForWindow } = await import('./server/friendVaults.ts');
+      const plats = (await db.prepare(`SELECT id FROM platforms WHERE is_active = 1`).all()) as Array<{ id: string }>;
+      for (const p of plats) {
+        const cfg = await getEffectiveSocialConfig(p.id);
+        if (cfg.friendStreaks.enabled && cfg.friendStreaks.autoSettle) {
+          await settleFriendStreaksForWindow({ platformId: p.id, settledBy: 'auto' });
+        }
+        if (cfg.friendVaults.enabled && cfg.friendVaults.autoSettle) {
+          await settleFriendVaultsForWindow({ platformId: p.id, settledBy: 'auto' });
+        }
+      }
+    } catch (err) {
+      console.warn('[social-settlement] auto-settlement check failed:', err instanceof Error ? err.message : err);
+    }
+  };
+  const startupSocialTimer = setTimeout(() => void runSocialAutoSettlement(), 5000);
+  startupSocialTimer.unref?.();
+  const socialTimer = setInterval(() => void runSocialAutoSettlement(), 15 * 60_000);
+  socialTimer.unref?.();
 
   app.listen(port, '0.0.0.0', () => {
     console.log(`Core & Platform API server [APP_ENV=${getAppEnv()}] listening on http://0.0.0.0:${port}`);

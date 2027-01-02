@@ -508,9 +508,10 @@ export async function getNetCleanWindowMetrics(params: {
   const excludeScreenoutSql = clean.excludeScreenouts
     ? `AND COALESCE(reference_type, '') NOT LIKE '%screenout%'`
     : '';
-  const excludeCommunitySql = clean.excludeCommunitySurveys
-    ? `AND COALESCE(reference_type, '') != 'community_survey'`
-    : '';
+  const excludeCommunitySql =
+    clean.excludeCommunitySurveys || config.communitySurveys.excludeFromLeaderboards
+      ? `AND COALESCE(reference_type, '') != 'community_survey'`
+      : '';
   const reversalSql =
     clean.subtractReversals && clean.deductReversalsInCurrentWindow
       ? `COALESCE(SUM(CASE WHEN tx_type = 'survey_reversal' THEN ABS(amount) ELSE 0 END), 0)`

@@ -1766,20 +1766,22 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
               </div>
             </div>
 
-            <SocialConfigSection
-              defaultExpanded
-              isGlobalScope={isGlobalScope}
-              selectedPlatform={selectedPlatform}
-              globalSocial={globalSocial}
-              platformSocialOverrides={platformOverrides.social}
-              onChangeGlobalSocial={setGlobalSocial}
-              onChangePlatformSocial={(nextSocial) =>
-                setPlatformOverrides((prev) => ({
-                  ...prev,
-                  social: nextSocial,
-                }))
-              }
-            />
+            <NumericScopeProvider scope={ratesScope}>
+              <SocialConfigSection
+                defaultExpanded
+                isGlobalScope={isGlobalScope}
+                selectedPlatform={selectedPlatform}
+                globalSocial={globalSocial}
+                platformSocialOverrides={platformOverrides.social}
+                onChangeGlobalSocial={setGlobalSocial}
+                onChangePlatformSocial={(nextSocial) =>
+                  setPlatformOverrides((prev) => ({
+                    ...prev,
+                    social: nextSocial,
+                  }))
+                }
+              />
+            </NumericScopeProvider>
           </div>
         )}
 
@@ -2408,14 +2410,25 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
 
                     {draftUserOverrides.boostActive && (
                       <div className="flex flex-wrap gap-2">
-                        <input
-                          type="number"
-                          value={draftUserOverrides.boostValue}
-                          onChange={(e) =>
-                            setDraftUserOverrides((prev) => ({ ...prev, boostValue: e.target.value }))
+                        <NumericInput
+                          allowEmpty
+                          min={0}
+                          max={500}
+                          integer={false}
+                          label="User Boost Override %"
+                          value={
+                            draftUserOverrides.boostValue.trim() === ''
+                              ? null
+                              : Number(draftUserOverrides.boostValue)
+                          }
+                          onChangeValue={(v) =>
+                            setDraftUserOverrides((prev) => ({ ...prev, boostValue: String(v) }))
+                          }
+                          onEmpty={() =>
+                            setDraftUserOverrides((prev) => ({ ...prev, boostValue: '' }))
                           }
                           placeholder={`Platform: ${selectedUserDetail.config.annotated.boostPct.platformValue ?? 0}%`}
-                          className="w-28 bg-black/40 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs outline-none"
+                          className="w-28 bg-black/40 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs tabular-nums outline-none"
                         />
                         <input
                           value={draftUserOverrides.reason}

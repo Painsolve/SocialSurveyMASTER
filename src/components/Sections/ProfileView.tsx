@@ -653,7 +653,7 @@ export default function ProfileView({ user, onUserUpdated, onNotify, previewMile
         </section>
       </DisplayWrapper>
 
-      {/* Public Profile Settings & Earned Badges (Batch A #6) */}
+      {/* Public Profile Settings & Earned Badges */}
       <DisplayWrapper settings={user.displaySettings?.['feature.public_profiles']}>
         <section className="glass-card-purple rounded-2xl sm:rounded-[20px] p-3 sm:p-6 space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
@@ -830,7 +830,7 @@ export default function ProfileView({ user, onUserUpdated, onNotify, previewMile
         </section>
       </DisplayWrapper>
 
-      {/* Mystery Chests & Reward Inventory (Phase 1.5, Tier 1 #3) */}
+      {/* Mystery Chests & Reward Inventory */}
       <MysteryDropsPanel
         user={user}
         onUserUpdated={onUserUpdated}
@@ -841,6 +841,10 @@ export default function ProfileView({ user, onUserUpdated, onNotify, previewMile
       <PublicProfileModal
         username={previewOpen ? user.username : null}
         onClose={() => setPreviewOpen(false)}
+        friendsEnabled={
+          !user?.displaySettings?.['feature.friends'] ||
+          user.displaySettings['feature.friends'].type === 'display'
+        }
       />
     </div>
   );

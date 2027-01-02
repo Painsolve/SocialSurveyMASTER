@@ -31,6 +31,7 @@ import type {
 } from '../../types';
 import FloatingSaveBar from '../FloatingSaveBar';
 import InfoHint from './InfoHint';
+import NumericInput from './NumericInput';
 
 interface InternalSurveyStudioProps {
   selectedPlatform: string;
@@ -998,12 +999,15 @@ export default function InternalSurveyStudio({
               </div>
               <div>
                 <label className="block text-[0.65rem] font-bold uppercase text-gray-400 mb-1">Est. Time (Min)</label>
-                <input
-                  type="number"
+                <NumericInput
+                  allowEmpty
                   min={1}
                   max={120}
-                  value={draft.estimatedMinutes}
-                  onChange={(e) => setDraft((prev) => ({ ...prev, estimatedMinutes: e.target.value }))}
+                  integer
+                  label="Est. Time (Min)"
+                  value={draft.estimatedMinutes.trim() === '' ? null : Number(draft.estimatedMinutes)}
+                  onChangeValue={(v) => setDraft((prev) => ({ ...prev, estimatedMinutes: String(v) }))}
+                  onEmpty={() => setDraft((prev) => ({ ...prev, estimatedMinutes: '' }))}
                   className="w-full bg-black/50 border border-white/15 rounded-xl px-3 py-2.5 text-sm text-white tabular-nums outline-none focus:border-[#00d4ff]"
                 />
               </div>
@@ -1022,21 +1026,27 @@ export default function InternalSurveyStudio({
             <div className="md:col-span-2 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
               <div>
                 <label className="block text-[0.65rem] font-bold uppercase text-gray-400 mb-1">Reward (P)</label>
-                <input
-                  type="number"
+                <NumericInput
+                  allowEmpty
                   min={0}
-                  value={draft.rewardP}
-                  onChange={(e) => setDraft((prev) => ({ ...prev, rewardP: e.target.value }))}
+                  integer
+                  label="Reward (P)"
+                  value={draft.rewardP.trim() === '' ? null : Number(draft.rewardP)}
+                  onChangeValue={(v) => setDraft((prev) => ({ ...prev, rewardP: String(v) }))}
+                  onEmpty={() => setDraft((prev) => ({ ...prev, rewardP: '' }))}
                   className="w-full bg-black/50 border border-white/15 rounded-xl px-3 py-2 text-sm text-[#00ff88] font-bold tabular-nums outline-none"
                 />
               </div>
               <div>
                 <label className="block text-[0.65rem] font-bold uppercase text-gray-400 mb-1">Bonus (XP)</label>
-                <input
-                  type="number"
+                <NumericInput
+                  allowEmpty
                   min={0}
-                  value={draft.rewardXp}
-                  onChange={(e) => setDraft((prev) => ({ ...prev, rewardXp: e.target.value }))}
+                  integer
+                  label="Bonus (XP)"
+                  value={draft.rewardXp.trim() === '' ? null : Number(draft.rewardXp)}
+                  onChangeValue={(v) => setDraft((prev) => ({ ...prev, rewardXp: String(v) }))}
+                  onEmpty={() => setDraft((prev) => ({ ...prev, rewardXp: '' }))}
                   className="w-full bg-black/50 border border-white/15 rounded-xl px-3 py-2 text-sm text-[#00d4ff] font-bold tabular-nums outline-none"
                 />
               </div>
@@ -1048,11 +1058,14 @@ export default function InternalSurveyStudio({
                     text="Consolation P paid if a member is screened out after passing initial Smart Screeners and reaching Screen-Out Min %."
                   />
                 </label>
-                <input
-                  type="number"
+                <NumericInput
+                  allowEmpty
                   min={0}
-                  value={draft.screenoutRewardP}
-                  onChange={(e) => setDraft((prev) => ({ ...prev, screenoutRewardP: e.target.value }))}
+                  integer
+                  label="Screen-Out (P)"
+                  value={draft.screenoutRewardP.trim() === '' ? null : Number(draft.screenoutRewardP)}
+                  onChangeValue={(v) => setDraft((prev) => ({ ...prev, screenoutRewardP: String(v) }))}
+                  onEmpty={() => setDraft((prev) => ({ ...prev, screenoutRewardP: '' }))}
                   className="w-full bg-black/50 border border-amber-500/35 rounded-xl px-3 py-2 text-sm text-amber-300 font-bold tabular-nums outline-none focus:border-amber-400"
                 />
               </div>
@@ -1064,11 +1077,14 @@ export default function InternalSurveyStudio({
                     text="Consolation XP credited on qualifying late screen-outs (subject to Social Guardrail daily/weekly XP caps)."
                   />
                 </label>
-                <input
-                  type="number"
+                <NumericInput
+                  allowEmpty
                   min={0}
-                  value={draft.screenoutRewardXp}
-                  onChange={(e) => setDraft((prev) => ({ ...prev, screenoutRewardXp: e.target.value }))}
+                  integer
+                  label="Screen-Out (XP)"
+                  value={draft.screenoutRewardXp.trim() === '' ? null : Number(draft.screenoutRewardXp)}
+                  onChangeValue={(v) => setDraft((prev) => ({ ...prev, screenoutRewardXp: String(v) }))}
+                  onEmpty={() => setDraft((prev) => ({ ...prev, screenoutRewardXp: '' }))}
                   className="w-full bg-black/50 border border-amber-500/35 rounded-xl px-3 py-2 text-sm text-[#00d4ff] font-bold tabular-nums outline-none focus:border-amber-400"
                 />
               </div>
@@ -1080,12 +1096,15 @@ export default function InternalSurveyStudio({
                     text="Minimum % of survey questions a user must reach before a screen-out becomes eligible for partial P/XP compensation."
                   />
                 </label>
-                <input
-                  type="number"
+                <NumericInput
+                  allowEmpty
                   min={0}
                   max={100}
-                  value={draft.screenoutMinPct}
-                  onChange={(e) => setDraft((prev) => ({ ...prev, screenoutMinPct: e.target.value }))}
+                  integer
+                  label="Screen-Out Min %"
+                  value={draft.screenoutMinPct.trim() === '' ? null : Number(draft.screenoutMinPct)}
+                  onChangeValue={(v) => setDraft((prev) => ({ ...prev, screenoutMinPct: String(v) }))}
+                  onEmpty={() => setDraft((prev) => ({ ...prev, screenoutMinPct: '' }))}
                   className="w-full bg-black/50 border border-amber-500/35 rounded-xl px-3 py-2 text-sm text-amber-200 font-bold tabular-nums outline-none focus:border-amber-400"
                 />
               </div>
@@ -1107,11 +1126,14 @@ export default function InternalSurveyStudio({
                     text="Maximum clean completions allowed before the survey automatically closes as Quota Full. Screened-out or QC-failed attempts don't consume quota."
                   />
                 </label>
-                <input
-                  type="number"
+                <NumericInput
+                  allowEmpty
                   min={1}
-                  value={draft.quota}
-                  onChange={(e) => setDraft((prev) => ({ ...prev, quota: e.target.value }))}
+                  integer
+                  label="Completion Quota"
+                  value={draft.quota.trim() === '' ? null : Number(draft.quota)}
+                  onChangeValue={(v) => setDraft((prev) => ({ ...prev, quota: String(v) }))}
+                  onEmpty={() => setDraft((prev) => ({ ...prev, quota: '' }))}
                   placeholder="Unlimited"
                   className="w-full bg-black/50 border border-white/15 rounded-xl px-3 py-2 text-sm text-white tabular-nums outline-none"
                 />
@@ -1124,12 +1146,15 @@ export default function InternalSurveyStudio({
                     text="Each missed Quality Check adds its Heat Value to the attempt. If total accumulated heat meets or exceeds this threshold, the submission is rejected as QC Failed with zero reward."
                   />
                 </label>
-                <input
-                  type="number"
+                <NumericInput
+                  allowEmpty
                   min={1}
                   max={1000}
-                  value={draft.qualityThreshold}
-                  onChange={(e) => setDraft((prev) => ({ ...prev, qualityThreshold: e.target.value }))}
+                  integer
+                  label="QC Fail Heat Threshold"
+                  value={draft.qualityThreshold.trim() === '' ? null : Number(draft.qualityThreshold)}
+                  onChangeValue={(v) => setDraft((prev) => ({ ...prev, qualityThreshold: String(v) }))}
+                  onEmpty={() => setDraft((prev) => ({ ...prev, qualityThreshold: '' }))}
                   placeholder="10"
                   className="w-full bg-black/50 border border-amber-500/35 rounded-xl px-3 py-2 text-sm text-amber-300 font-bold tabular-nums outline-none focus:border-amber-400"
                 />
@@ -1339,15 +1364,23 @@ export default function InternalSurveyStudio({
                                     text="Heat points added to the user's submission if they fail this attention check. Hitting the survey QC Fail Heat Threshold rejects the completion."
                                   />
                                 </span>
-                                <input
-                                  type="number"
+                                <NumericInput
+                                  allowEmpty
                                   min={1}
                                   max={1000}
-                                  value={q.qualityWeight}
-                                  onChange={(e) =>
+                                  integer
+                                  label="Heat Value"
+                                  value={q.qualityWeight.trim() === '' ? null : Number(q.qualityWeight)}
+                                  onChangeValue={(v) =>
                                     updateQuestion(q.localId, (prevQ) => ({
                                       ...prevQ,
-                                      qualityWeight: e.target.value,
+                                      qualityWeight: String(v),
+                                    }))
+                                  }
+                                  onEmpty={() =>
+                                    updateQuestion(q.localId, (prevQ) => ({
+                                      ...prevQ,
+                                      qualityWeight: '',
                                     }))
                                   }
                                   className="w-16 bg-black/60 border border-amber-500/35 rounded px-1.5 py-0.5 text-xs text-amber-200 font-bold tabular-nums outline-none"

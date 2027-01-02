@@ -552,13 +552,16 @@ export default function PlatformSecurityPanel({
                     text="Automatically invalidates the key after N days (1–365). Leave blank for a non-expiring key until manually revoked."
                   />
                 </label>
-                <input
-                  type="number"
+                <NumericInput
+                  allowEmpty
                   min={1}
                   max={365}
+                  integer
+                  label="Expires After (Days)"
                   disabled={!canManageSecurity}
-                  value={expiresInDays}
-                  onChange={(e) => setExpiresInDays(e.target.value)}
+                  value={expiresInDays.trim() === '' ? null : Number(expiresInDays)}
+                  onChangeValue={(v) => setExpiresInDays(String(v))}
+                  onEmpty={() => setExpiresInDays('')}
                   placeholder="Never"
                   className="w-full bg-black/50 border border-white/15 rounded-xl px-3 py-2 text-xs font-mono tabular-nums text-white outline-none disabled:opacity-60"
                 />
@@ -756,13 +759,16 @@ export default function PlatformSecurityPanel({
 
               <div>
                 <label className="text-[0.6rem] uppercase font-bold text-gray-400 block mb-1.5">Expires After (Days, Optional)</label>
-                <input
-                  type="number"
+                <NumericInput
+                  allowEmpty
                   min={1}
                   max={365}
+                  integer
+                  label="Expires After (Days)"
                   disabled={!canManageSecurity}
-                  value={newExtExpires}
-                  onChange={(e) => setNewExtExpires(e.target.value)}
+                  value={newExtExpires.trim() === '' ? null : Number(newExtExpires)}
+                  onChangeValue={(v) => setNewExtExpires(String(v))}
+                  onEmpty={() => setNewExtExpires('')}
                   placeholder="Never"
                   className="w-full bg-black/50 border border-white/15 rounded-xl px-3 py-2 text-xs font-mono tabular-nums text-white outline-none disabled:opacity-60"
                 />

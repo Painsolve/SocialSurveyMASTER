@@ -1,6 +1,6 @@
 # Platform & Core API Documentation
 
-> **App Version:** `v0.1.1.19` · **Last Audited:** `2027-01-01`
+> **App Version:** `v0.1.2.0` · **Last Audited:** `2027-01-02`
 
 Complete reference for the multi-tenant Core API, Platform User/Gameplay endpoints, SocialSurveys (`ss`) routes, Server-to-Server callbacks, and Staff Admin Studio APIs.
 
@@ -132,7 +132,7 @@ All endpoints below require Platform Client context (`requirePlatformClient`) an
 | `POST` | `/v1/levels/:levelNumber/claim` | User Bearer, `20/m` | Body: `{ rewardId }`. Atomically claims a `manual_claim` level reward (currency, XP, or Mystery Chest `drop` table grant) with idempotency key protection and finance ledger sync. |
 | `GET` | `/v1/drops` | User Bearer | Enforces `feature.drops` display gate (`403 FEATURE_DISABLED` if `hidden`/`disabled`). Returns sealed/recent chests, configured drop-table prize probability previews (`tables`), active inventory items, active timed boost state, and daily/weekly open counts. |
 | `POST` | `/v1/drops/:grantId/open` | User Bearer, `20/m` | Enforces `feature.drops` gate, user eligibility, daily/weekly chest limits, and treasury floor protection (`pay_full_then_pause`). Atomically marks chest `opened`, rolls CSPRNG weighted reward (supporting primary + `bonusRewards` multi-prize packs), credits P/XP/inventory items, and syncs `drop_reward_payout` finance events. |
-| `POST` | `/v1/drops/inventory/:itemId/activate-boost` | User Bearer, `15/m` | Enforces `feature.drops` gate and single-active timed boost constraint inside an atomic DB transaction; activates a stacked inventory boost item for its configured `durationHours`. |
+| `POST` | `/v1/drops/inventory/:itemId/activate-boost` | User Bearer, `15/m` | Enforces `feature.drops` gate inside an atomic DB transaction; activates a stacked inventory `boost_24h` item for its configured `durationHours`. Active non-expired `boost_24h` items sum cleanly into `activeTimedBoostPct` and are clamped by `ceilings.maxTotalBoostPct`. |
 | `GET` | `/v1/payouts` | User Bearer | Lists the current user's payout requests (`pending`, `approved`, `paid`, `rejected`). |
 | `POST` | `/v1/payouts` | User Bearer, `10/m`, Turnstile, Maintenance Guard | Body: `{ method: "paypal" \| "bank" \| "crypto", destination, amount, turnstileToken? }`. Blocked during maintenance grace/active for non-bypass users (`503 PLATFORM_MAINTENANCE`). Enforces `feature.payouts` gate (`403 PAYOUTS_UNAVAILABLE`), validates minimums (with level payout-min discount), checks payout holds, atomically debits `payout_hold` (with automatic `payout_refund` rollback if payout row persistence fails), and queues payout. |
 
@@ -150,6 +150,15 @@ All endpoints below require Platform Client context (`requirePlatformClient`) an
 | `POST` | `/v1/community-surveys/:surveyId/submit` | User Bearer, `30/m` | Enforces `feature.community_surveys`, participant eligibility, non-self check, atomic completion + conditional `completions_count` quota enforcement in one transaction, daily/weekly/host XP caps, cooldowns, and silent vs visible cap notices. |
 | `POST` | `/v1/community-surveys/:surveyId/flag` | User Bearer, `20/m` | Enforces `feature.community_surveys` and participant eligibility (prevents blocked/`pending_review` report brigading). Rejects already-hidden/removed or own surveys; auto-flags/hides surveys when open reports reach `autoHideFlagThreshold`. |
 | `DELETE` | `/v1/community-surveys/:surveyId` | User Bearer | Enforces `feature.community_surveys`. Archives the signed-in host's own Community Survey (`is_active = 0`). |
+
+### 4.3b Group Drops, Public Profiles & Badges (User Flow)
+| Method | Path | Auth / Limits | Request / Notes |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/v1/group-drops` | User Bearer | Enforces `feature.group_drops` gate (`403 FEATURE_DISABLED`). Returns active Group Drop cycle, live/cooldown status, `pausedBelowFloor`, user contributions (`userContributionsInCycle`, `userQualified`), and recent cycles. |
+| `GET` | `/v1/profiles/:username` | User Bearer, `60/m` | Case-insensitive lookup returning public profile details (`username`, `level`, `rankTitle`, `memberSince`, `bio`, `featuredBadgeKey`, `topPercentileLabel`, clean stats, earned badges) or `404 PROFILE_NOT_FOUND` if private/disabled. |
+| `POST` | `/v1/profiles/:username/report` | User Bearer, `10/m` | Body: `{ reason, details? }`. Submits a profile moderation report (`spam`, `harassment`, `inappropriate`, `impersonation`, `other`). |
+| `GET` | `/v1/me/badges` | User Bearer | Returns the signed-in user's full active badge catalog (`earned`, `awardedAt`, `progressCurrent`, `progressTarget`) across dynamic & grant-based badges. |
+| `PATCH` | `/v1/me/profile-settings` | User Bearer, `20/m` | Body: `{ publicProfileEnabled?, bio?, featuredBadgeKey? }`. Validates bio against blocked-word filter and verifies featured badge ownership; returns updated settings and refreshed `user` profile. |
 
 ### 4.4 Challenge Arena (User Hub & Server-Authoritative Gameplay)
 | Method | Path | Auth / Limits | Request / Notes |
@@ -184,10 +193,34 @@ Guarded by `requirePlatformContext` + `requireSS` (`platformId === "ss"`):
 | `POST` | `/v1/surveys/:surveyId/complete` | User Bearer | **Disabled:** Always returns `410 SIMULATED_SURVEYS_DISABLED`. |
 | `GET` | `/v1/perks` | User Bearer | Returns active, unclaimed, eligible gifts, polls, missions, and daily/streak perks with user progress/claim status (including `dropTableKey` and `dropCount` `0–5` chest previews). Level-locked perks (`user.level < eligibilityRules.minLevel`, i.e. `!meetsEligibility`) are filtered out server-side and hidden until the required level is achieved. Supports cross-loop Survey ↔ Arena criteria (`total_earned`, `surveys_completed`, `survey_screenouts`, `perks_claimed`, `referrals_count`, `membership_days`, `user_level`, `chat_messages`, `profile_completeness`, plus 12 Arena metrics: `arena_matches_played`, `arena_matches_settled`, `arena_unique_formats`, `arena_wins`, `arena_podium_finishes`, `arena_prizes_won_p`, `arena_xp_won`, `arena_best_score`, `arena_peak_multiplier`, `arena_max_chain`, `arena_tiles_cleared`, `arena_move_accuracy_pct`) with `since_perk_start` / `lifetime` scopes and optional `requireCleanReplay` Fair Play Lock. Arena-linked missions also appear in the Arena tab's collapsible **Arena Challenges** card when both `section.arena` and `section.incentives` are enabled. |
 | `POST` | `/v1/perks/:perkId/claim` | User Bearer, `25/m` | Body: `{ optionValue? }`. Claims a perk or records a poll vote (no Turnstile required), crediting currency + XP, granting `0–5` configured Mystery Chests (`grantedDropsCount`, `dropTableKey` via `perk_claim`), and recording finance pool deltas (exclusively from the `perks` pot). |
-| `GET` | `/v1/leaderboard` | User Bearer | Returns SocialSurveys net-clean user XP/earnings leaderboard (`?period=daily\|weekly\|monthly\|all`), dynamic podium brackets/rewards (including `prizePreview` `dropTableKey` & `dropCount`, and `previousWinners` `awardedDropCount`), and current user rank (excludes Community Survey XP and blocked/`pending_review` accounts per config). |
+| `GET` | `/v1/leaderboard` | User Bearer | Enforces `feature.leaderboard` display gate (`403 FEATURE_DISABLED` if `hidden`/`disabled`). Returns SocialSurveys net-clean user XP/earnings leaderboard (`?period=daily\|weekly\|monthly\|all`), dynamic podium brackets/rewards (including `prizePreview` `dropTableKey` & `dropCount`, and `previousWinners` `awardedDropCount`), and current user rank (excludes Community Survey XP and blocked/`pending_review` accounts per config). |
 | `GET` | `/v1/chat` | User Bearer | Returns the last `50` non-deleted messages from the `global` chat room (oldest → newest). |
 | `POST` | `/v1/chat` | User Bearer, `20/m` | Body: `{ body }` (`1–280` chars, room hardcoded to `global`). Enforces `feature.chat` display gate (`403 FEATURE_DISABLED`), blocked-word moderation filter (`400 MESSAGE_BLOCKED`), rate limit, and posts sanitized message. |
 | `GET` | `/v1/callbacks/cpx` | CPX HMAC (`hash` / `secure_hash`) | Public S2S callback (exempt from active maintenance blocking) for CPX Research completions (`status=1` → `third_party_revenue`), screenouts (`type`/`event`/`status=screenout`, `status=3`, or `is_screenout=1` → `third_party_screenout`, supporting user credit, platform-only receivable, split, or zero-value log), and chargeback reversals (`status=2` → `third_party_reversal` + `survey_reversal`, capped at available balance with shortfall absorbed from `reserve`). Awards configurable flat XP via 4-tier Master → Provider inheritance (`global master` → `global provider override` → `platform master override` → `platform provider override`). Resolves platform share from explicit platform/gross params, `amount_usd` × `CPX_USD_TO_LOCAL_RATE`, or equal 50/50 fallback; verifies `CPX_POSTBACK_SECRET` MD5 signature before deduplication. |
+
+### 5.1 Friends, Two-Way Streaks, Friend Vaults & Nudges (`platformSSRouter`)
+| Method | Path | Auth / Limits | Description |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/v1/friends` | User Bearer | Lists accepted friends, incoming/outgoing requests, blocked pairs, and active friend invite link (`inviteLink`). |
+| `GET` | `/v1/friends/invite/:code` | User Bearer | Previews an active friend invite link (`inviterUsername`, `expiresAt`, remaining uses). |
+| `POST` | `/v1/friends/invite-link` | User Bearer | Creates or rotates the signed-in user's reusable friend invite link. |
+| `POST` | `/v1/friends/request` | User Bearer | Body: `{ username? \| inviteCode? }`. Sends a friend request (or auto-connects via invite code), enforcing daily caps, active friend limits, and decline cooldowns. |
+| `POST` | `/v1/friends/:id/accept` | User Bearer | Accepts an incoming pending friend request. |
+| `POST` | `/v1/friends/:id/decline` | User Bearer | Declines an incoming friend request and applies `declineCooldownHours`. |
+| `DELETE` | `/v1/friends/:id` | User Bearer | Removes an accepted friendship or cancels an outgoing request. |
+| `POST` | `/v1/friends/:id/block` | User Bearer | Blocks a friend/user pair and prevents further invites or requests. |
+| `DELETE` | `/v1/friends/:id/block` | User Bearer | Unblocks a previously blocked pair. |
+| `GET` | `/v1/friends/streaks` | User Bearer | Runs a 60s-throttled lazy auto-settlement check if due, then returns weekly two-way referral streak progress, multiplier tiers, and settlement history. |
+| `GET` | `/v1/friend-vaults` | User Bearer | Runs a 60s-throttled lazy auto-settlement check if due, then returns active/archived Friend Vaults, member progress, invite status, and membership caps. |
+| `POST` | `/v1/friend-vaults` | User Bearer | Body: `{ name }`. Creates a new Friend Vault up to `friendVaults.maxActiveVaultsPerOwner` and `friendVaults.maxTotalVaultMemberships`. |
+| `POST` | `/v1/friend-vaults/:id/invite` | User Bearer | Body: `{ friendUserId }`. Invites an accepted friend into the vault. |
+| `POST` | `/v1/friend-vaults/:id/accept` | User Bearer | Accepts a Friend Vault invite, enforcing `maxMembers`, `maxTotalVaultMemberships`, and pair overlap policy (`allowMultipleVaultsTogether` / `maxSharedVaultsPerPair`). |
+| `POST` | `/v1/friend-vaults/:id/leave` | User Bearer | Leaves an active Friend Vault (owners archiving/dissolving trigger confirmation in UI). |
+| `DELETE` | `/v1/friend-vaults/:id/members/:userId` | User Bearer | Vault owner removes a member from the vault. |
+| `GET` | `/v1/friend-vaults/:id/history` | User Bearer | Returns weekly `friend_vault_settlements` and member disbursement breakdown for the vault. |
+| `GET` | `/v1/nudges` | User Bearer | Evaluates and returns active in-app streak/vault nudges (`maxVisiblePerSession`), respecting user snooze/dismiss state and opt-in preference. |
+| `POST` | `/v1/nudges/state` | User Bearer | Body: `{ nudgeKey, windowStartIso, action: "dismiss" \| "snooze", snoozeHours? }`. Records user dismissal or timed snooze. |
+| `PATCH` | `/v1/nudges/preferences` | User Bearer | Body: `{ nudgesEnabled }`. Toggles per-user friend nudge visibility. |
 
 ---
 
@@ -233,6 +266,10 @@ Requires Staff Bearer JWT (`requireStaffAuth`) with RBAC roles (`super_admin`, `
 | `DELETE` | `/v1/admin/:platformId/users/:userId/overrides/:key` | `maintainer`+ | Removes a user override key. |
 | `POST` | `/v1/admin/:platformId/users/:userId/ledger-adjust` | `platform_admin`+ | Credits or debits user balance/XP manually with audit log and finance pool sync (`reserve` ↔ `users`). |
 | `POST` | `/v1/admin/:platformId/users/:userId/reset-password` | `super_admin` | Resets a user password and revokes active user refresh sessions. |
+| `PATCH` | `/v1/admin/:platformId/users/:userId/public-profile` | `maintainer`+ | Moderates/updates a user's public profile (`publicProfileEnabled`, `bio`, `featuredBadgeKey`) and manages user badge overrides (`grantBadgeKeys`, `revokeBadgeKeys`, `suppressBadgeKeys`, `unsuppressBadgeKeys`, `reason`). |
+| `GET` | `/v1/admin/:platformId/profile-reports` | Any Staff | Lists user profile reports (`?status=open\|dismissed\|actioned`). |
+| `POST` | `/v1/admin/:platformId/profile-reports/:reportId/resolve` | `maintainer`+ | Resolves a profile report (`action`, `note`). |
+| `GET` / `POST` / `PATCH` / `DELETE` | `/v1/admin/:platformId/badges(/:badgeKey)` | Any Staff (`GET`) / `maintainer`+ (`POST`/`PATCH`) / `platform_admin`+ (`DELETE`) | Full catalog CRUD for built-in and custom badges (`tier`, `title`, `description`, `sourceType`, `target`, `rules`, `isActive`, `sortOrder`). |
 | `GET` / `POST` / `PATCH` / `DELETE` | `/v1/admin/:platformId/perks(/:perkId)` | Any Staff (`GET`) / `maintainer`+ | Full CRUD for perks, gifts, polls, and cross-loop missions. Supports optional Mystery Chest rewards (`dropTableKey`, `dropCount` `0–5`). Criteria accept `survey_screenouts` and the 12 Arena / Tile-Clearing Blitz metrics (decimal targets down to `0.1` allowed for `arena_peak_multiplier`) plus `requireCleanReplay?: boolean` (Fair Play Lock: always excludes `refunded`, `held_for_staff`, and `staff_voided`; when `true`, also excludes `score_mismatch` or non-empty `anti_cheat_flags_json` unless `staff_approved`). Rewards pay exclusively from the `perks` pot. |
 | `GET` / `PUT` | `/v1/admin/:platformId/levels` | Any Staff (`GET`) / `maintainer`+ | Reads or saves XP curve parameters and level definitions (rewards, unlocks, rate bonuses). Blank rank titles are saved as `""` and inherit the previous defined title until overridden (no `"Level X"` / `"Tier X"` auto-fill). Admin UI displays internal reward type `"currency"` as **Reward Points (P)**. |
 | `GET` | `/v1/admin/:platformId/payouts` | Any Staff | Lists platform payout queue filtered by status. |
@@ -287,7 +324,7 @@ Requires Staff Bearer JWT (`requireStaffAuth`) with RBAC roles (`super_admin`, `
 | `GET` | `/v1/admin/:platformId/alpha-feedback` | Any Staff (platform-scoped) | Lists submitted closed-Alpha feedback entries and form metadata for review/export. |
 | `DELETE` | `/v1/admin/:platformId/alpha-feedback/:submissionId` | `super_admin` | Deletes a submitted Alpha feedback entry and records audit action `alpha_feedback.delete`. |
 
-### 6.7 Social Economy: Leaderboards, Drops & Community Survey Moderation
+### 6.7 Social Economy: Leaderboards, Drops, Group Drops, Friends, Badges & Settlement
 | Method | Path | Min Role | Description |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/v1/admin/:platformId/leaderboards/settlements` | Any Staff | Lists settled leaderboard windows and per-rank podium prize disbursements (`leaderboard_window_settlements`, `leaderboard_podium_awards` including `dropTableKey` & `awardedDropCount`). |
@@ -296,6 +333,39 @@ Requires Staff Bearer JWT (`requireStaffAuth`) with RBAC roles (`super_admin`, `
 | `POST` | `/v1/admin/:platformId/drops/grant` | `platform_admin`+ | Manually grants 1–10 Mystery Chests from a configured `tableKey` to a user (`drops.manual_grant`). |
 | `GET` | `/v1/admin/:platformId/community-surveys` | Any Staff | Lists Community Surveys (`?status=active\|flagged\|hidden\|removed`) with host risk summary and reporter flags. |
 | `POST` | `/v1/admin/:platformId/community-surveys/:surveyId/moderate` | `platform_admin`+ | Moderates a Community Survey (`action: "approve" \| "restore" \| "hide" \| "remove"`, optional `note`) and resolves open user flags. |
+| `GET` | `/v1/admin/:platformId/group-drops` | Any Staff | Returns Group Drops active cycle state, contributor counts, booster pool headroom, and recent cycle history. |
+| `POST` | `/v1/admin/:platformId/group-drops/reset` | `platform_admin`+ | Archives/closes the current Group Drop cycle and opens a fresh cycle cleanly. |
+| `GET` | `/v1/admin/:platformId/friends/overview` | Any Staff | Returns accepted friendships, pending/blocked counts, active vaults, invite links, and streak/vault settlement payout totals. |
+| `GET` | `/v1/admin/:platformId/friends/settlements` | Any Staff | Lists recent `friend_streak_settlements` and `friend_vault_settlements` (`?limit=10..100`). |
+| `POST` | `/v1/admin/:platformId/friends/settle` | `platform_admin`+ | Body: `{ scope?: "streaks" \| "vaults" \| "both", dryRun?: boolean }`. Manually runs or previews (`dryRun: true`) weekly Friend Streak and/or Friend Vault window settlement. |
+
+#### `SocialEconomyConfig` Reference (`configs.social`)
+Stored globally and overridable per platform via `PUT /v1/admin/configs/global` and `PUT /v1/admin/configs/:platformId`:
+- **`cadences`**: `timezone` (IANA), daily reset (`dailyResetHour`, `dailyResetMinute`), weekly reset (`weeklyResetDayOfWeek`, `weeklyResetHour`, `weeklyResetMinute`), monthly reset (`monthlyResetDayOfMonth`, `monthlyResetHour`, `monthlyResetMinute`), `friendStreakSettlement*` (`DayOfWeek`, `Hour`, `Minute`), `friendVaultSettlement*` (`DayOfWeek`, `Hour`, `Minute`).
+- **`ceilings`**: `maxTotalBoostPct`, `maxReferralBonusPct`, `maxWeeklyPairBonusP`, `maxDailyUserSocialBonusP`, `maxWeeklyUserSocialBonusP`, `minPoolFloorsP` (`{ perks, booster, referrals, reserve }`).
+- **`cleanSurveys`**: `excludeAdminAdjust`, `excludeCommunitySurveys`, `excludeScreenouts`, `excludeFailedQuality`, `subtractReversals`, `deductReversalsInCurrentWindow`, `allowNegativeWindowScore`, `hideNegativeFromPublicLeaderboard`, `includeReferralBonusInLeaderboard`, `includeLevelRewardsInLeaderboard`, `includePerkCreditsInLeaderboard`, `minCleanSurveySeconds`.
+- **`communitySurveys`**: `freeXp`, `paidBoostedXp`, `dailyXpCap`, `weeklyXpCap`, `dailyCompletionXpCap`, `cooldownMinutes`, `maxRewardedPerHostPerDay`, `maxRewardedPerHostTotal`, `allowSubmitWhenCapped`, `silentCapEnforcement`, `excludeFromLeaderboards`, `excludeFromGroupDrops`, `freeHostQuotaPerWeek`, `paidHostMinSpendP`, `blockExternalUrls`, `minHostLevel`, `boostRevenuePool`, `autoHideFlagThreshold`, `maxQuestionsFree`, `maxQuestionsBoosted`, `maxResponsesFree`, `maxResponsesBoosted`.
+- **`activityFeed`**: `enabled`, `minPayoutEventP`, `minArenaWinStreak`, `minCleanSurveyMilestone`, `delaySeconds`, `maxItems`, `handleDisplayMode` (`masked \| public_username`), `emptyStateMode` (`hide \| prompt`), `includeSoloInArenaStreak`, `includePodiumWins`, `includeGroupDrops`, `includeFriendVaults`.
+- **`eligibility`**: `disqualifyBlocked`, `disqualifyPendingReview`, `disqualifyWatchlist`, `disqualifyApprovedHold`.
+- **`leaderboard`**: `defaultPeriod`, `fundingPool`, `autoSettlePodiumPrizes`, `maxEntries`, `allTimeEnabled`, `periods` (`daily`, `weekly`, `monthly` brackets with `prizeP`, `prizeXp`, `dropTableKey`, `dropCount`, `badgeKey`).
+- **`drops`**: `enabled`, `fundingPool`, `floorFallbackMode`, `fallbackXp`, `maxDropsPerUserPerDay`, `maxDropsPerUserPerWeek`, `emitToActivityFeed`, `minFeedPayoutP`, `entries`, `tables`.
+- **`groupDrops`**: `enabled`, `targetCleanSurveys`, `boostPct`, `boostDurationHours`, `eligibleMode` (`contributors_only \| all_eligible`), `minUserContributions`, `bonusChestTableKey`, `bonusChestCount`, `cooldownHoursAfterBoost`.
+- **`friends`**: `enabled`, `maxActiveFriends`, `maxPendingOutgoing`, `inviteLinkEnabled`, `inviteLinkDefaultMaxUses`, `inviteLinkExpiresHours`, `declineCooldownHours`, `maxRequestsPerDay`.
+- **`friendStreaks`**: `enabled`, `requireReferralLink`, `minSurveysPerUserPerWeek`, `bonusPerUserP`, `bonusPerUserXp`, `fundingPool`, `badgeKey`, `autoSettle`, `resetStreakOnSkip`, `streakMultiplierTiers`, `replaceSignupBonus`.
+- **`friendVaults`**: `enabled`, `minMembers`, `maxMembers`, `maxActiveVaultsPerOwner`, `maxTotalVaultMemberships`, `allowMultipleVaultsTogether`, `maxSharedVaultsPerPair`, `minSurveysPerMemberPerWeek`, `baseVaultBonusP`, `baseVaultBonusXp`, `perExtraMemberBonusP`, `boostPctReward`, `boostDurationHours`, `dropTableKey`, `badgeKey`, `fundingPool`, `requireAllMembersClean`, `autoSettle`.
+- **`nudges`**: `enabled`, `maxVisiblePerSession`, `snoozeHoursDefault`, `showStreakNudge`, `showVaultNudge`, `nearUnlockSurveysRemaining`.
+
+#### Dynamic Badge `rules_json` Schemas (`badge_definitions.rules_json`)
+- **`streak`**: `{ window: "lifetime" | "rolling_7d" | "rolling_30d" }` — compares qualifying net clean surveys completed (`>= target`).
+- **`percentile`**: `{ window: "lifetime" | "rolling_7d" | "rolling_30d", percentilePct: 1..100, metric: "earnings" | "surveys", minPoolSize: number, minSurveys: number, rounding: "ceil" | "floor" }` — computes top-X% rank cutoff across eligible users.
+- **`podium`**: `{ matchAnyPodium: boolean }` — evaluates settled leaderboard podium count (`>= target`).
+- **`group_drop`**: `{}` — evaluates distinct unlocked Group Drop cycles contributed to (`>= target`).
+- **`level` / `perk` / `arena` / `custom`**: `{}` — granted explicitly on level/perk/arena triggers or staff/system badge awards (`awardUserBadge`).
+
+#### Social Economy Settlement Schedules
+- **Leaderboards:** Configured via `cadences` (`timezone`, daily/weekly/monthly reset clocks); settled lazily when a leaderboard period is fetched after window close (when `autoSettlePodiumPrizes` is enabled) or manually via `POST /v1/admin/:platformId/leaderboards/settle`.
+- **Group Drops:** Evaluated event-driven on clean `internal` / `cpx` survey completions; transitions `active` → `boost_live` for `boostDurationHours` when unlocked (subject to `booster` pool floor), followed by `cooldownHoursAfterBoost` before the next cycle opens.
+- **Friend Streaks & Friend Vaults:** Configured via `cadences.friendStreakSettlement*` and `cadences.friendVaultSettlement*`; settled idempotently on server startup (`+5s`), every `15` minutes in `server.ts`, via 60s-throttled lazy checks on `GET /v1/friends/streaks` & `GET /v1/friend-vaults`, and manually via `POST /v1/admin/:platformId/friends/settle`.
 
 ---
 
@@ -309,7 +379,7 @@ Environment configuration (`server/env.ts`) and startup Test-DB hydration (`serv
 | `ALLOW_DEV_SEEDS` | Non-`live` Config | Optional boolean override (`false`/`0`/`no` disables dev treasury prefills in `local` or `test`). Ignored in `live` (always disabled). Automatic `1000 P` user starter balance grants (`grantDevStarterBalance`) are disabled in all environments. |
 | `TEST_DB_MIRROR_URL` | `local` Startup Sync | Remote non-`live` URL (`http://` or `https://`) polled once on `local` startup (`4000ms` timeout) to hydrate SQLite with remote Test DB state, falling back cleanly to local seed prefills if unreachable. |
 | `MIRROR_SYNC_SECRET` | `>= 16` char Shared Secret | Shared secret sent in `X-Mirror-Secret` header by local startup sync to authenticate `/v1/system/mirror-export`. |
-| `GET` `/v1/system/mirror-export` | Core Scope + `X-Mirror-Secret` | Exports topological JSON snapshot across all 47 operational tables (`MIRROR_TABLE_ORDER`, excluding `platform_api_keys`, `platform_external_keys`, `request_nonces`, and `user_sessions`). Fails closed with `403 MIRROR_DISABLED_IN_LIVE` when `APP_ENV=live`, `503 MIRROR_SECRET_NOT_CONFIGURED` if secret `< 16` chars, and `403 INVALID_MIRROR_SECRET` on constant-time mismatch. |
+| `GET` `/v1/system/mirror-export` | Core Scope + `X-Mirror-Secret` | Exports topological JSON snapshot across all `61` operational tables (`MIRROR_TABLE_ORDER`, covering `65` schema tables and `51` indexes across SQLite/PostgreSQL while excluding `platform_api_keys`, `platform_external_keys`, `request_nonces`, and `user_sessions`). Fails closed with `403 MIRROR_DISABLED_IN_LIVE` when `APP_ENV=live`, `503 MIRROR_SECRET_NOT_CONFIGURED` if secret `< 16` chars, and `403 INVALID_MIRROR_SECRET` on constant-time mismatch. |
 | `GET` `/v1/admin/system/env-status` | Staff Bearer (`admin`) | Returns active `appEnv`, `devSeedsEnabled`, `mirrorExportAllowed`, `databaseEngine`, `mirrorConfig` (`configured`, `targetHost`, `hasSecret`), and `mirrorStatus` (`state`, `sourceHost`, `lastAttemptAt`, `tablesSynced`, `rowsSynced`, `note`). |
 | `POST` `/v1/system/arena-sweep` | Core Scope + `X-Sweep-Secret` | Scheduled Arena sweep hook for scale-to-zero hosting (e.g. Cloud Scheduler). Body: `{ platformId?: string }` (omit or `"all"` for all active platforms). Fails closed with `503 SWEEP_SECRET_NOT_CONFIGURED` if `ARENA_SWEEP_SECRET` is `< 16` chars, and `403 INVALID_SWEEP_SECRET` on constant-time mismatch. |
 | `ARENA_SWEEP_SECRET` | `>= 16` char Shared Secret | Authenticates `X-Sweep-Secret` on `POST /v1/system/arena-sweep`. |

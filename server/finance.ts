@@ -86,6 +86,8 @@ export const ALLOWED_FILTER_ENTRY_TYPES: FinanceEntryType[] = [
   'level_reward_payout',
   'leaderboard_prize_payout',
   'drop_reward_payout',
+  'friend_streak_payout',
+  'friend_vault_payout',
   'community_survey_boost',
   'referral_payout',
   'arena_entry_hold',
@@ -368,12 +370,14 @@ function normalizePoolDeltas(
     case 'level_reward_payout':
     case 'leaderboard_prize_payout':
     case 'drop_reward_payout':
+    case 'friend_vault_payout':
       if (userDeltaP !== 0) {
         clean.perks = -userDeltaP;
         clean.users = userDeltaP;
       }
       break;
     case 'referral_payout':
+    case 'friend_streak_payout':
       if (userDeltaP !== 0) {
         clean.referrals = -userDeltaP;
         clean.users = userDeltaP;
@@ -525,6 +529,8 @@ export async function recordPlatformFinanceEvent(input: RecordFinanceEventInput)
       case 'level_reward_payout':
       case 'leaderboard_prize_payout':
       case 'drop_reward_payout':
+      case 'friend_streak_payout':
+      case 'friend_vault_payout':
       case 'referral_payout':
         addPerkLevelRef = Math.max(0, userDeltaP);
         break;

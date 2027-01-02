@@ -11,6 +11,7 @@ import type {
   BadgeWindow,
 } from '../../types';
 import InfoHint from './InfoHint';
+import NumericInput, { NumericScopeProvider, useNumericValidationScope } from './NumericInput';
 
 interface BadgeManagerPanelProps {
   selectedPlatform: string;
@@ -142,6 +143,7 @@ export default function BadgeManagerPanel({
   const [creating, setCreating] = useState(false);
   const [form, setForm] = useState<DraftBadgeForm>(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
+  const badgeScope = useNumericValidationScope();
   const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
 
   const notify = (msg: string, type: 'success' | 'error' = 'success') => {
@@ -220,6 +222,9 @@ export default function BadgeManagerPanel({
 
   const handleSave = async () => {
     if (saving) return;
+    if (!badgeScope.validateOrNotify((msg, type) => notify(msg, type === 'error' ? 'error' : 'success'))) {
+      return;
+    }
     setSaving(true);
     setFeedback(null);
     try {
@@ -442,6 +447,7 @@ export default function BadgeManagerPanel({
             </label>
           </div>
 
+          <NumericScopeProvider scope={badgeScope}>
           <div className="rounded-lg bg-black/35 border border-white/10 p-3 space-y-2.5">
             <div className="text-[0.62rem] font-extrabold uppercase tracking-wider text-gray-300">
               Evaluation Rules
@@ -457,18 +463,14 @@ export default function BadgeManagerPanel({
                       text="Minimum completed surveys required inside the selected time window to earn this badge."
                     />
                   </span>
-                  <input
-                    type="number"
+                  <NumericInput
                     min={1}
                     max={100000}
+                    integer
+                    label="Target Surveys"
                     value={form.target}
-                    onChange={(e) =>
-                      setForm((p) => ({
-                        ...p,
-                        target: Math.max(1, Math.trunc(Number(e.target.value) || 1)),
-                      }))
-                    }
-                    className="w-full bg-[#0d0d14] border border-white/15 rounded-lg px-2.5 py-1.5 font-mono text-xs text-white outline-none"
+                    onChangeValue={(target) => setForm((p) => ({ ...p, target }))}
+                    className="w-full bg-[#0d0d14] border border-white/15 rounded-lg px-2.5 py-1.5 font-mono text-xs text-white tabular-nums outline-none"
                   />
                 </label>
 
@@ -510,21 +512,16 @@ export default function BadgeManagerPanel({
                       text="Percentage of eligible members who qualify (e.g., 1 for Top 1%, 5 for Top 5%, 10 for Top 10%). Also drives the profile Top X% label."
                     />
                   </span>
-                  <input
-                    type="number"
+                  <NumericInput
                     min={1}
                     max={100}
+                    integer
+                    label="Top % Cutoff"
                     value={form.rules.percentilePct ?? 10}
-                    onChange={(e) =>
-                      setForm((p) => ({
-                        ...p,
-                        rules: {
-                          ...p.rules,
-                          percentilePct: Math.max(1, Math.min(100, Math.trunc(Number(e.target.value) || 1))),
-                        },
-                      }))
+                    onChangeValue={(percentilePct) =>
+                      setForm((p) => ({ ...p, rules: { ...p.rules, percentilePct } }))
                     }
-                    className="w-full bg-[#0d0d14] border border-white/15 rounded-lg px-2.5 py-1.5 font-mono text-xs text-white outline-none"
+                    className="w-full bg-[#0d0d14] border border-white/15 rounded-lg px-2.5 py-1.5 font-mono text-xs text-white tabular-nums outline-none"
                   />
                 </label>
 
@@ -588,21 +585,16 @@ export default function BadgeManagerPanel({
                       text="Minimum number of ranked members in this platform/window before anyone can receive this Top % badge."
                     />
                   </span>
-                  <input
-                    type="number"
+                  <NumericInput
                     min={1}
                     max={100000}
+                    integer
+                    label="Min Eligible Pool"
                     value={form.rules.minPoolSize ?? 5}
-                    onChange={(e) =>
-                      setForm((p) => ({
-                        ...p,
-                        rules: {
-                          ...p.rules,
-                          minPoolSize: Math.max(1, Math.trunc(Number(e.target.value) || 1)),
-                        },
-                      }))
+                    onChangeValue={(minPoolSize) =>
+                      setForm((p) => ({ ...p, rules: { ...p.rules, minPoolSize } }))
                     }
-                    className="w-full bg-[#0d0d14] border border-white/15 rounded-lg px-2.5 py-1.5 font-mono text-xs text-white outline-none"
+                    className="w-full bg-[#0d0d14] border border-white/15 rounded-lg px-2.5 py-1.5 font-mono text-xs text-white tabular-nums outline-none"
                   />
                 </label>
 
@@ -614,21 +606,16 @@ export default function BadgeManagerPanel({
                       text="Minimum completed surveys a member needs inside the window to qualify for the Top % pool."
                     />
                   </span>
-                  <input
-                    type="number"
+                  <NumericInput
                     min={0}
                     max={100000}
+                    integer
+                    label="Min Surveys"
                     value={form.rules.minSurveys ?? 1}
-                    onChange={(e) =>
-                      setForm((p) => ({
-                        ...p,
-                        rules: {
-                          ...p.rules,
-                          minSurveys: Math.max(0, Math.trunc(Number(e.target.value) || 0)),
-                        },
-                      }))
+                    onChangeValue={(minSurveys) =>
+                      setForm((p) => ({ ...p, rules: { ...p.rules, minSurveys } }))
                     }
-                    className="w-full bg-[#0d0d14] border border-white/15 rounded-lg px-2.5 py-1.5 font-mono text-xs text-white outline-none"
+                    className="w-full bg-[#0d0d14] border border-white/15 rounded-lg px-2.5 py-1.5 font-mono text-xs text-white tabular-nums outline-none"
                   />
                 </label>
 
@@ -670,18 +657,14 @@ export default function BadgeManagerPanel({
                       text="Number of distinct unlocked or completed Group Drop cycles the member must contribute to."
                     />
                   </span>
-                  <input
-                    type="number"
+                  <NumericInput
                     min={1}
                     max={100000}
+                    integer
+                    label="Min Unlocked Cycles"
                     value={form.target}
-                    onChange={(e) =>
-                      setForm((p) => ({
-                        ...p,
-                        target: Math.max(1, Math.trunc(Number(e.target.value) || 1)),
-                      }))
-                    }
-                    className="w-full bg-[#0d0d14] border border-white/15 rounded-lg px-2.5 py-1.5 font-mono text-xs text-white outline-none"
+                    onChangeValue={(target) => setForm((p) => ({ ...p, target }))}
+                    className="w-full bg-[#0d0d14] border border-white/15 rounded-lg px-2.5 py-1.5 font-mono text-xs text-white tabular-nums outline-none"
                   />
                 </label>
               </div>
@@ -697,18 +680,14 @@ export default function BadgeManagerPanel({
                       text="Number of qualifying leaderboard podium awards required to earn this badge."
                     />
                   </span>
-                  <input
-                    type="number"
+                  <NumericInput
                     min={1}
                     max={100000}
+                    integer
+                    label="Min Podium Finishes"
                     value={form.target}
-                    onChange={(e) =>
-                      setForm((p) => ({
-                        ...p,
-                        target: Math.max(1, Math.trunc(Number(e.target.value) || 1)),
-                      }))
-                    }
-                    className="w-full bg-[#0d0d14] border border-white/15 rounded-lg px-2.5 py-1.5 font-mono text-xs text-white outline-none"
+                    onChangeValue={(target) => setForm((p) => ({ ...p, target }))}
+                    className="w-full bg-[#0d0d14] border border-white/15 rounded-lg px-2.5 py-1.5 font-mono text-xs text-white tabular-nums outline-none"
                   />
                 </label>
 
@@ -744,6 +723,7 @@ export default function BadgeManagerPanel({
               </p>
             )}
           </div>
+          </NumericScopeProvider>
 
           <label className="block space-y-1">
             <span className="text-[0.62rem] font-bold uppercase text-gray-400">Description (4–160 chars)</span>

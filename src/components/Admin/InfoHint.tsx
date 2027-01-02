@@ -5,10 +5,18 @@ import { Info } from 'lucide-react';
 interface InfoHintProps {
   text: string;
   label?: string;
+  defaultText?: string;
+  rangeText?: string;
   className?: string;
 }
 
-export default function InfoHint({ text, label = 'Setting info', className = '' }: InfoHintProps) {
+export default function InfoHint({
+  text,
+  label = 'Setting info',
+  defaultText,
+  rangeText,
+  className = '',
+}: InfoHintProps) {
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
   const [hoverOpen, setHoverOpen] = useState(false);
@@ -21,9 +29,9 @@ export default function InfoHint({ text, label = 'Setting info', className = '' 
     const el = triggerRef.current;
     if (!el) return;
     const rect = el.getBoundingClientRect();
-    const popoverWidth = Math.min(260, window.innerWidth - 16);
+    const popoverWidth = Math.min(280, window.innerWidth - 16);
     const spaceAbove = rect.top;
-    const placement: 'top' | 'bottom' = spaceAbove >= 110 ? 'top' : 'bottom';
+    const placement: 'top' | 'bottom' = spaceAbove >= 120 ? 'top' : 'bottom';
     const top = placement === 'top' ? rect.top - 8 : rect.bottom + 8;
     const centeredLeft = rect.left + rect.width / 2 - popoverWidth / 2;
     const left = Math.max(8, Math.min(centeredLeft, window.innerWidth - popoverWidth - 8));
@@ -99,12 +107,18 @@ export default function InfoHint({ text, label = 'Setting info', className = '' 
                   position: 'fixed',
                   top: coords.top,
                   left: coords.left,
-                  width: Math.min(260, window.innerWidth - 16),
+                  width: Math.min(280, window.innerWidth - 16),
                   transform: coords.placement === 'top' ? 'translateY(-100%)' : 'translateY(0)',
                 }}
-                className="z-[4800] pointer-events-auto rounded-xl bg-[#120722]/98 border border-[#00d4ff]/45 px-3 py-2 text-[0.68rem] leading-relaxed text-gray-200 shadow-[0_12px_32px_rgba(0,0,0,0.65)] backdrop-blur-md"
+                className="z-[4800] pointer-events-auto rounded-xl bg-[#120722]/98 border border-[#00d4ff]/40 px-3 py-2.5 text-[0.7rem] leading-relaxed text-gray-200 shadow-[0_12px_32px_rgba(0,0,0,0.65)] backdrop-blur-md space-y-1.5"
               >
-                {text}
+                <div className="whitespace-pre-line">{text}</div>
+                {(defaultText || rangeText) && (
+                  <div className="pt-1 border-t border-white/10 text-[0.62rem] text-gray-400 flex flex-wrap gap-x-2.5 gap-y-0.5">
+                    {defaultText && <span>Default: <span className="text-gray-200 font-medium">{defaultText}</span></span>}
+                    {rangeText && <span>Range: <span className="text-gray-200 font-medium">{rangeText}</span></span>}
+                  </div>
+                )}
               </div>,
               document.body
             )}

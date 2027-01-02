@@ -293,6 +293,168 @@ export function normalizeSocialConfig(
         168
       ),
     },
+    friends: {
+      enabled: asBool(raw?.friends?.enabled, base.friends.enabled),
+      maxActiveFriends: clampInt(raw?.friends?.maxActiveFriends, base.friends.maxActiveFriends, 1, 500),
+      maxPendingOutgoing: clampInt(raw?.friends?.maxPendingOutgoing, base.friends.maxPendingOutgoing, 1, 100),
+      inviteLinkEnabled: asBool(raw?.friends?.inviteLinkEnabled, base.friends.inviteLinkEnabled),
+      inviteLinkDefaultMaxUses: clampInt(
+        raw?.friends?.inviteLinkDefaultMaxUses,
+        base.friends.inviteLinkDefaultMaxUses,
+        1,
+        100
+      ),
+      inviteLinkExpiresHours: clampInt(
+        raw?.friends?.inviteLinkExpiresHours,
+        base.friends.inviteLinkExpiresHours,
+        1,
+        24 * 90
+      ),
+      declineCooldownHours: clampInt(
+        raw?.friends?.declineCooldownHours,
+        base.friends.declineCooldownHours,
+        0,
+        24 * 30
+      ),
+      maxRequestsPerDay: clampInt(raw?.friends?.maxRequestsPerDay, base.friends.maxRequestsPerDay, 1, 100),
+    },
+    friendStreaks: {
+      enabled: asBool(raw?.friendStreaks?.enabled, base.friendStreaks.enabled),
+      requireReferralLink: asBool(
+        raw?.friendStreaks?.requireReferralLink,
+        base.friendStreaks.requireReferralLink
+      ),
+      minSurveysPerUserPerWeek: clampInt(
+        raw?.friendStreaks?.minSurveysPerUserPerWeek,
+        base.friendStreaks.minSurveysPerUserPerWeek,
+        1,
+        100
+      ),
+      bonusPerUserP: clampInt(raw?.friendStreaks?.bonusPerUserP, base.friendStreaks.bonusPerUserP, 0, 100_000),
+      bonusPerUserXp: clampInt(raw?.friendStreaks?.bonusPerUserXp, base.friendStreaks.bonusPerUserXp, 0, 100_000),
+      fundingPool:
+        raw?.friendStreaks?.fundingPool === 'referrals' ||
+        raw?.friendStreaks?.fundingPool === 'perks' ||
+        raw?.friendStreaks?.fundingPool === 'reserve'
+          ? raw.friendStreaks.fundingPool
+          : base.friendStreaks.fundingPool,
+      badgeKey:
+        typeof raw?.friendStreaks?.badgeKey === 'string' && raw.friendStreaks.badgeKey.trim()
+          ? raw.friendStreaks.badgeKey.trim().toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 48)
+          : raw?.friendStreaks?.badgeKey === null
+            ? null
+            : base.friendStreaks.badgeKey,
+      autoSettle: asBool(raw?.friendStreaks?.autoSettle, base.friendStreaks.autoSettle),
+      resetStreakOnSkip: asBool(
+        raw?.friendStreaks?.resetStreakOnSkip,
+        base.friendStreaks.resetStreakOnSkip
+      ),
+      streakMultiplierTiers: Array.isArray(raw?.friendStreaks?.streakMultiplierTiers)
+        ? raw.friendStreaks.streakMultiplierTiers
+            .map((t) => ({
+              minWeek: clampInt(t?.minWeek, 1, 1, 520),
+              bonusMultiplierPct: clampInt(t?.bonusMultiplierPct, 100, 100, 500),
+            }))
+            .sort((a, b) => a.minWeek - b.minWeek)
+            .slice(0, 10)
+        : base.friendStreaks.streakMultiplierTiers,
+      replaceSignupBonus: asBool(
+        raw?.friendStreaks?.replaceSignupBonus,
+        base.friendStreaks.replaceSignupBonus
+      ),
+    },
+    friendVaults: {
+      enabled: asBool(raw?.friendVaults?.enabled, base.friendVaults.enabled),
+      minMembers: clampInt(raw?.friendVaults?.minMembers, base.friendVaults.minMembers, 2, 4),
+      maxMembers: Math.max(
+        clampInt(raw?.friendVaults?.minMembers, base.friendVaults.minMembers, 2, 4),
+        clampInt(raw?.friendVaults?.maxMembers, base.friendVaults.maxMembers, 2, 4)
+      ),
+      maxActiveVaultsPerOwner: clampInt(
+        raw?.friendVaults?.maxActiveVaultsPerOwner,
+        base.friendVaults.maxActiveVaultsPerOwner,
+        0,
+        50
+      ),
+      maxTotalVaultMemberships: clampInt(
+        raw?.friendVaults?.maxTotalVaultMemberships,
+        base.friendVaults.maxTotalVaultMemberships,
+        0,
+        50
+      ),
+      allowMultipleVaultsTogether: asBool(
+        raw?.friendVaults?.allowMultipleVaultsTogether,
+        base.friendVaults.allowMultipleVaultsTogether
+      ),
+      maxSharedVaultsPerPair: clampInt(
+        raw?.friendVaults?.maxSharedVaultsPerPair,
+        base.friendVaults.maxSharedVaultsPerPair,
+        1,
+        25
+      ),
+      minSurveysPerMemberPerWeek: clampInt(
+        raw?.friendVaults?.minSurveysPerMemberPerWeek,
+        base.friendVaults.minSurveysPerMemberPerWeek,
+        1,
+        100
+      ),
+      baseVaultBonusP: clampInt(raw?.friendVaults?.baseVaultBonusP, base.friendVaults.baseVaultBonusP, 0, 100_000),
+      baseVaultBonusXp: clampInt(
+        raw?.friendVaults?.baseVaultBonusXp,
+        base.friendVaults.baseVaultBonusXp,
+        0,
+        100_000
+      ),
+      perExtraMemberBonusP: clampInt(
+        raw?.friendVaults?.perExtraMemberBonusP,
+        base.friendVaults.perExtraMemberBonusP,
+        0,
+        100_000
+      ),
+      boostPctReward: clampInt(raw?.friendVaults?.boostPctReward, base.friendVaults.boostPctReward, 0, 100),
+      boostDurationHours: clampInt(
+        raw?.friendVaults?.boostDurationHours,
+        base.friendVaults.boostDurationHours,
+        1,
+        168
+      ),
+      dropTableKey:
+        typeof raw?.friendVaults?.dropTableKey === 'string' && raw.friendVaults.dropTableKey.trim()
+          ? raw.friendVaults.dropTableKey.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 48)
+          : raw?.friendVaults?.dropTableKey === null
+            ? null
+            : base.friendVaults.dropTableKey,
+      badgeKey:
+        typeof raw?.friendVaults?.badgeKey === 'string' && raw.friendVaults.badgeKey.trim()
+          ? raw.friendVaults.badgeKey.trim().toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 48)
+          : raw?.friendVaults?.badgeKey === null
+            ? null
+            : base.friendVaults.badgeKey,
+      fundingPool:
+        raw?.friendVaults?.fundingPool === 'perks' ||
+        raw?.friendVaults?.fundingPool === 'referrals' ||
+        raw?.friendVaults?.fundingPool === 'reserve'
+          ? raw.friendVaults.fundingPool
+          : base.friendVaults.fundingPool,
+      requireAllMembersClean: asBool(
+        raw?.friendVaults?.requireAllMembersClean,
+        base.friendVaults.requireAllMembersClean
+      ),
+      autoSettle: asBool(raw?.friendVaults?.autoSettle, base.friendVaults.autoSettle),
+    },
+    nudges: {
+      enabled: asBool(raw?.nudges?.enabled, base.nudges.enabled),
+      maxVisiblePerSession: clampInt(raw?.nudges?.maxVisiblePerSession, base.nudges.maxVisiblePerSession, 1, 5),
+      snoozeHoursDefault: clampInt(raw?.nudges?.snoozeHoursDefault, base.nudges.snoozeHoursDefault, 1, 168),
+      showStreakNudge: asBool(raw?.nudges?.showStreakNudge, base.nudges.showStreakNudge),
+      showVaultNudge: asBool(raw?.nudges?.showVaultNudge, base.nudges.showVaultNudge),
+      nearUnlockSurveysRemaining: clampInt(
+        raw?.nudges?.nearUnlockSurveysRemaining,
+        base.nudges.nearUnlockSurveysRemaining,
+        1,
+        25
+      ),
+    },
   };
 }
 
@@ -697,6 +859,10 @@ export async function getAdminPlatformConfigSnapshot(platformId: string) {
     leaderboard: sparse.social.leaderboard !== undefined ? 'platform' : 'global',
     drops: sparse.social.drops !== undefined ? 'platform' : 'global',
     groupDrops: sparse.social.groupDrops !== undefined ? 'platform' : 'global',
+    friends: sparse.social.friends !== undefined ? 'platform' : 'global',
+    friendStreaks: sparse.social.friendStreaks !== undefined ? 'platform' : 'global',
+    friendVaults: sparse.social.friendVaults !== undefined ? 'platform' : 'global',
+    nudges: sparse.social.nudges !== undefined ? 'platform' : 'global',
   } as const;
 
   return {
@@ -805,17 +971,22 @@ export async function resolveConfigForUser(platformId: string, userId: string | 
       const nowIso = new Date().toISOString();
       const timedRow = (await db
         .prepare(`
-          SELECT label, value_num
+          SELECT COALESCE(SUM(value_num), 0) AS total_pct,
+                 MIN(label) AS first_label,
+                 COUNT(*) AS cnt
           FROM user_reward_inventory
           WHERE platform_id = ? AND user_id = ? AND item_type = 'boost_24h'
             AND status = 'active' AND activated_at IS NOT NULL AND expires_at IS NOT NULL AND expires_at > ?
-          ORDER BY activated_at ASC
-          LIMIT 1
         `)
-        .get(platformId, userId, nowIso)) as { label: string; value_num: number } | undefined;
-      if (timedRow && Number(timedRow.value_num) > 0) {
-        activeTimedBoostPct = Math.max(0, Math.floor(Number(timedRow.value_num)));
-        activeTimedBoostLabel = String(timedRow.label || `+${activeTimedBoostPct}% DROP`);
+        .get(platformId, userId, nowIso)) as
+        | { total_pct: number; first_label: string | null; cnt: number }
+        | undefined;
+      if (timedRow && Number(timedRow.total_pct) > 0) {
+        activeTimedBoostPct = Math.max(0, Math.floor(Number(timedRow.total_pct)));
+        activeTimedBoostLabel =
+          Number(timedRow.cnt ?? 0) === 1 && timedRow.first_label
+            ? String(timedRow.first_label)
+            : `+${activeTimedBoostPct}% TIMED BOOST`;
       }
     } catch {
       // Ignore if inventory table is not yet initialized during migration

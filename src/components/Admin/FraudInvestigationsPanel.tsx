@@ -25,6 +25,7 @@ import type {
   FraudReviewStatus,
 } from '../../types';
 import InfoHint from './InfoHint';
+import NumericInput from './NumericInput';
 
 interface FraudInvestigationsPanelProps {
   platformId: string;
@@ -399,18 +400,19 @@ export default function FraudInvestigationsPanel({
                     text="Cumulative risk score threshold (30–100) at which an account is automatically placed in Pending Review with payouts held until staff makes a verdict."
                   />
                 </label>
-                <input
-                  type="number"
+                <NumericInput
                   min={30}
                   max={100}
+                  integer
+                  label="Auto-Block Score Threshold"
                   value={policyDraft.autoBlockScoreThreshold}
-                  onChange={(e) =>
+                  onChangeValue={(autoBlockScoreThreshold) =>
                     setPolicyDraft({
                       ...policyDraft,
-                      autoBlockScoreThreshold: Math.max(30, Math.min(100, Number(e.target.value) || 80)),
+                      autoBlockScoreThreshold,
                     })
                   }
-                  className="w-full bg-black/50 border border-white/15 rounded-lg px-3 py-2 text-xs text-white font-mono outline-none"
+                  className="w-full bg-black/50 border border-white/15 rounded-lg px-3 py-2 text-xs text-white font-mono tabular-nums outline-none"
                 />
               </div>
 

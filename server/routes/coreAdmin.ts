@@ -15,6 +15,8 @@ import { getEffectiveSocialConfig } from '../socialGuardrails.ts';
 import { emitActivityFeedEvent } from '../activityFeed.ts';
 import { getAdminDropAuditSnapshot, grantDropChest } from '../drops.ts';
 import { adminResetGroupDropCycle, getAdminGroupDropsOverview } from '../groupDrops.ts';
+import { settleFriendStreaksForWindow } from '../friendStreaks.ts';
+import { settleFriendVaultsForWindow } from '../friendVaults.ts';
 import {
   adminUpdateUserPublicProfile,
   createAdminBadgeDefinition,
@@ -4600,4 +4602,132 @@ coreAdminRouter.post(
     }
   }
 );
+
+// Friends Graph, Two-Way Referral Streaks, and Friend Vaults Admin Routes
+coreAdminRouter.get(
+  '/v1/admin/:platformId/friends/overview',
+  requireStaffAuth(undefined, 'platformId'),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const pid = req.params.platformId;
+      const [acceptedRow, pendingRow, blockedRow, vaultsRow, inviteRow, streakPaidRow, vaultPaidRow] = await Promise.all([
+        db.prepare(`SELECT COUNT(*) AS cnt FROM friendships WHERE platform_id = ? AND status = 'accepted'`).get(pid),
+        db.prepare(`SELECT COUNT(*) AS cnt FROM friendships WHERE platform_id = ? AND status = 'pending'`).get(pid),
+        db.prepare(`SELECT COUNT(*) AS cnt FROM friendships WHERE platform_id = ? AND status = 'blocked'`).get(pid),
+        db.prepare(`SELECT COUNT(*) AS cnt FROM friend_vaults WHERE platform_id = ? AND status = 'active'`).get(pid),
+        db.prepare(`SELECT COUNT(*) AS cnt FROM friend_invite_codes WHERE platform_id = ? AND is_active = 1`).get(pid),
+        db.prepare(`SELECT COUNT(*) AS cnt, COALESCE(SUM(awarded_low_p + awarded_high_p), 0) AS total_p FROM friend_streak_settlements WHERE platform_id = ? AND status = 'paid'`).get(pid),
+        db.prepare(`SELECT COUNT(*) AS cnt, COALESCE(SUM(total_awarded_p), 0) AS total_p FROM friend_vault_settlements WHERE platform_id = ? AND status IN ('paid', 'partial_paid')`).get(pid),
+      ]) as Array<any>;
+
+      return sendOk(res, req, {
+        acceptedFriendships: Number(acceptedRow?.cnt ?? 0),
+        pendingRequests: Number(pendingRow?.cnt ?? 0),
+        blockedPairs: Number(blockedRow?.cnt ?? 0),
+        activeVaults: Number(vaultsRow?.cnt ?? 0),
+        activeInviteLinks: Number(inviteRow?.cnt ?? 0),
+        streakPayoutsCount: Number(streakPaidRow?.cnt ?? 0),
+        streakTotalAwardedP: Number(streakPaidRow?.total_p ?? 0),
+        vaultPayoutsCount: Number(vaultPaidRow?.cnt ?? 0),
+        vaultTotalAwardedP: Number(vaultPaidRow?.total_p ?? 0),
+      });
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+coreAdminRouter.get(
+  '/v1/admin/:platformId/friends/settlements',
+  requireStaffAuth(undefined, 'platformId'),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const pid = req.params.platformId;
+      const limit = Math.min(100, Math.max(10, Number(req.query.limit ?? 30) || 30));
+      const [streaks, vaults] = await Promise.all([
+        db.prepare(`
+          SELECT s.*, ul.username AS low_username, uh.username AS high_username
+          FROM friend_streak_settlements s
+          LEFT JOIN platform_users ul ON ul.id = s.user_low_id
+          LEFT JOIN platform_users uh ON uh.id = s.user_high_id
+          WHERE s.platform_id = ?
+          ORDER BY s.settled_at DESC
+          LIMIT ?
+        `).all(pid, limit),
+        db.prepare(`
+          SELECT s.*, v.name AS vault_name
+          FROM friend_vault_settlements s
+          LEFT JOIN friend_vaults v ON v.id = s.vault_id
+          WHERE s.platform_id = ?
+          ORDER BY s.settled_at DESC
+          LIMIT ?
+        `).all(pid, limit),
+      ]) as [Array<any>, Array<any>];
+
+      return sendOk(res, req, {
+        streaks: streaks.map((s) => ({
+          id: s.id,
+          friendshipId: s.friendship_id,
+          lowUsername: s.low_username ?? s.user_low_id,
+          highUsername: s.high_username ?? s.user_high_id,
+          windowStartIso: s.window_start_iso,
+          windowEndIso: s.window_end_iso,
+          status: s.status,
+          lowSurveys: Number(s.low_surveys ?? 0),
+          highSurveys: Number(s.high_surveys ?? 0),
+          streakWeekNum: Number(s.streak_week_num ?? 0),
+          awardedLowP: Number(s.awarded_low_p ?? 0),
+          awardedHighP: Number(s.awarded_high_p ?? 0),
+          awardedXp: Number(s.awarded_xp ?? 0),
+          skipReason: s.skip_reason ?? null,
+          settledBy: s.settled_by,
+          settledAt: s.settled_at,
+        })),
+        vaults: vaults.map((v) => ({
+          id: v.id,
+          vaultId: v.vault_id,
+          vaultName: v.vault_name ?? v.vault_id,
+          windowStartIso: v.window_start_iso,
+          windowEndIso: v.window_end_iso,
+          status: v.status,
+          targetSurveysPerMember: Number(v.target_surveys_per_member ?? 0),
+          eligibleMembersCount: Number(v.eligible_members_count ?? 0),
+          activeMembersCount: Number(v.active_members_count ?? 0),
+          streakWeekNum: Number(v.streak_week_num ?? 0),
+          totalAwardedP: Number(v.total_awarded_p ?? 0),
+          totalAwardedXp: Number(v.total_awarded_xp ?? 0),
+          skipReason: v.skip_reason ?? null,
+          settledBy: v.settled_by,
+          settledAt: v.settled_at,
+        })),
+      });
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+coreAdminRouter.post(
+  '/v1/admin/:platformId/friends/settle',
+  requireStaffAuth(['super_admin', 'platform_admin'], 'platformId'),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const pid = req.params.platformId;
+      const scope = req.body?.scope === 'streaks' || req.body?.scope === 'vaults' ? req.body.scope : 'both';
+      const dryRun = Boolean(req.body?.dryRun);
+      const streakResult =
+        scope === 'streaks' || scope === 'both'
+          ? await settleFriendStreaksForWindow({ platformId: pid, settledBy: 'admin', dryRun })
+          : null;
+      const vaultResult =
+        scope === 'vaults' || scope === 'both'
+          ? await settleFriendVaultsForWindow({ platformId: pid, settledBy: 'admin', dryRun })
+          : null;
+      return sendOk(res, req, { dryRun, scope, streaks: streakResult, vaults: vaultResult });
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
 

@@ -603,6 +603,66 @@ export interface PublicProfileDto {
   isCurrentUser: boolean;
 }
 
+export interface SocialFriendsConfig {
+  enabled: boolean;
+  maxActiveFriends: number;
+  maxPendingOutgoing: number;
+  inviteLinkEnabled: boolean;
+  inviteLinkDefaultMaxUses: number;
+  inviteLinkExpiresHours: number;
+  declineCooldownHours: number;
+  maxRequestsPerDay: number;
+}
+
+export interface FriendStreakTierConfig {
+  minWeek: number;
+  bonusMultiplierPct: number;
+}
+
+export interface SocialFriendStreaksConfig {
+  enabled: boolean;
+  requireReferralLink: boolean;
+  minSurveysPerUserPerWeek: number;
+  bonusPerUserP: number;
+  bonusPerUserXp: number;
+  fundingPool: 'referrals' | 'perks' | 'reserve';
+  badgeKey: string | null;
+  autoSettle: boolean;
+  resetStreakOnSkip: boolean;
+  streakMultiplierTiers: FriendStreakTierConfig[];
+  replaceSignupBonus: boolean;
+}
+
+export interface SocialFriendVaultsConfig {
+  enabled: boolean;
+  minMembers: number;
+  maxMembers: number;
+  maxActiveVaultsPerOwner: number;
+  maxTotalVaultMemberships: number;
+  allowMultipleVaultsTogether: boolean;
+  maxSharedVaultsPerPair: number;
+  minSurveysPerMemberPerWeek: number;
+  baseVaultBonusP: number;
+  baseVaultBonusXp: number;
+  perExtraMemberBonusP: number;
+  boostPctReward: number;
+  boostDurationHours: number;
+  dropTableKey: string | null;
+  badgeKey: string | null;
+  fundingPool: 'perks' | 'referrals' | 'reserve';
+  requireAllMembersClean: boolean;
+  autoSettle: boolean;
+}
+
+export interface SocialNudgesConfig {
+  enabled: boolean;
+  maxVisiblePerSession: number;
+  snoozeHoursDefault: number;
+  showStreakNudge: boolean;
+  showVaultNudge: boolean;
+  nearUnlockSurveysRemaining: number;
+}
+
 export interface SocialEconomyConfig {
   cadences: SocialCadenceConfig;
   ceilings: SocialStackingCeilingsConfig;
@@ -613,6 +673,10 @@ export interface SocialEconomyConfig {
   leaderboard: SocialLeaderboardConfig;
   drops: SocialDropsConfig;
   groupDrops: SocialGroupDropConfig;
+  friends: SocialFriendsConfig;
+  friendStreaks: SocialFriendStreaksConfig;
+  friendVaults: SocialFriendVaultsConfig;
+  nudges: SocialNudgesConfig;
 }
 
 export interface SparseSocialEconomyConfig {
@@ -629,12 +693,17 @@ export interface SparseSocialEconomyConfig {
   };
   drops?: Partial<SocialDropsConfig>;
   groupDrops?: Partial<SocialGroupDropConfig>;
+  friends?: Partial<SocialFriendsConfig>;
+  friendStreaks?: Partial<SocialFriendStreaksConfig>;
+  friendVaults?: Partial<SocialFriendVaultsConfig>;
+  nudges?: Partial<SocialNudgesConfig>;
 }
 
 export interface LeaderboardPodiumAwardDto {
   rank: number;
   userId: string;
   username: string;
+  publicProfileEnabled?: boolean;
   netEarningsP: number;
   netSurveysCompleted: number;
   awardedP: number;
@@ -1131,6 +1200,8 @@ export type FinanceEntryType =
   | 'level_reward_payout'
   | 'leaderboard_prize_payout'
   | 'drop_reward_payout'
+  | 'friend_streak_payout'
+  | 'friend_vault_payout'
   | 'community_survey_boost'
   | 'referral_payout'
   | 'arena_entry_hold'
@@ -1341,6 +1412,7 @@ export interface ArenaHallOfFameEntry {
   rank: number;
   userId: string;
   username: string;
+  publicProfileEnabled?: boolean;
   level: number;
   matchesPlayed: number;
   wins: number;
@@ -1954,6 +2026,7 @@ export interface ArenaLeaderboardRow {
   entryId: string;
   userId: string;
   username: string;
+  publicProfileEnabled?: boolean;
   attemptNumber: number;
   status: ArenaEntryStatus;
   score: number | null;

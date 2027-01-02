@@ -2,8 +2,11 @@ import { useState } from 'react';
 import { ChevronDown, ChevronRight, Plus, ShieldCheck, Trash2 } from 'lucide-react';
 import type { SocialEconomyConfig, SparseSocialEconomyConfig } from '../../types';
 import InfoHint from './InfoHint';
+import NumericInput from './NumericInput';
+import { describeSocialCadences } from './cadenceLabels';
 import DropsConfigPanel from './DropsConfigPanel';
 import GroupDropsConfigPanel from './GroupDropsConfigPanel';
+import FriendsVaultsConfigPanel from './FriendsVaultsConfigPanel';
 import BadgeManagerPanel from './BadgeManagerPanel';
 import CommunitySurveysModeration from './CommunitySurveysModeration';
 
@@ -306,16 +309,65 @@ export const DEFAULT_SOCIAL_ECONOMY_CONFIG: SocialEconomyConfig = {
     bonusChestCount: 0,
     cooldownHoursAfterBoost: 0,
   },
+  friends: {
+    enabled: true,
+    maxActiveFriends: 50,
+    maxPendingOutgoing: 20,
+    inviteLinkEnabled: true,
+    inviteLinkDefaultMaxUses: 10,
+    inviteLinkExpiresHours: 168,
+    declineCooldownHours: 24,
+    maxRequestsPerDay: 15,
+  },
+  friendStreaks: {
+    enabled: true,
+    requireReferralLink: true,
+    minSurveysPerUserPerWeek: 2,
+    bonusPerUserP: 50,
+    bonusPerUserXp: 40,
+    fundingPool: 'referrals',
+    badgeKey: null,
+    autoSettle: true,
+    resetStreakOnSkip: true,
+    streakMultiplierTiers: [
+      { minWeek: 1, bonusMultiplierPct: 100 },
+      { minWeek: 4, bonusMultiplierPct: 125 },
+      { minWeek: 8, bonusMultiplierPct: 150 },
+    ],
+    replaceSignupBonus: false,
+  },
+  friendVaults: {
+    enabled: true,
+    minMembers: 2,
+    maxMembers: 4,
+    maxActiveVaultsPerOwner: 3,
+    maxTotalVaultMemberships: 3,
+    allowMultipleVaultsTogether: false,
+    maxSharedVaultsPerPair: 1,
+    minSurveysPerMemberPerWeek: 3,
+    baseVaultBonusP: 100,
+    baseVaultBonusXp: 75,
+    perExtraMemberBonusP: 25,
+    boostPctReward: 10,
+    boostDurationHours: 24,
+    dropTableKey: null,
+    badgeKey: null,
+    fundingPool: 'perks',
+    requireAllMembersClean: true,
+    autoSettle: true,
+  },
+  nudges: {
+    enabled: true,
+    maxVisiblePerSession: 2,
+    snoozeHoursDefault: 24,
+    showStreakNudge: true,
+    showVaultNudge: true,
+    nearUnlockSurveysRemaining: 2,
+  },
 };
 
 function cloneObj<T>(value: T): T {
   return JSON.parse(JSON.stringify(value));
-}
-
-function parseIntClamped(raw: string, fallback: number, min: number, max: number): number {
-  const n = Number(raw);
-  if (!Number.isFinite(n)) return fallback;
-  return Math.max(min, Math.min(max, Math.round(n)));
 }
 
 interface SocialConfigSectionProps {
@@ -446,20 +498,29 @@ export default function SocialConfigSection({
     min: number,
     max: number,
     onChange: (val: number) => void,
-    hint?: string
+    hint?: string,
+    meta?: { defaultText?: string; rangeText?: string }
   ) => (
     <label className="block">
       <span className="text-[0.6rem] uppercase text-gray-400 inline-flex items-center gap-1 mb-1">
         <span>{label}</span>
-        {hint && <InfoHint label={`${label} info`} text={hint} />}
+        {hint && (
+          <InfoHint
+            label={`${label} info`}
+            text={hint}
+            defaultText={meta?.defaultText}
+            rangeText={meta?.rangeText}
+          />
+        )}
       </span>
-      <input
-        type="number"
+      <NumericInput
+        value={value}
         min={min}
         max={max}
-        value={value}
-        onChange={(e) => onChange(parseIntClamped(e.target.value, value, min, max))}
-        className="w-full bg-black/40 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white outline-none focus:border-[#00d4ff]/60"
+        integer
+        label={label}
+        onChangeValue={onChange}
+        className="w-full bg-black/40 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white tabular-nums outline-none focus:border-[#00d4ff]/60"
       />
     </label>
   );
@@ -493,6 +554,10 @@ export default function SocialConfigSection({
   const leaderboard = getSection('leaderboard');
   const drops = getSection('drops');
   const groupDrops = getSection('groupDrops');
+  const friends = getSection('friends');
+  const friendStreaks = getSection('friendStreaks');
+  const friendVaults = getSection('friendVaults');
+  const nudges = getSection('nudges');
 
   const patchLeaderboardPeriod = (
     periodKey: 'daily' | 'weekly' | 'monthly',
@@ -524,7 +589,7 @@ export default function SocialConfigSection({
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="text-sm font-extrabold uppercase text-[#00d4ff]">
                 {isGlobalScope
-                  ? 'Social & Guardrails (Phase 1.5)'
+                  ? 'Social & Guardrails'
                   : `${selectedPlatform.toUpperCase()} Social & Guardrails`}
               </h3>
               {!isGlobalScope && (
@@ -558,7 +623,7 @@ export default function SocialConfigSection({
             {renderSectionHeader(
               'cadences',
               'Reset & Settlement Cadences',
-              'Platform timezone schedules for leaderboards, friend streaks, and vaults (no hard-coded Sunday).'
+              `Schedules in ${cadences.timezone} for leaderboards, friend streaks, and vaults.`
             )}
             {(isGlobalScope || hasOverride('cadences')) && (
               <div className="space-y-3">
@@ -646,7 +711,7 @@ export default function SocialConfigSection({
                       <span>Friend Streak Day</span>
                       <InfoHint
                         label="Friend Streak Settlement Day info"
-                        text="Configured weekday when paired Friend Streak progress evaluates and settles (replaces hard-coded Sunday cutoffs)."
+                        text={`Weekday when paired Friend Streak progress evaluates and settles (currently ${describeSocialCadences(cadences).friendStreak}).`}
                       />
                     </span>
                     <select
@@ -1203,13 +1268,13 @@ export default function SocialConfigSection({
                       'Include Group Drops',
                       activityFeed.includeGroupDrops,
                       (v) => patchSection('activityFeed', { includeGroupDrops: v }),
-                      'Reserved toggle for Tier 1 #3: broadcast completed Group Drop team bonus payouts to the Live Wins ticker. Default: Enabled.'
+                      'Broadcast completed Group Drop team bonus payouts to the Live Wins ticker.',
                     )}
                     {toggleField(
                       'Include Friend Vaults',
                       activityFeed.includeFriendVaults,
                       (v) => patchSection('activityFeed', { includeFriendVaults: v }),
-                      'Reserved toggle for Tier 2: broadcast settled Friend Vault pair payouts to the Live Wins ticker. Default: Enabled.'
+                      'Broadcast settled Friend Vault payouts to the Live Wins ticker.',
                     )}
                   </div>
                 </div>
@@ -1427,14 +1492,13 @@ export default function SocialConfigSection({
                                     className="space-y-1 bg-black/25 rounded-lg p-1.5 border border-white/5"
                                   >
                                     <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,1.1fr)_minmax(0,1.4fr)_auto] gap-1 items-center">
-                                      <input
-                                        type="number"
+                                      <NumericInput
                                         min={1}
                                         max={100}
+                                        integer
                                         value={br.rankFrom}
-                                        aria-label={`${pKey} bracket ${idx + 1} from rank`}
-                                        onChange={(e) => {
-                                          const nextFrom = parseIntClamped(e.target.value, br.rankFrom, 1, 100);
+                                        label={`${pKey} bracket ${idx + 1} from rank`}
+                                        onChangeValue={(nextFrom) => {
                                           const nextTo = Math.max(nextFrom, br.rankTo);
                                           const next = [...pCfg.prizes];
                                           next[idx] = { ...br, rankFrom: nextFrom, rankTo: nextTo };
@@ -1443,14 +1507,13 @@ export default function SocialConfigSection({
                                         title="From rank (1–100)"
                                         className="w-full bg-black/50 border border-white/10 rounded px-1 py-1 text-[0.65rem] text-white tabular-nums outline-none"
                                       />
-                                      <input
-                                        type="number"
+                                      <NumericInput
                                         min={br.rankFrom}
                                         max={100}
+                                        integer
                                         value={br.rankTo}
-                                        aria-label={`${pKey} bracket ${idx + 1} to rank`}
-                                        onChange={(e) => {
-                                          const nextTo = parseIntClamped(e.target.value, br.rankTo, br.rankFrom, 100);
+                                        label={`${pKey} bracket ${idx + 1} to rank`}
+                                        onChangeValue={(nextTo) => {
                                           const next = [...pCfg.prizes];
                                           next[idx] = { ...br, rankTo: nextTo };
                                           patchLeaderboardPeriod(pKey, { prizes: next });
@@ -1458,29 +1521,29 @@ export default function SocialConfigSection({
                                         title="To rank (must be ≥ From rank)"
                                         className="w-full bg-black/50 border border-white/10 rounded px-1 py-1 text-[0.65rem] text-white tabular-nums outline-none"
                                       />
-                                      <input
-                                        type="number"
+                                      <NumericInput
                                         min={0}
                                         max={1000000}
+                                        integer
                                         value={br.prizeP}
-                                        aria-label={`${pKey} bracket ${idx + 1} prize P`}
-                                        onChange={(e) => {
+                                        label={`${pKey} bracket ${idx + 1} prize P`}
+                                        onChangeValue={(prizeP) => {
                                           const next = [...pCfg.prizes];
-                                          next[idx] = { ...br, prizeP: parseIntClamped(e.target.value, br.prizeP, 0, 1000000) };
+                                          next[idx] = { ...br, prizeP };
                                           patchLeaderboardPeriod(pKey, { prizes: next });
                                         }}
                                         title="Prize P"
                                         className="w-full bg-black/50 border border-white/10 rounded px-1 py-1 text-[0.65rem] text-white tabular-nums outline-none"
                                       />
-                                      <input
-                                        type="number"
+                                      <NumericInput
                                         min={0}
                                         max={100000}
+                                        integer
                                         value={br.prizeXp}
-                                        aria-label={`${pKey} bracket ${idx + 1} prize XP`}
-                                        onChange={(e) => {
+                                        label={`${pKey} bracket ${idx + 1} prize XP`}
+                                        onChangeValue={(prizeXp) => {
                                           const next = [...pCfg.prizes];
-                                          next[idx] = { ...br, prizeXp: parseIntClamped(e.target.value, br.prizeXp, 0, 100000) };
+                                          next[idx] = { ...br, prizeXp };
                                           patchLeaderboardPeriod(pKey, { prizes: next });
                                         }}
                                         title="Prize XP"
@@ -1521,14 +1584,13 @@ export default function SocialConfigSection({
                                           text="Optional sealed Mystery Chests (0–5) awarded to winners in this rank bracket alongside or instead of P/XP."
                                         />
                                       </span>
-                                      <input
-                                        type="number"
+                                      <NumericInput
                                         min={0}
                                         max={5}
+                                        integer
                                         value={chestQty}
-                                        aria-label={`${pKey} bracket ${idx + 1} chest count`}
-                                        onChange={(e) => {
-                                          const nextQty = parseIntClamped(e.target.value, chestQty, 0, 5);
+                                        label={`${pKey} bracket ${idx + 1} chest count`}
+                                        onChangeValue={(nextQty) => {
                                           const next = [...pCfg.prizes];
                                           next[idx] = {
                                             ...br,
@@ -1598,6 +1660,27 @@ export default function SocialConfigSection({
             dropTables={drops.tables ?? []}
             onToggleOverride={() => toggleOverride('groupDrops')}
             onPatch={(patch) => patchSection('groupDrops', patch)}
+          />
+
+          {/* 10. Friends Graph, Two-Way Referral Streaks, Friend Vaults & Nudges */}
+          <FriendsVaultsConfigPanel
+            isGlobalScope={isGlobalScope}
+            selectedPlatform={selectedPlatform}
+            cadences={cadences}
+            friends={friends}
+            friendStreaks={friendStreaks}
+            friendVaults={friendVaults}
+            nudges={nudges}
+            overriddenFriends={hasOverride('friends')}
+            overriddenStreaks={hasOverride('friendStreaks')}
+            overriddenVaults={hasOverride('friendVaults')}
+            overriddenNudges={hasOverride('nudges')}
+            dropTables={drops.tables ?? []}
+            onToggleOverride={(section) => toggleOverride(section)}
+            onPatchFriends={(patch) => patchSection('friends', patch)}
+            onPatchStreaks={(patch) => patchSection('friendStreaks', patch)}
+            onPatchVaults={(patch) => patchSection('friendVaults', patch)}
+            onPatchNudges={(patch) => patchSection('nudges', patch)}
           />
         </div>
       )}

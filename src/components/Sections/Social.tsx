@@ -11,6 +11,8 @@ import type {
 } from '../../types';
 import DisplayWrapper from '../DisplayWrapper';
 import GroupDropsCard from '../GroupDropsCard';
+import FriendNudgeBanner from '../FriendNudgeBanner';
+import FriendsAndVaultsPanel from '../FriendsAndVaultsPanel';
 
 interface PreviewLeaderboardPayload {
   period?: LeaderboardPeriod;
@@ -29,7 +31,7 @@ interface SocialProps {
   user: UserProfile | null;
   previewLeaderboard?: PreviewLeaderboardPayload;
   previewArenaLeaderboard?: ArenaHallOfFameResponse;
-  initialTab?: 'earned' | 'battles';
+  initialTab?: 'earned' | 'battles' | 'friends';
   onOpenProfile?: (username: string) => void;
   publicProfilesEnabled?: boolean;
 }
@@ -121,9 +123,25 @@ export default function Social({
   const isEarnedHidden = leaderboardSetting?.type === 'hidden';
   const isEarnedDisabled = leaderboardSetting?.type === 'disabled';
 
-  const [tab, setTab] = useState<'earned' | 'battles'>(
-    initialTab === 'earned' && (isEarnedHidden || isEarnedDisabled) ? 'battles' : initialTab
-  );
+  const friendsSetting = user?.displaySettings?.['feature.friends'];
+  const isFriendsHidden = friendsSetting?.type === 'hidden';
+  const isFriendsDisabled = friendsSetting?.type === 'disabled';
+
+  const nudgesSetting = user?.displaySettings?.['feature.nudges'];
+  const isNudgesHidden = nudgesSetting?.type === 'hidden';
+  const isNudgesDisabled = nudgesSetting?.type === 'disabled';
+
+  const getInitialTab = (): 'earned' | 'battles' | 'friends' => {
+    if (initialTab === 'earned' && (isEarnedHidden || isEarnedDisabled)) {
+      return !isFriendsHidden && !isFriendsDisabled ? 'friends' : 'battles';
+    }
+    if (initialTab === 'friends' && (isFriendsHidden || isFriendsDisabled)) {
+      return !isEarnedHidden && !isEarnedDisabled ? 'earned' : 'battles';
+    }
+    return initialTab;
+  };
+
+  const [tab, setTab] = useState<'earned' | 'battles' | 'friends'>(getInitialTab);
 
   const [selectedPeriod, setSelectedPeriod] = useState<LeaderboardPeriod>(
     previewLeaderboard?.period ?? previewLeaderboard?.defaultPeriod ?? 'weekly'
@@ -159,9 +177,11 @@ export default function Social({
 
   useEffect(() => {
     if (tab === 'earned' && (isEarnedHidden || isEarnedDisabled)) {
-      setTab('battles');
+      setTab(isFriendsHidden || isFriendsDisabled ? 'battles' : 'friends');
+    } else if (tab === 'friends' && (isFriendsHidden || isFriendsDisabled)) {
+      setTab(!isEarnedHidden && !isEarnedDisabled ? 'earned' : 'battles');
     }
-  }, [tab, isEarnedHidden, isEarnedDisabled]);
+  }, [tab, isEarnedHidden, isEarnedDisabled, isFriendsHidden, isFriendsDisabled]);
 
   useEffect(() => {
     if (previewLeaderboard) {
@@ -271,6 +291,9 @@ export default function Social({
 
   return (
     <div className="glass-card-purple rounded-2xl sm:rounded-[20px] p-3 sm:p-5 mb-5">
+      {user && !previewLeaderboard && !isNudgesHidden && !isNudgesDisabled && !isFriendsHidden && !isFriendsDisabled && (
+        <FriendNudgeBanner enabled={Boolean(user)} onOpenFriends={() => setTab('friends')} />
+      )}
       <div className="flex gap-4 mb-4 sm:mb-6 border-b border-white/10">
         {!isEarnedHidden && (
           <button
@@ -303,7 +326,38 @@ export default function Social({
         >
           Battles
         </button>
+        {user && !isFriendsHidden && (
+          <button
+            type="button"
+            disabled={isFriendsDisabled}
+            aria-disabled={isFriendsDisabled}
+            title={isFriendsDisabled ? friendsSetting?.unlockRequirement || 'Locked' : undefined}
+            onClick={() => {
+              if (isFriendsDisabled) return;
+              setTab('friends');
+            }}
+            className={`min-h-[44px] px-2 pb-2 text-[0.7rem] font-extrabold uppercase transition-all whitespace-nowrap flex items-center gap-1.5 ${
+              isFriendsDisabled
+                ? 'text-gray-500 opacity-60 cursor-not-allowed'
+                : tab === 'friends'
+                  ? 'text-[#00d4ff] border-b-2 border-[#00d4ff]'
+                  : 'text-gray-500 hover:text-gray-300'
+            }`}
+          >
+            Friends
+            {isFriendsDisabled && <Lock size={11} className="text-amber-300 shrink-0" />}
+          </button>
+        )}
       </div>
+
+      {tab === 'friends' && user && !isFriendsHidden && !isFriendsDisabled && (
+        <FriendsAndVaultsPanel
+          currencySymbol="P"
+          canOpenProfiles={canOpenProfiles}
+          onOpenProfile={onOpenProfile}
+          displaySettings={user.displaySettings}
+        />
+      )}
 
       {tab === 'earned' && !isEarnedHidden && !isEarnedDisabled && (
         <DisplayWrapper settings={leaderboardSetting}>
@@ -504,7 +558,17 @@ export default function Social({
                       className="flex items-center gap-2 rounded-xl bg-white/5 border border-white/10 px-2.5 py-1.5 text-[0.68rem]"
                     >
                       <span className="font-bold tabular-nums">{formatRankLabel(winner.rank)}</span>
-                      <span className="font-semibold text-white">{winner.username}</span>
+                      {winner.publicProfileEnabled !== false && canOpenProfiles && onOpenProfile ? (
+                        <button
+                          type="button"
+                          onClick={() => onOpenProfile(winner.username)}
+                          className="font-semibold text-white hover:text-[#00d4ff] hover:underline transition-colors cursor-pointer text-left"
+                        >
+                          {winner.username}
+                        </button>
+                      ) : (
+                        <span className="font-semibold text-white">{winner.username}</span>
+                      )}
                       {(winner.awardedP > 0 || winner.awardedXp > 0) && (
                         <span className="text-[#00ff88] tabular-nums font-semibold">
                           {[
@@ -771,7 +835,17 @@ export default function Social({
                                 {formatRankLabel(entry.rank)}
                               </td>
                               <td className="py-3 px-2 font-semibold whitespace-nowrap">
-                                <span>{entry.username}</span>
+                                {entry.publicProfileEnabled !== false && canOpenProfiles && onOpenProfile ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => onOpenProfile(entry.username)}
+                                    className="text-white hover:text-[#00d4ff] hover:underline transition-colors cursor-pointer text-left"
+                                  >
+                                    {entry.username}
+                                  </button>
+                                ) : (
+                                  <span>{entry.username}</span>
+                                )}
                                 <span className="text-[0.65rem] tabular-nums text-gray-400 ml-2">
                                   L{entry.level}
                                 </span>

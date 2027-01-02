@@ -8,6 +8,7 @@ import { recordPlatformFinanceEvent } from './finance.ts';
 import { checkAndEmitCleanSurveyMilestone } from './activityFeed.ts';
 import { recordGroupDropSurveyContribution } from './groupDrops.ts';
 import { syncUserBadges } from './publicProfiles.ts';
+import { clampReferralPctWithCeiling } from './socialGuardrails.ts';
 import { computeProfileCompleteness, parseDemographics, validateAndMergeDemographics } from './profiling.ts';
 import type {
   AdminInternalSurvey,
@@ -1229,7 +1230,17 @@ async function creditInternalSurveyReferral(
     .get(platformId, user.referred_by)) as { level: number } | undefined;
 
   const resolved = await resolveConfigForUser(platformId, user.referred_by, referrerRow?.level ?? 1);
-  const bonus = Math.floor((earnedAmount * resolved.effective.rates.referralPct) / 100);
+  if (
+    resolved.effective.social.friendStreaks.enabled &&
+    resolved.effective.social.friendStreaks.replaceSignupBonus
+  ) {
+    return;
+  }
+  const effectiveReferralPct = clampReferralPctWithCeiling({
+    basePct: resolved.effective.rates.referralPct,
+    maxReferralBonusPct: resolved.effective.social.ceilings.maxReferralBonusPct,
+  }).effectivePct;
+  const bonus = Math.floor((earnedAmount * effectiveReferralPct) / 100);
   if (bonus <= 0) return;
 
   const refTx = await executeAtomicLedgerMutation({
@@ -1240,7 +1251,7 @@ async function creditInternalSurveyReferral(
     referenceType: 'referral_commission',
     referenceId,
     idempotencyKey: `ref_${referenceId}`,
-    metadata: { sourceUserId: userId, pct: resolved.effective.rates.referralPct },
+    metadata: { sourceUserId: userId, pct: effectiveReferralPct },
   });
 
   if (!refTx.duplicate && bonus > 0) {
@@ -1254,9 +1265,9 @@ async function creditInternalSurveyReferral(
       userId: user.referred_by,
       referenceType: 'referral_commission',
       referenceId,
-      note: `Referral bonus (${resolved.effective.rates.referralPct}% from internal survey)`,
+      note: `Referral bonus (${effectiveReferralPct}% from internal survey)`,
       idempotencyKey: `fin_ref_${referenceId}`,
-      metadata: { sourceUserId: userId, pct: resolved.effective.rates.referralPct },
+      metadata: { sourceUserId: userId, pct: effectiveReferralPct },
     });
   }
 }

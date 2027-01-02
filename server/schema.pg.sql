@@ -954,5 +954,149 @@ CREATE INDEX IF NOT EXISTS idx_profile_reports_plat_status ON profile_reports (p
 CREATE INDEX IF NOT EXISTS idx_profile_reports_target ON profile_reports (platform_id, reported_user_id, status);
 CREATE INDEX IF NOT EXISTS idx_badge_defs_plat_active ON badge_definitions (platform_id, is_active, sort_order, badge_key);
 
+CREATE TABLE IF NOT EXISTS friend_invite_codes (
+  id TEXT PRIMARY KEY,
+  platform_id TEXT NOT NULL REFERENCES platforms(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
+  code TEXT NOT NULL,
+  uses_count INTEGER NOT NULL DEFAULT 0,
+  max_uses INTEGER NOT NULL DEFAULT 10,
+  expires_at TEXT,
+  is_active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  UNIQUE (platform_id, code)
+);
 
+CREATE TABLE IF NOT EXISTS friendships (
+  id TEXT PRIMARY KEY,
+  platform_id TEXT NOT NULL REFERENCES platforms(id) ON DELETE CASCADE,
+  user_low_id TEXT NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
+  user_high_id TEXT NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
+  requested_by TEXT NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'declined', 'blocked')),
+  blocked_by TEXT,
+  origin TEXT NOT NULL DEFAULT 'username' CHECK (origin IN ('username', 'invite_link', 'referral')),
+  pair_streak_weeks INTEGER NOT NULL DEFAULT 0,
+  last_settled_window_start TEXT,
+  cooldown_until TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (platform_id, user_low_id, user_high_id)
+);
 
+CREATE TABLE IF NOT EXISTS friend_streak_settlements (
+  id TEXT PRIMARY KEY,
+  platform_id TEXT NOT NULL REFERENCES platforms(id) ON DELETE CASCADE,
+  friendship_id TEXT NOT NULL REFERENCES friendships(id) ON DELETE CASCADE,
+  user_low_id TEXT NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
+  user_high_id TEXT NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
+  window_start_iso TEXT NOT NULL,
+  window_end_iso TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('paid', 'skipped_inactive', 'skipped_fraud', 'skipped_cap', 'skipped_pool_floor', 'skipped_unlinked')),
+  low_surveys INTEGER NOT NULL DEFAULT 0,
+  high_surveys INTEGER NOT NULL DEFAULT 0,
+  streak_week_num INTEGER NOT NULL DEFAULT 0,
+  requested_per_user_p BIGINT NOT NULL DEFAULT 0,
+  awarded_low_p BIGINT NOT NULL DEFAULT 0,
+  awarded_high_p BIGINT NOT NULL DEFAULT 0,
+  awarded_xp INTEGER NOT NULL DEFAULT 0,
+  skip_reason TEXT,
+  capped_reasons_json TEXT NOT NULL DEFAULT '[]',
+  settled_by TEXT NOT NULL DEFAULT 'auto',
+  settled_at TEXT NOT NULL,
+  UNIQUE (platform_id, friendship_id, window_start_iso)
+);
+
+CREATE TABLE IF NOT EXISTS friend_vaults (
+  id TEXT PRIMARY KEY,
+  platform_id TEXT NOT NULL REFERENCES platforms(id) ON DELETE CASCADE,
+  owner_user_id TEXT NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'archived')),
+  current_streak_weeks INTEGER NOT NULL DEFAULT 0,
+  max_members INTEGER NOT NULL DEFAULT 4,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS friend_vault_members (
+  id TEXT PRIMARY KEY,
+  platform_id TEXT NOT NULL REFERENCES platforms(id) ON DELETE CASCADE,
+  vault_id TEXT NOT NULL REFERENCES friend_vaults(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
+  role TEXT NOT NULL DEFAULT 'member' CHECK (role IN ('owner', 'member')),
+  status TEXT NOT NULL DEFAULT 'invited' CHECK (status IN ('invited', 'active', 'left', 'kicked')),
+  invited_by TEXT,
+  joined_at TEXT,
+  left_at TEXT,
+  updated_at TEXT NOT NULL,
+  UNIQUE (platform_id, vault_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS friend_vault_settlements (
+  id TEXT PRIMARY KEY,
+  platform_id TEXT NOT NULL REFERENCES platforms(id) ON DELETE CASCADE,
+  vault_id TEXT NOT NULL REFERENCES friend_vaults(id) ON DELETE CASCADE,
+  window_start_iso TEXT NOT NULL,
+  window_end_iso TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('paid', 'partial_paid', 'skipped_incomplete', 'skipped_fraud', 'skipped_cap', 'skipped_pool_floor')),
+  target_surveys_per_member INTEGER NOT NULL DEFAULT 0,
+  eligible_members_count INTEGER NOT NULL DEFAULT 0,
+  active_members_count INTEGER NOT NULL DEFAULT 0,
+  streak_week_num INTEGER NOT NULL DEFAULT 0,
+  total_awarded_p BIGINT NOT NULL DEFAULT 0,
+  total_awarded_xp INTEGER NOT NULL DEFAULT 0,
+  skip_reason TEXT,
+  settled_by TEXT NOT NULL DEFAULT 'auto',
+  settled_at TEXT NOT NULL,
+  UNIQUE (platform_id, vault_id, window_start_iso)
+);
+
+CREATE TABLE IF NOT EXISTS friend_vault_member_payouts (
+  id TEXT PRIMARY KEY,
+  settlement_id TEXT NOT NULL REFERENCES friend_vault_settlements(id) ON DELETE CASCADE,
+  platform_id TEXT NOT NULL REFERENCES platforms(id) ON DELETE CASCADE,
+  vault_id TEXT NOT NULL REFERENCES friend_vaults(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
+  surveys_completed INTEGER NOT NULL DEFAULT 0,
+  requested_p BIGINT NOT NULL DEFAULT 0,
+  awarded_p BIGINT NOT NULL DEFAULT 0,
+  awarded_xp INTEGER NOT NULL DEFAULT 0,
+  boost_pct_requested INTEGER NOT NULL DEFAULT 0,
+  boost_pct_applied INTEGER NOT NULL DEFAULT 0,
+  drop_grant_id TEXT,
+  status TEXT NOT NULL,
+  capped_reasons_json TEXT NOT NULL DEFAULT '[]',
+  created_at TEXT NOT NULL,
+  UNIQUE (settlement_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS user_nudge_preferences (
+  platform_id TEXT NOT NULL REFERENCES platforms(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
+  nudges_enabled INTEGER NOT NULL DEFAULT 1,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (platform_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS user_nudge_states (
+  id TEXT PRIMARY KEY,
+  platform_id TEXT NOT NULL REFERENCES platforms(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
+  nudge_key TEXT NOT NULL,
+  window_start_iso TEXT NOT NULL,
+  state TEXT NOT NULL CHECK (state IN ('dismissed', 'snoozed')),
+  snoozed_until TEXT,
+  updated_at TEXT NOT NULL,
+  UNIQUE (platform_id, user_id, nudge_key, window_start_iso)
+);
+
+CREATE INDEX IF NOT EXISTS idx_friend_invites_user ON friend_invite_codes (platform_id, user_id, is_active);
+CREATE INDEX IF NOT EXISTS idx_friendships_low ON friendships (platform_id, user_low_id, status);
+CREATE INDEX IF NOT EXISTS idx_friendships_high ON friendships (platform_id, user_high_id, status);
+CREATE INDEX IF NOT EXISTS idx_friend_streak_settle_plat ON friend_streak_settlements (platform_id, window_start_iso, settled_at DESC);
+CREATE INDEX IF NOT EXISTS idx_friend_vaults_owner ON friend_vaults (platform_id, owner_user_id, status);
+CREATE INDEX IF NOT EXISTS idx_friend_vault_members_user ON friend_vault_members (platform_id, user_id, status);
+CREATE INDEX IF NOT EXISTS idx_friend_vault_members_vault ON friend_vault_members (platform_id, vault_id, status);
+CREATE INDEX IF NOT EXISTS idx_friend_vault_settle_plat ON friend_vault_settlements (platform_id, window_start_iso, settled_at DESC);
+CREATE INDEX IF NOT EXISTS idx_user_nudge_states_lookup ON user_nudge_states (platform_id, user_id, window_start_iso);

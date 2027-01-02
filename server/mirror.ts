@@ -57,6 +57,15 @@ export const MIRROR_TABLE_ORDER = [
   'badge_definitions',
   'user_badges',
   'profile_reports',
+  'friend_invite_codes',
+  'friendships',
+  'friend_streak_settlements',
+  'friend_vaults',
+  'friend_vault_members',
+  'friend_vault_settlements',
+  'friend_vault_member_payouts',
+  'user_nudge_preferences',
+  'user_nudge_states',
 ] as const;
 
 export type MirrorTableName = (typeof MIRROR_TABLE_ORDER)[number];

@@ -22,7 +22,7 @@
 | Secrets & Key Custody | `server/env.ts`, `server/security.ts` | Secrets come from environment variables (`process.env`), fail fast in `APP_ENV=live` without persistent `JWT_SECRET`/`DATABASE_URL`, encrypt gateway keys at rest, and redact callback secrets in admin logs. |
 | SQL & Template Safety | `server/db.ts`, `server/analytics.ts` | Database queries use `?` parameter bindings for all user input; dynamic table/column names use strict allowlists (`MIRROR_TABLE_ORDER`, `POOL_COLUMN_MAP`). Zero `dangerouslySetInnerHTML`, `eval`, or shell execution sinks exist. |
 | Economy & Arena Integrity | `server/ledger.ts`, `server/arena.ts` | Balance mutations are atomic with idempotency keys; Arena scores are deterministically re-simulated server-side; Drops payouts use `crypto.randomInt` with pool floor checks. |
-| Mirror & Migration Parity | `server/mirror.ts`, `server/db.ts`, `server/schema.pg.sql` | All 47 operational tables are included in topological parent-to-child order (excluding secrets/ephemeral sessions), and indexes on migrated columns execute cleanly after `ensureColumn()`. |
+| Mirror & Migration Parity | `server/mirror.ts`, `server/db.ts`, `server/schema.pg.sql` | All `61` operational tables (`65` total schema tables across SQLite and PostgreSQL, with `51` matching indexes) are included in topological parent-to-child order (excluding secrets/ephemeral sessions), and indexes on migrated columns execute cleanly after `ensureColumn()`. |
 
 ---
 
@@ -73,3 +73,11 @@ Wrapped `INSERT INTO payout_requests` in a targeted `try/catch` block that immed
 
 #### Conclusion
 **Fix Verified** - Failed payout queue writes automatically restore held user funds instead of leaving an orphaned debit.
+
+---
+
+## Phase 1.5 Post-Cleanup Audit (`v0.1.2.0`)
+
+- **Schema & Mirror Parity:** Verified `65` matching tables across `server/db.ts` and `server/schema.pg.sql`, `51` matching indexes, `0` column/constraint diffs, and `61` operational tables in `MIRROR_TABLE_ORDER` (`4` secret/ephemeral tables excluded) ordered parent-to-child.
+- **Timed Boost Stacking (`server/configResolver.ts`):** Updated `activeTimedBoostPct` to sum all active non-expired `boost_24h` inventory rows (`SUM(value_num)`) instead of reading only the earliest row, ensuring Mystery Drop boosts and Friend Vault boosts stack accurately up to `ceilings.maxTotalBoostPct`.
+- **Leaderboard Display Gate (`server/routes/platformSS.ts`):** Enforced `feature.leaderboard` (`hidden`/`disabled` → `403 FEATURE_DISABLED`) server-side on `GET /v1/leaderboard` to match all other gated social routes.

@@ -164,12 +164,14 @@ async function fetchLatestSettledWinners(
   const rows = (await db
     .prepare(`
       SELECT
-        rank, user_id, username, net_earnings_p, net_surveys_completed,
-        awarded_p, awarded_xp, drop_table_key, awarded_drop_count, badge_key, capped_reasons_json,
-        window_start_iso, window_end_iso, settled_at
-      FROM leaderboard_podium_awards
-      WHERE settlement_id = ?
-      ORDER BY rank ASC
+        a.rank, a.user_id, a.username, a.net_earnings_p, a.net_surveys_completed,
+        a.awarded_p, a.awarded_xp, a.drop_table_key, a.awarded_drop_count, a.badge_key, a.capped_reasons_json,
+        a.window_start_iso, a.window_end_iso, a.settled_at,
+        COALESCE(u.public_profile_enabled, 1) AS public_profile_enabled
+      FROM leaderboard_podium_awards a
+      LEFT JOIN platform_users u ON u.platform_id = a.platform_id AND u.id = a.user_id
+      WHERE a.settlement_id = ?
+      ORDER BY a.rank ASC
     `)
     .all(latest.id)) as Array<Record<string, unknown>>;
 
@@ -184,6 +186,7 @@ async function fetchLatestSettledWinners(
       rank: Number(r.rank ?? 0),
       userId: String(r.user_id),
       username: String(r.username),
+      publicProfileEnabled: Boolean(r.public_profile_enabled ?? 1),
       netEarningsP: Number(r.net_earnings_p ?? 0),
       netSurveysCompleted: Number(r.net_surveys_completed ?? 0),
       awardedP: Number(r.awarded_p ?? 0),

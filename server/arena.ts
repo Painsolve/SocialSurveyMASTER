@@ -3574,6 +3574,7 @@ export async function getArenaHallOfFame(platformId: string, currentUserId: stri
       SELECT
         u.id AS user_id,
         u.username,
+        COALESCE(u.public_profile_enabled, 1) AS public_profile_enabled,
         u.level,
         COUNT(e.id) AS matches_played,
         COALESCE(SUM(CASE WHEN e.status = 'settled' AND (e.prize_awarded_p > 0 OR COALESCE(e.xp_awarded, 0) > 0) THEN 1 ELSE 0 END), 0) AS wins,
@@ -3585,13 +3586,14 @@ export async function getArenaHallOfFame(platformId: string, currentUserId: stri
       FROM arena_entries e
       JOIN platform_users u ON u.id = e.user_id
       WHERE e.platform_id = ? AND e.status != 'refunded'
-      GROUP BY u.id, u.username, u.level
+      GROUP BY u.id, u.username, u.public_profile_enabled, u.level
       ORDER BY total_prizes_won_p DESC, total_xp_won DESC, wins DESC, best_score DESC
       LIMIT 50
     `)
     .all(platformId)) as Array<{
       user_id: string;
       username: string;
+      public_profile_enabled: number;
       level: number;
       matches_played: number;
       wins: number;
@@ -3609,6 +3611,7 @@ export async function getArenaHallOfFame(platformId: string, currentUserId: stri
       rank: idx + 1,
       userId: String(r.user_id),
       username: String(r.username ?? 'Player'),
+      publicProfileEnabled: Boolean(r.public_profile_enabled ?? 1),
       level: Number(r.level ?? 1),
       matchesPlayed: Number(r.matches_played ?? 0),
       wins,
@@ -3722,7 +3725,7 @@ export async function getTournamentLeaderboardWithMeta(params: {
 
   const rawRows = (await db
     .prepare(`
-      SELECT e.*, u.username
+      SELECT e.*, u.username, COALESCE(u.public_profile_enabled, 1) AS public_profile_enabled
       FROM arena_entries e
       JOIN platform_users u ON u.id = e.user_id AND u.platform_id = e.platform_id
       WHERE e.platform_id = ? AND e.tournament_id = ? AND e.status != 'refunded'
@@ -3747,6 +3750,7 @@ export async function getTournamentLeaderboardWithMeta(params: {
       entryId: String(entry.id),
       userId: String(entry.user_id),
       username: String(entry.username ?? 'Player'),
+      publicProfileEnabled: Boolean(entry.public_profile_enabled ?? 1),
       attemptNumber: Number(entry.attempt_number ?? 1),
       status: String(entry.status) as ArenaEntryStatus,
       score: entry.server_score !== null && entry.server_score !== undefined ? Number(entry.server_score) : null,

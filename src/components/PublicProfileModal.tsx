@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Award, Calendar, CheckCircle2, Flag, Lock, Sparkles, Trophy, X } from 'lucide-react';
+import { Award, Calendar, CheckCircle2, Clock, Flag, Lock, Sparkles, Trophy, UserCheck, UserPlus, X } from 'lucide-react';
 import { dataService } from '../services/dataService';
 import type { BadgeTier, PublicProfile } from '../types';
 
@@ -22,6 +22,7 @@ const REPORT_REASON_OPTIONS: Array<{ value: ProfileReportReason; label: string }
 interface PublicProfileModalProps {
   username: string | null;
   onClose: () => void;
+  friendsEnabled?: boolean;
 }
 
 const TIER_STYLES: Record<BadgeTier, { border: string; bg: string; label: string }> = {
@@ -53,7 +54,11 @@ function formatMemberSince(iso: string): string {
   return dt.toLocaleDateString('en-GB', { month: 'short', year: 'numeric' });
 }
 
-export default function PublicProfileModal({ username, onClose }: PublicProfileModalProps) {
+export default function PublicProfileModal({
+  username,
+  onClose,
+  friendsEnabled = true,
+}: PublicProfileModalProps) {
   const [profile, setProfile] = useState<PublicProfile | null>(null);
   const [loading, setLoading] = useState(false);
   const [unavailable, setUnavailable] = useState<string | null>(null);
@@ -62,6 +67,12 @@ export default function PublicProfileModal({ username, onClose }: PublicProfileM
   const [reportDetails, setReportDetails] = useState('');
   const [reportSubmitting, setReportSubmitting] = useState(false);
   const [reportFeedback, setReportFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
+  const [friendStatus, setFriendStatus] = useState<
+    'idle' | 'none' | 'friends' | 'outgoing' | 'incoming' | 'blocked' | 'hidden'
+  >('idle');
+  const [incomingFriendshipId, setIncomingFriendshipId] = useState<string | null>(null);
+  const [friendBusy, setFriendBusy] = useState(false);
+  const [friendFeedback, setFriendFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
 
   useEffect(() => {
     if (!username) {
@@ -81,12 +92,41 @@ export default function PublicProfileModal({ username, onClose }: PublicProfileM
     setReportFeedback(null);
     setReportDetails('');
     setReportReason('inappropriate_bio');
+    setFriendStatus(friendsEnabled ? 'idle' : 'hidden');
+    setIncomingFriendshipId(null);
+    setFriendFeedback(null);
 
     dataService
       .getPublicProfile(username)
       .then((res) => {
         if (!cancelled) {
           setProfile(res.profile);
+          if (!res.profile.isCurrentUser && friendsEnabled) {
+            const targetName = res.profile.username.toLowerCase();
+            dataService
+              .getFriends()
+              .then((fr) => {
+                if (cancelled) return;
+                if (fr.friends.some((f) => f.username.toLowerCase() === targetName)) {
+                  setFriendStatus('friends');
+                } else if (fr.outgoingRequests.some((f) => f.username.toLowerCase() === targetName)) {
+                  setFriendStatus('outgoing');
+                } else {
+                  const inc = fr.incomingRequests.find((f) => f.username.toLowerCase() === targetName);
+                  if (inc) {
+                    setFriendStatus('incoming');
+                    setIncomingFriendshipId(inc.friendshipId);
+                  } else if (fr.blocked.some((f) => f.username.toLowerCase() === targetName)) {
+                    setFriendStatus('blocked');
+                  } else {
+                    setFriendStatus('none');
+                  }
+                }
+              })
+              .catch(() => {
+                if (!cancelled) setFriendStatus('hidden');
+              });
+          }
         }
       })
       .catch(() => {
@@ -103,7 +143,49 @@ export default function PublicProfileModal({ username, onClose }: PublicProfileM
     return () => {
       cancelled = true;
     };
-  }, [username]);
+  }, [username, friendsEnabled]);
+
+  const handleSendFriendRequest = async () => {
+    if (!profile || friendBusy) return;
+    setFriendBusy(true);
+    setFriendFeedback(null);
+    try {
+      const res = await dataService.sendFriendRequest({ username: profile.username });
+      if (res.status === 'accepted') {
+        setFriendStatus('friends');
+        setFriendFeedback({ kind: 'success', text: `You're now friends with @${profile.username}!` });
+      } else {
+        setFriendStatus('outgoing');
+        setFriendFeedback({ kind: 'success', text: `Friend request sent to @${profile.username}.` });
+      }
+    } catch (err) {
+      setFriendFeedback({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Unable to send friend request right now.',
+      });
+    } finally {
+      setFriendBusy(false);
+    }
+  };
+
+  const handleAcceptFriendRequest = async () => {
+    if (!profile || !incomingFriendshipId || friendBusy) return;
+    setFriendBusy(true);
+    setFriendFeedback(null);
+    try {
+      await dataService.acceptFriendRequest(incomingFriendshipId);
+      setFriendStatus('friends');
+      setIncomingFriendshipId(null);
+      setFriendFeedback({ kind: 'success', text: `You're now friends with @${profile.username}!` });
+    } catch (err) {
+      setFriendFeedback({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Unable to accept friend request right now.',
+      });
+    } finally {
+      setFriendBusy(false);
+    }
+  };
 
   const handleSubmitReport = async () => {
     if (!profile || reportSubmitting) return;
@@ -310,6 +392,18 @@ export default function PublicProfileModal({ username, onClose }: PublicProfileM
 
             {!profile.isCurrentUser && (
               <div className="pt-3 border-t border-white/10 space-y-2.5">
+                {friendFeedback && (
+                  <div
+                    className={`rounded-xl border px-3 py-2 text-xs ${
+                      friendFeedback.kind === 'success'
+                        ? 'bg-[#00ff88]/10 border-[#00ff88]/30 text-[#00ff88]'
+                        : 'bg-rose-500/10 border-rose-500/30 text-rose-200'
+                    }`}
+                  >
+                    {friendFeedback.text}
+                  </div>
+                )}
+
                 {reportFeedback && (
                   <div
                     className={`rounded-xl border px-3 py-2 text-xs ${
@@ -323,17 +417,54 @@ export default function PublicProfileModal({ username, onClose }: PublicProfileM
                 )}
 
                 {!reportOpen ? (
-                  <div className="flex justify-end">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      {friendStatus === 'none' && (
+                        <button
+                          type="button"
+                          disabled={friendBusy}
+                          onClick={() => void handleSendFriendRequest()}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#00d4ff] hover:bg-[#5ce1ff] text-black text-xs font-extrabold uppercase disabled:opacity-50 transition-colors"
+                        >
+                          <UserPlus size={13} />
+                          {friendBusy ? 'Sending...' : 'Add Friend'}
+                        </button>
+                      )}
+                      {friendStatus === 'incoming' && (
+                        <button
+                          type="button"
+                          disabled={friendBusy}
+                          onClick={() => void handleAcceptFriendRequest()}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#00ff88] hover:bg-[#33ff9f] text-black text-xs font-extrabold uppercase disabled:opacity-50 transition-colors"
+                        >
+                          <UserCheck size={13} />
+                          {friendBusy ? 'Accepting...' : 'Accept Request'}
+                        </button>
+                      )}
+                      {friendStatus === 'outgoing' && (
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/5 border border-white/10 text-xs font-bold text-gray-300">
+                          <Clock size={13} className="text-amber-300" />
+                          Request Sent
+                        </span>
+                      )}
+                      {friendStatus === 'friends' && (
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#00ff88]/10 border border-[#00ff88]/30 text-xs font-bold text-[#00ff88]">
+                          <UserCheck size={13} />
+                          Friends
+                        </span>
+                      )}
+                    </div>
                     <button
                       type="button"
                       onClick={() => {
                         setReportFeedback(null);
                         setReportOpen(true);
                       }}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[0.68rem] font-bold text-gray-400 hover:text-rose-300 hover:bg-rose-500/10 transition-colors"
+                      aria-label="Report profile"
+                      title="Report profile"
+                      className="inline-flex items-center justify-center p-2 rounded-lg text-gray-400 hover:text-rose-300 hover:bg-rose-500/10 transition-colors"
                     >
-                      <Flag size={12} />
-                      Report profile
+                      <Flag size={14} />
                     </button>
                   </div>
                 ) : (

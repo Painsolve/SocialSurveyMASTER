@@ -2095,7 +2095,7 @@ class DataService {
     );
   }
 
-  // Group Drops (Batch A)
+  // Group Drops
   async getGroupDrops(): Promise<import('../types').UserGroupDropsSummary> {
     return this.request(
       this.apiBase,
@@ -2146,7 +2146,7 @@ class DataService {
     );
   }
 
-  // Public Profiles & Badges (Batch A)
+  // Public Profiles & Badges
   async getPublicProfile(username: string): Promise<{ profile: import('../types').PublicProfile }> {
     return this.request(
       this.apiBase,
@@ -2356,6 +2356,252 @@ class DataService {
       this.adminApiBase,
       `/v1/admin/${encodeURIComponent(platformId)}/profile-reports/${encodeURIComponent(reportId)}/resolve`,
       { method: 'POST', body: JSON.stringify({ action, note: note ?? '' }) },
+      this.staffToken
+    );
+  }
+
+  // ---- Friends, Streaks, Vaults, and Nudges ----
+  async getFriends(): Promise<{
+    friends: import('../types').FriendPeerSummary[];
+    incomingRequests: import('../types').FriendPeerSummary[];
+    outgoingRequests: import('../types').FriendPeerSummary[];
+    blocked: import('../types').FriendPeerSummary[];
+    inviteLinks: import('../types').FriendInviteLink[];
+    limits: { maxActiveFriends: number; maxPendingOutgoing: number };
+  }> {
+    return this.request(this.apiBase, '/v1/friends', { method: 'GET' }, this.userToken, 'ss');
+  }
+
+  async sendFriendRequest(payload: {
+    username?: string;
+    inviteCode?: string;
+  }): Promise<{ friendshipId: string; status: 'pending' | 'accepted'; origin: string }> {
+    return this.request(
+      this.apiBase,
+      '/v1/friends/request',
+      { method: 'POST', body: JSON.stringify(payload) },
+      this.userToken,
+      'ss'
+    );
+  }
+
+  async acceptFriendRequest(friendshipId: string): Promise<{ accepted: boolean }> {
+    return this.request(
+      this.apiBase,
+      `/v1/friends/${encodeURIComponent(friendshipId)}/accept`,
+      { method: 'POST' },
+      this.userToken,
+      'ss'
+    );
+  }
+
+  async declineFriendRequest(friendshipId: string): Promise<{ declined: boolean }> {
+    return this.request(
+      this.apiBase,
+      `/v1/friends/${encodeURIComponent(friendshipId)}/decline`,
+      { method: 'POST' },
+      this.userToken,
+      'ss'
+    );
+  }
+
+  async removeFriend(friendshipId: string): Promise<{ removed: boolean }> {
+    return this.request(
+      this.apiBase,
+      `/v1/friends/${encodeURIComponent(friendshipId)}`,
+      { method: 'DELETE' },
+      this.userToken,
+      'ss'
+    );
+  }
+
+  async blockFriend(friendshipId: string): Promise<{ blocked: boolean }> {
+    return this.request(
+      this.apiBase,
+      `/v1/friends/${encodeURIComponent(friendshipId)}/block`,
+      { method: 'POST' },
+      this.userToken,
+      'ss'
+    );
+  }
+
+  async unblockFriend(friendshipId: string): Promise<{ unblocked: boolean }> {
+    return this.request(
+      this.apiBase,
+      `/v1/friends/${encodeURIComponent(friendshipId)}/block`,
+      { method: 'DELETE' },
+      this.userToken,
+      'ss'
+    );
+  }
+
+  async createFriendInviteLink(): Promise<{ invite: import('../types').FriendInviteLink }> {
+    return this.request(
+      this.apiBase,
+      '/v1/friends/invite-link',
+      { method: 'POST' },
+      this.userToken,
+      'ss'
+    );
+  }
+
+  async getFriendStreaks(): Promise<{
+    window: { startIso: string; endIso: string; timezone: string };
+    streaks: import('../types').FriendStreakItem[];
+  }> {
+    return this.request(this.apiBase, '/v1/friends/streaks', { method: 'GET' }, this.userToken, 'ss');
+  }
+
+  async getFriendVaults(): Promise<{
+    enabled: boolean;
+    window: { startIso: string; endIso: string; nextResetIso: string; timezone: string; settlementDayLabel?: string };
+    limits?: import('../types').FriendVaultLimits;
+    vaults: import('../types').FriendVaultView[];
+    pendingInvites: import('../types').FriendVaultView[];
+  }> {
+    return this.request(this.apiBase, '/v1/friend-vaults', { method: 'GET' }, this.userToken, 'ss');
+  }
+
+  async createFriendVault(name: string): Promise<{ vaultId: string }> {
+    return this.request(
+      this.apiBase,
+      '/v1/friend-vaults',
+      { method: 'POST', body: JSON.stringify({ name }) },
+      this.userToken,
+      'ss'
+    );
+  }
+
+  async inviteFriendToVault(vaultId: string, friendUserId: string): Promise<{ invited: boolean }> {
+    return this.request(
+      this.apiBase,
+      `/v1/friend-vaults/${encodeURIComponent(vaultId)}/invite`,
+      { method: 'POST', body: JSON.stringify({ friendUserId }) },
+      this.userToken,
+      'ss'
+    );
+  }
+
+  async acceptVaultInvite(vaultId: string): Promise<{ joined: boolean }> {
+    return this.request(
+      this.apiBase,
+      `/v1/friend-vaults/${encodeURIComponent(vaultId)}/accept`,
+      { method: 'POST' },
+      this.userToken,
+      'ss'
+    );
+  }
+
+  async leaveFriendVault(vaultId: string): Promise<{ left: boolean }> {
+    return this.request(
+      this.apiBase,
+      `/v1/friend-vaults/${encodeURIComponent(vaultId)}/leave`,
+      { method: 'POST' },
+      this.userToken,
+      'ss'
+    );
+  }
+
+  async kickVaultMember(vaultId: string, userId: string): Promise<{ removed: boolean }> {
+    return this.request(
+      this.apiBase,
+      `/v1/friend-vaults/${encodeURIComponent(vaultId)}/members/${encodeURIComponent(userId)}`,
+      { method: 'DELETE' },
+      this.userToken,
+      'ss'
+    );
+  }
+
+  async getNudges(): Promise<{
+    enabled: boolean;
+    nudgesEnabled: boolean;
+    snoozeHoursDefault: number;
+    nudges: import('../types').InAppNudge[];
+  }> {
+    return this.request(this.apiBase, '/v1/nudges', { method: 'GET' }, this.userToken, 'ss');
+  }
+
+  async updateNudgeState(payload: {
+    nudgeKey: string;
+    windowStartIso: string;
+    action: 'dismiss' | 'snooze';
+    snoozeHours?: number;
+  }): Promise<{ updated: boolean }> {
+    return this.request(
+      this.apiBase,
+      '/v1/nudges/state',
+      { method: 'POST', body: JSON.stringify(payload) },
+      this.userToken,
+      'ss'
+    );
+  }
+
+  async updateNudgePreferences(nudgesEnabled: boolean): Promise<{ nudgesEnabled: boolean }> {
+    return this.request(
+      this.apiBase,
+      '/v1/nudges/preferences',
+      { method: 'PATCH', body: JSON.stringify({ nudgesEnabled }) },
+      this.userToken,
+      'ss'
+    );
+  }
+
+  async getAdminFriendsOverview(platformId: string): Promise<{
+    acceptedFriendships: number;
+    pendingRequests: number;
+    blockedPairs: number;
+    activeVaults: number;
+    activeInviteLinks: number;
+    streakPayoutsCount: number;
+    streakTotalAwardedP: number;
+    vaultPayoutsCount: number;
+    vaultTotalAwardedP: number;
+  }> {
+    return this.request(
+      this.adminApiBase,
+      `/v1/admin/${encodeURIComponent(platformId)}/friends/overview`,
+      { method: 'GET' },
+      this.staffToken
+    );
+  }
+
+  async getAdminFriendSettlements(platformId: string, limit = 30): Promise<{
+    streaks: Array<{
+      id: string;
+      friendshipId: string;
+      lowUsername: string;
+      highUsername: string;
+      windowStartIso: string;
+      windowEndIso: string;
+      status: string;
+      lowSurveys: number;
+      highSurveys: number;
+      streakWeekNum: number;
+      awardedLowP: number;
+      awardedHighP: number;
+      awardedXp: number;
+      skipReason: string | null;
+      settledBy: string;
+      settledAt: string;
+    }>;
+    vaults: import('../types').FriendVaultSettlementRecord[];
+  }> {
+    return this.request(
+      this.adminApiBase,
+      `/v1/admin/${encodeURIComponent(platformId)}/friends/settlements?limit=${limit}`,
+      { method: 'GET' },
+      this.staffToken
+    );
+  }
+
+  async runAdminFriendSettlement(
+    platformId: string,
+    payload: { scope: 'streaks' | 'vaults' | 'both'; dryRun?: boolean }
+  ): Promise<any> {
+    return this.request(
+      this.adminApiBase,
+      `/v1/admin/${encodeURIComponent(platformId)}/friends/settle`,
+      { method: 'POST', body: JSON.stringify(payload) },
       this.staffToken
     );
   }

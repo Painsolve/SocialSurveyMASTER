@@ -12,6 +12,7 @@ import type {
   SocialDropsConfig,
 } from '../../types';
 import InfoHint from './InfoHint';
+import NumericInput from './NumericInput';
 
 interface DropsConfigPanelProps {
   isGlobalScope: boolean;
@@ -37,12 +38,6 @@ const RARITY_OPTIONS: Array<{ value: DropRarity; label: string }> = [
   { value: 'rare', label: 'Rare' },
   { value: 'epic', label: 'Epic' },
 ];
-
-function parseIntClamped(raw: string, fallback: number, min: number, max: number): number {
-  const n = Number(raw);
-  if (!Number.isFinite(n)) return fallback;
-  return Math.max(min, Math.min(max, Math.round(n)));
-}
 
 function getEffectiveTables(drops: SocialDropsConfig): DropTableDefinition[] {
   if (Array.isArray(drops.tables) && drops.tables.length > 0) {
@@ -393,14 +388,13 @@ export default function DropsConfigPanel({
                   text="Maximum number of chests one user can open per platform timezone day across all drop tables. Default: 5. Safe range: 1–100. Extra chests stay safely sealed until tomorrow."
                 />
               </span>
-              <input
-                type="number"
+              <NumericInput
                 min={1}
                 max={100}
+                integer
+                label="Max Opens / Day"
                 value={drops.maxDropsPerUserPerDay}
-                onChange={(e) =>
-                  onPatch({ maxDropsPerUserPerDay: parseIntClamped(e.target.value, drops.maxDropsPerUserPerDay, 1, 100) })
-                }
+                onChangeValue={(maxDropsPerUserPerDay) => onPatch({ maxDropsPerUserPerDay })}
                 className="w-full bg-black/40 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white tabular-nums outline-none"
               />
             </label>
@@ -410,17 +404,18 @@ export default function DropsConfigPanel({
                 <span>Max Opens / Week</span>
                 <InfoHint
                   label="Max Drops Opened Per Week info"
-                  text="Maximum number of chests one user can open per platform timezone week across all drop tables. Default: 20. Safe range: 1–500."
+                  text="Maximum chests one member can open per week across all drop tables."
+                  defaultText="20"
+                  rangeText="1–500"
                 />
               </span>
-              <input
-                type="number"
+              <NumericInput
                 min={1}
                 max={500}
+                integer
+                label="Max Opens / Week"
                 value={drops.maxDropsPerUserPerWeek}
-                onChange={(e) =>
-                  onPatch({ maxDropsPerUserPerWeek: parseIntClamped(e.target.value, drops.maxDropsPerUserPerWeek, 1, 500) })
-                }
+                onChangeValue={(maxDropsPerUserPerWeek) => onPatch({ maxDropsPerUserPerWeek })}
                 className="w-full bg-black/40 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white tabular-nums outline-none"
               />
             </label>
@@ -430,15 +425,18 @@ export default function DropsConfigPanel({
                 <span>Fallback XP</span>
                 <InfoHint
                   label="Fallback XP info"
-                  text="Backup XP awarded under Reroll Non-Cash mode when no non-cash entries exist in the selected table. Default: 15 XP. Safe range: 0–10,000 XP."
+                  text="Backup XP awarded under Reroll Non-Cash mode when no non-cash entries exist in the selected table."
+                  defaultText="15 XP"
+                  rangeText="0–10,000"
                 />
               </span>
-              <input
-                type="number"
+              <NumericInput
                 min={0}
                 max={10000}
+                integer
+                label="Fallback XP"
                 value={drops.fallbackXp}
-                onChange={(e) => onPatch({ fallbackXp: parseIntClamped(e.target.value, drops.fallbackXp, 0, 10000) })}
+                onChangeValue={(fallbackXp) => onPatch({ fallbackXp })}
                 className="w-full bg-black/40 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white tabular-nums outline-none"
               />
             </label>
@@ -448,15 +446,18 @@ export default function DropsConfigPanel({
                 <span>Min Feed Payout (P)</span>
                 <InfoHint
                   label="Min Drop Feed Payout info"
-                  text="Minimum total Bonus P in a single drop outcome that automatically announces on the Live Wins ticker. Default: 50 P. Safe range: 0–1,000,000 P."
+                  text="Minimum Bonus P in a single drop outcome that automatically posts to the Live Wins ticker."
+                  defaultText="50 P"
+                  rangeText="0–1,000,000"
                 />
               </span>
-              <input
-                type="number"
+              <NumericInput
                 min={0}
                 max={1000000}
+                integer
+                label="Min Feed Payout (P)"
                 value={drops.minFeedPayoutP}
-                onChange={(e) => onPatch({ minFeedPayoutP: parseIntClamped(e.target.value, drops.minFeedPayoutP, 0, 1000000) })}
+                onChangeValue={(minFeedPayoutP) => onPatch({ minFeedPayoutP })}
                 className="w-full bg-black/40 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white tabular-nums outline-none"
               />
             </label>
@@ -750,37 +751,36 @@ export default function DropsConfigPanel({
                             </option>
                           ))}
                         </select>
-                        <input
-                          type="number"
+                        <NumericInput
                           min={0}
                           max={1000000}
+                          integer
+                          label="Drop reward value"
                           value={entry.value}
-                          onChange={(e) => updateEntry(idx, { value: parseIntClamped(e.target.value, entry.value, 0, 1000000) })}
+                          onChangeValue={(value) => updateEntry(idx, { value })}
                           className="w-full bg-black/50 border border-white/10 rounded px-1.5 py-1 text-[0.65rem] text-white tabular-nums outline-none"
                         />
                         {entry.rewardType === 'boost_24h' ? (
-                          <input
-                            type="number"
+                          <NumericInput
                             min={1}
                             max={168}
+                            integer
+                            label="Drop boost duration hours"
                             value={entry.durationHours ?? 24}
-                            onChange={(e) =>
-                              updateEntry(idx, {
-                                durationHours: parseIntClamped(e.target.value, entry.durationHours ?? 24, 1, 168),
-                              })
-                            }
+                            onChangeValue={(durationHours) => updateEntry(idx, { durationHours })}
                             title="Duration in hours (1–168)"
                             className="w-full bg-black/50 border border-white/10 rounded px-1.5 py-1 text-[0.65rem] text-white tabular-nums outline-none"
                           />
                         ) : (
                           <span className="text-[0.6rem] text-gray-600 text-center">—</span>
                         )}
-                        <input
-                          type="number"
+                        <NumericInput
                           min={0}
                           max={100000}
+                          integer
+                          label="Drop weight"
                           value={entry.weight}
-                          onChange={(e) => updateEntry(idx, { weight: parseIntClamped(e.target.value, entry.weight, 0, 100000) })}
+                          onChangeValue={(weight) => updateEntry(idx, { weight })}
                           className="w-full bg-black/50 border border-white/10 rounded px-1.5 py-1 text-[0.65rem] text-white tabular-nums outline-none"
                         />
                         <span className="text-[0.65rem] font-bold tabular-nums text-[#00d4ff] text-center">{pct}%</span>
@@ -859,29 +859,23 @@ export default function DropsConfigPanel({
                                   </option>
                                 ))}
                               </select>
-                              <input
-                                type="number"
+                              <NumericInput
                                 min={0}
                                 max={1000000}
+                                integer
+                                label="Bundled prize value"
                                 value={br.value}
-                                onChange={(e) =>
-                                  updateBonusReward(idx, bIdx, {
-                                    value: parseIntClamped(e.target.value, br.value, 0, 1000000),
-                                  })
-                                }
+                                onChangeValue={(value) => updateBonusReward(idx, bIdx, { value })}
                                 className="w-20 bg-black/50 border border-white/10 rounded px-1.5 py-0.5 text-[0.62rem] text-white tabular-nums outline-none"
                               />
                               {br.rewardType === 'boost_24h' && (
-                                <input
-                                  type="number"
+                                <NumericInput
                                   min={1}
                                   max={168}
+                                  integer
+                                  label="Bundled boost duration hours"
                                   value={br.durationHours ?? 24}
-                                  onChange={(e) =>
-                                    updateBonusReward(idx, bIdx, {
-                                      durationHours: parseIntClamped(e.target.value, br.durationHours ?? 24, 1, 168),
-                                    })
-                                  }
+                                  onChangeValue={(durationHours) => updateBonusReward(idx, bIdx, { durationHours })}
                                   title="Duration hours"
                                   className="w-14 bg-black/50 border border-white/10 rounded px-1.5 py-0.5 text-[0.62rem] text-white tabular-nums outline-none"
                                 />
@@ -947,12 +941,13 @@ export default function DropsConfigPanel({
             ))}
           </select>
           <div className="grid grid-cols-[72px_1fr] gap-2">
-            <input
-              type="number"
+            <NumericInput
               min={1}
               max={10}
+              integer
+              label="Grant chest quantity"
               value={grantQty}
-              onChange={(e) => setGrantQty(parseIntClamped(e.target.value, grantQty, 1, 10))}
+              onChangeValue={setGrantQty}
               title="Quantity (1–10)"
               className="w-full bg-black/50 border border-white/10 rounded-lg px-2 py-1.5 text-xs text-white tabular-nums outline-none"
             />

@@ -848,6 +848,8 @@ export default function App() {
                           onUserSync={refreshUserProfile}
                           perks={perks}
                           onClaimPerk={handleClaimIncentive}
+                          onOpenProfile={setViewingProfileUsername}
+                          publicProfilesEnabled={isPublicProfilesClickable}
                         />
                       </DisplayWrapper>
                     )}
@@ -1008,6 +1010,11 @@ export default function App() {
         <PublicProfileModal
           username={viewingProfileUsername}
           onClose={() => setViewingProfileUsername(null)}
+          friendsEnabled={
+            !isOnboardingLocked &&
+            (!user?.displaySettings?.['feature.friends'] ||
+              user.displaySettings['feature.friends'].type === 'display')
+          }
         />
 
         <GlobalPopup

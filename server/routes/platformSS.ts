@@ -15,6 +15,33 @@ import { checkTextAgainstBlocklist } from '../moderation.ts';
 import { grantDropChest } from '../drops.ts';
 import { recordGroupDropSurveyContribution, reverseGroupDropSurveyContribution } from '../groupDrops.ts';
 import { syncUserBadges } from '../publicProfiles.ts';
+import { clampReferralPctWithCeiling } from '../socialGuardrails.ts';
+import {
+  acceptFriendRequest,
+  blockFriendOrUser,
+  createOrRotateFriendInviteLink,
+  declineFriendRequest,
+  listFriendsForUser,
+  previewFriendInviteLink,
+  removeFriend,
+  sendFriendRequest,
+  SocialGraphError,
+  unblockFriend,
+} from '../friends.ts';
+import { listFriendStreaksForUser } from '../friendStreaks.ts';
+import {
+  acceptVaultInvite,
+  createFriendVault,
+  getVaultSettlementHistory,
+  inviteFriendToVault,
+  leaveOrKickVaultMember,
+  listFriendVaultsForUser,
+} from '../friendVaults.ts';
+import {
+  getActiveNudgesForUser,
+  setUserNudgePreference,
+  setUserNudgeState,
+} from '../nudges.ts';
 import {
   rateLimitPlatform,
   requirePlatformClient,
@@ -66,7 +93,17 @@ async function creditReferralIfApplicable(platformId: string, userId: string, ea
     .get(platformId, user.referred_by)) as { level: number } | undefined;
 
   const resolved = await resolveConfigForUser(platformId, user.referred_by, referrerRow?.level ?? 1);
-  const bonus = Math.floor((earnedAmount * resolved.effective.rates.referralPct) / 100);
+  if (
+    resolved.effective.social.friendStreaks.enabled &&
+    resolved.effective.social.friendStreaks.replaceSignupBonus
+  ) {
+    return;
+  }
+  const effectiveReferralPct = clampReferralPctWithCeiling({
+    basePct: resolved.effective.rates.referralPct,
+    maxReferralBonusPct: resolved.effective.social.ceilings.maxReferralBonusPct,
+  }).effectivePct;
+  const bonus = Math.floor((earnedAmount * effectiveReferralPct) / 100);
   if (bonus <= 0) return;
 
   const refTx = await executeAtomicLedgerMutation({
@@ -77,7 +114,7 @@ async function creditReferralIfApplicable(platformId: string, userId: string, ea
     referenceType: 'referral_commission',
     referenceId,
     idempotencyKey: `ref_${referenceId}`,
-    metadata: { sourceUserId: userId, pct: resolved.effective.rates.referralPct },
+    metadata: { sourceUserId: userId, pct: effectiveReferralPct },
   });
 
   if (!refTx.duplicate && bonus > 0) {
@@ -91,9 +128,9 @@ async function creditReferralIfApplicable(platformId: string, userId: string, ea
       userId: user.referred_by,
       referenceType: 'referral_commission',
       referenceId,
-      note: `Referral commission (${resolved.effective.rates.referralPct}% — Referrals -P${bonus} → Users +P${bonus})`,
+      note: `Referral commission (${effectiveReferralPct}% — Referrals -P${bonus} → Users +P${bonus})`,
       idempotencyKey: `fin_ref_${referenceId}`,
-      metadata: { sourceUserId: userId, pct: resolved.effective.rates.referralPct },
+      metadata: { sourceUserId: userId, pct: effectiveReferralPct },
     });
   }
 }
@@ -343,6 +380,21 @@ platformSSRouter.get('/v1/leaderboard', requirePlatformContext, requireSS, requi
   try {
     const platformId = req.platformId!;
     const currentUserId = req.userClaims!.sub;
+    const userRow = (await db
+      .prepare(`SELECT level FROM platform_users WHERE platform_id = ? AND id = ? LIMIT 1`)
+      .get(platformId, currentUserId)) as { level?: number } | undefined;
+    const resolved = await resolveConfigForUser(platformId, currentUserId, Number(userRow?.level ?? 1));
+    const gate = resolved.effective.displaySettings['feature.leaderboard'];
+    if (gate && (gate.type === 'hidden' || gate.type === 'disabled')) {
+      return sendError(
+        res,
+        req,
+        403,
+        'FEATURE_DISABLED',
+        gate.unlockRequirement || 'Leaderboard is currently unavailable for your account.'
+      );
+    }
+
     const period = typeof req.query.period === 'string' ? req.query.period : undefined;
     const snapshot = await getLeaderboardSnapshot({
       platformId,
@@ -949,3 +1001,393 @@ platformSSRouter.get('/v1/callbacks/cpx', requirePlatformContext, requireSS, asy
     return res.status(500).send('0');
   }
 });
+
+// ============================================================
+// Friends Graph, Two-Way Referral Streaks, Friend Vaults, and In-App Nudges
+// ============================================================
+
+async function assertFeatureDisplayAllowed(
+  platformId: string,
+  userId: string,
+  featureKey: string,
+  featureName: string
+) {
+  const user = (await db
+    .prepare(`SELECT level FROM platform_users WHERE platform_id = ? AND id = ? LIMIT 1`)
+    .get(platformId, userId)) as { level: number } | undefined;
+  const resolved = await resolveConfigForUser(platformId, userId, user?.level ?? 1);
+  const gate = resolved.effective.displaySettings[featureKey];
+  if (gate && gate.type !== 'display') {
+    throw new SocialGraphError(
+      403,
+      'FEATURE_DISABLED',
+      gate.unlockRequirement || `${featureName} is currently unavailable.`
+    );
+  }
+}
+
+platformSSRouter.get(
+  '/v1/friends',
+  requireUserAuth,
+  rateLimitPlatform('friends_list', 60),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      await assertFeatureDisplayAllowed(req.platformId!, req.userClaims!.sub, 'feature.friends', 'Friends');
+      const data = await listFriendsForUser(req.platformId!, req.userClaims!.sub);
+      return sendOk(res, req, data);
+    } catch (err) {
+      if (err instanceof SocialGraphError) return sendError(res, req, err.status, err.code, err.message);
+      return next(err);
+    }
+  }
+);
+
+platformSSRouter.get(
+  '/v1/friends/invite/:code',
+  requireUserAuth,
+  rateLimitPlatform('friends_invite_preview', 30),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      await assertFeatureDisplayAllowed(req.platformId!, req.userClaims!.sub, 'feature.friends', 'Friends');
+      const preview = await previewFriendInviteLink(req.platformId!, req.params.code);
+      return sendOk(res, req, { invite: preview });
+    } catch (err) {
+      if (err instanceof SocialGraphError) return sendError(res, req, err.status, err.code, err.message);
+      return next(err);
+    }
+  }
+);
+
+platformSSRouter.post(
+  '/v1/friends/invite-link',
+  requireUserAuth,
+  rateLimitPlatform('friends_invite_create', 15),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      await assertFeatureDisplayAllowed(req.platformId!, req.userClaims!.sub, 'feature.friends', 'Friends');
+      const invite = await createOrRotateFriendInviteLink(req.platformId!, req.userClaims!.sub);
+      return sendOk(res, req, { invite });
+    } catch (err) {
+      if (err instanceof SocialGraphError) return sendError(res, req, err.status, err.code, err.message);
+      return next(err);
+    }
+  }
+);
+
+platformSSRouter.post(
+  '/v1/friends/request',
+  requireUserAuth,
+  rateLimitPlatform('friends_request', 20),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      await assertFeatureDisplayAllowed(req.platformId!, req.userClaims!.sub, 'feature.friends', 'Friends');
+      const result = await sendFriendRequest({
+        platformId: req.platformId!,
+        requesterId: req.userClaims!.sub,
+        username: typeof req.body?.username === 'string' ? req.body.username : undefined,
+        inviteCode: typeof req.body?.inviteCode === 'string' ? req.body.inviteCode : undefined,
+      });
+      return sendOk(res, req, result);
+    } catch (err) {
+      if (err instanceof SocialGraphError) return sendError(res, req, err.status, err.code, err.message);
+      return next(err);
+    }
+  }
+);
+
+platformSSRouter.post(
+  '/v1/friends/:id/accept',
+  requireUserAuth,
+  rateLimitPlatform('friends_action', 30),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      await assertFeatureDisplayAllowed(req.platformId!, req.userClaims!.sub, 'feature.friends', 'Friends');
+      await acceptFriendRequest(req.platformId!, req.userClaims!.sub, req.params.id);
+      return sendOk(res, req, { accepted: true });
+    } catch (err) {
+      if (err instanceof SocialGraphError) return sendError(res, req, err.status, err.code, err.message);
+      return next(err);
+    }
+  }
+);
+
+platformSSRouter.post(
+  '/v1/friends/:id/decline',
+  requireUserAuth,
+  rateLimitPlatform('friends_action', 30),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      await assertFeatureDisplayAllowed(req.platformId!, req.userClaims!.sub, 'feature.friends', 'Friends');
+      await declineFriendRequest(req.platformId!, req.userClaims!.sub, req.params.id);
+      return sendOk(res, req, { declined: true });
+    } catch (err) {
+      if (err instanceof SocialGraphError) return sendError(res, req, err.status, err.code, err.message);
+      return next(err);
+    }
+  }
+);
+
+platformSSRouter.delete(
+  '/v1/friends/:id',
+  requireUserAuth,
+  rateLimitPlatform('friends_action', 30),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      await assertFeatureDisplayAllowed(req.platformId!, req.userClaims!.sub, 'feature.friends', 'Friends');
+      await removeFriend(req.platformId!, req.userClaims!.sub, req.params.id);
+      return sendOk(res, req, { removed: true });
+    } catch (err) {
+      if (err instanceof SocialGraphError) return sendError(res, req, err.status, err.code, err.message);
+      return next(err);
+    }
+  }
+);
+
+platformSSRouter.post(
+  '/v1/friends/:id/block',
+  requireUserAuth,
+  rateLimitPlatform('friends_action', 30),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      await assertFeatureDisplayAllowed(req.platformId!, req.userClaims!.sub, 'feature.friends', 'Friends');
+      await blockFriendOrUser(req.platformId!, req.userClaims!.sub, { friendshipId: req.params.id });
+      return sendOk(res, req, { blocked: true });
+    } catch (err) {
+      if (err instanceof SocialGraphError) return sendError(res, req, err.status, err.code, err.message);
+      return next(err);
+    }
+  }
+);
+
+platformSSRouter.delete(
+  '/v1/friends/:id/block',
+  requireUserAuth,
+  rateLimitPlatform('friends_action', 30),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      await assertFeatureDisplayAllowed(req.platformId!, req.userClaims!.sub, 'feature.friends', 'Friends');
+      await unblockFriend(req.platformId!, req.userClaims!.sub, req.params.id);
+      return sendOk(res, req, { unblocked: true });
+    } catch (err) {
+      if (err instanceof SocialGraphError) return sendError(res, req, err.status, err.code, err.message);
+      return next(err);
+    }
+  }
+);
+
+platformSSRouter.get(
+  '/v1/friends/streaks',
+  requireUserAuth,
+  rateLimitPlatform('friends_streaks', 60),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      await assertFeatureDisplayAllowed(req.platformId!, req.userClaims!.sub, 'feature.friends', 'Friends');
+      await assertFeatureDisplayAllowed(req.platformId!, req.userClaims!.sub, 'feature.friend_streaks', 'Friend Streaks');
+      const data = await listFriendStreaksForUser(req.platformId!, req.userClaims!.sub);
+      return sendOk(res, req, data);
+    } catch (err) {
+      if (err instanceof SocialGraphError) return sendError(res, req, err.status, err.code, err.message);
+      return next(err);
+    }
+  }
+);
+
+platformSSRouter.get(
+  '/v1/friend-vaults',
+  requireUserAuth,
+  rateLimitPlatform('vaults_list', 60),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      await assertFeatureDisplayAllowed(req.platformId!, req.userClaims!.sub, 'feature.friends', 'Friends');
+      await assertFeatureDisplayAllowed(req.platformId!, req.userClaims!.sub, 'feature.friend_vaults', 'Friend Vaults');
+      const data = await listFriendVaultsForUser(req.platformId!, req.userClaims!.sub);
+      return sendOk(res, req, data);
+    } catch (err) {
+      if (err instanceof SocialGraphError) return sendError(res, req, err.status, err.code, err.message);
+      return next(err);
+    }
+  }
+);
+
+platformSSRouter.post(
+  '/v1/friend-vaults',
+  requireUserAuth,
+  rateLimitPlatform('vaults_create', 15),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      await assertFeatureDisplayAllowed(req.platformId!, req.userClaims!.sub, 'feature.friends', 'Friends');
+      await assertFeatureDisplayAllowed(req.platformId!, req.userClaims!.sub, 'feature.friend_vaults', 'Friend Vaults');
+      const result = await createFriendVault(
+        req.platformId!,
+        req.userClaims!.sub,
+        typeof req.body?.name === 'string' ? req.body.name : ''
+      );
+      return sendOk(res, req, result);
+    } catch (err) {
+      if (err instanceof SocialGraphError) return sendError(res, req, err.status, err.code, err.message);
+      return next(err);
+    }
+  }
+);
+
+platformSSRouter.post(
+  '/v1/friend-vaults/:id/invite',
+  requireUserAuth,
+  rateLimitPlatform('vaults_action', 30),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      await assertFeatureDisplayAllowed(req.platformId!, req.userClaims!.sub, 'feature.friends', 'Friends');
+      await assertFeatureDisplayAllowed(req.platformId!, req.userClaims!.sub, 'feature.friend_vaults', 'Friend Vaults');
+      const friendUserId = typeof req.body?.friendUserId === 'string' ? req.body.friendUserId.trim() : '';
+      if (!friendUserId) return sendError(res, req, 400, 'MISSING_FRIEND', 'friendUserId is required.');
+      await inviteFriendToVault(req.platformId!, req.userClaims!.sub, req.params.id, friendUserId);
+      return sendOk(res, req, { invited: true });
+    } catch (err) {
+      if (err instanceof SocialGraphError) return sendError(res, req, err.status, err.code, err.message);
+      return next(err);
+    }
+  }
+);
+
+platformSSRouter.post(
+  '/v1/friend-vaults/:id/accept',
+  requireUserAuth,
+  rateLimitPlatform('vaults_action', 30),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      await assertFeatureDisplayAllowed(req.platformId!, req.userClaims!.sub, 'feature.friends', 'Friends');
+      await assertFeatureDisplayAllowed(req.platformId!, req.userClaims!.sub, 'feature.friend_vaults', 'Friend Vaults');
+      await acceptVaultInvite(req.platformId!, req.userClaims!.sub, req.params.id);
+      return sendOk(res, req, { joined: true });
+    } catch (err) {
+      if (err instanceof SocialGraphError) return sendError(res, req, err.status, err.code, err.message);
+      return next(err);
+    }
+  }
+);
+
+platformSSRouter.post(
+  '/v1/friend-vaults/:id/leave',
+  requireUserAuth,
+  rateLimitPlatform('vaults_action', 30),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      await assertFeatureDisplayAllowed(req.platformId!, req.userClaims!.sub, 'feature.friends', 'Friends');
+      await assertFeatureDisplayAllowed(req.platformId!, req.userClaims!.sub, 'feature.friend_vaults', 'Friend Vaults');
+      await leaveOrKickVaultMember(req.platformId!, req.userClaims!.sub, req.params.id, req.userClaims!.sub);
+      return sendOk(res, req, { left: true });
+    } catch (err) {
+      if (err instanceof SocialGraphError) return sendError(res, req, err.status, err.code, err.message);
+      return next(err);
+    }
+  }
+);
+
+platformSSRouter.delete(
+  '/v1/friend-vaults/:id/members/:userId',
+  requireUserAuth,
+  rateLimitPlatform('vaults_action', 30),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      await assertFeatureDisplayAllowed(req.platformId!, req.userClaims!.sub, 'feature.friends', 'Friends');
+      await assertFeatureDisplayAllowed(req.platformId!, req.userClaims!.sub, 'feature.friend_vaults', 'Friend Vaults');
+      await leaveOrKickVaultMember(req.platformId!, req.userClaims!.sub, req.params.id, req.params.userId);
+      return sendOk(res, req, { removed: true });
+    } catch (err) {
+      if (err instanceof SocialGraphError) return sendError(res, req, err.status, err.code, err.message);
+      return next(err);
+    }
+  }
+);
+
+platformSSRouter.get(
+  '/v1/friend-vaults/:id/history',
+  requireUserAuth,
+  rateLimitPlatform('vaults_history', 30),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      await assertFeatureDisplayAllowed(req.platformId!, req.userClaims!.sub, 'feature.friends', 'Friends');
+      await assertFeatureDisplayAllowed(req.platformId!, req.userClaims!.sub, 'feature.friend_vaults', 'Friend Vaults');
+      const history = await getVaultSettlementHistory(req.platformId!, req.params.id, req.userClaims!.sub);
+      return sendOk(res, req, { history });
+    } catch (err) {
+      if (err instanceof SocialGraphError) return sendError(res, req, err.status, err.code, err.message);
+      return next(err);
+    }
+  }
+);
+
+platformSSRouter.get(
+  '/v1/nudges',
+  requireUserAuth,
+  rateLimitPlatform('nudges_list', 60),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const user = (await db
+        .prepare(`SELECT level FROM platform_users WHERE platform_id = ? AND id = ? LIMIT 1`)
+        .get(req.platformId!, req.userClaims!.sub)) as { level: number } | undefined;
+      const resolved = await resolveConfigForUser(req.platformId!, req.userClaims!.sub, user?.level ?? 1);
+      const nudgeGate = resolved.effective.displaySettings['feature.nudges'];
+      const friendsGate = resolved.effective.displaySettings['feature.friends'];
+      if ((nudgeGate && nudgeGate.type !== 'display') || (friendsGate && friendsGate.type !== 'display')) {
+        return sendOk(res, req, {
+          enabled: false,
+          nudgesEnabled: false,
+          snoozeHoursDefault: 24,
+          nudges: [],
+        });
+      }
+      const data = await getActiveNudgesForUser(req.platformId!, req.userClaims!.sub);
+      return sendOk(res, req, data);
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+platformSSRouter.post(
+  '/v1/nudges/state',
+  requireUserAuth,
+  rateLimitPlatform('nudges_action', 30),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      await assertFeatureDisplayAllowed(req.platformId!, req.userClaims!.sub, 'feature.nudges', 'Reminders');
+      const nudgeKey = typeof req.body?.nudgeKey === 'string' ? req.body.nudgeKey.trim() : '';
+      const windowStartIso = typeof req.body?.windowStartIso === 'string' ? req.body.windowStartIso.trim() : '';
+      const action = req.body?.action === 'snooze' ? 'snooze' : 'dismiss';
+      if (!nudgeKey || !windowStartIso) {
+        return sendError(res, req, 400, 'INVALID_NUDGE', 'nudgeKey and windowStartIso are required.');
+      }
+      await setUserNudgeState({
+        platformId: req.platformId!,
+        userId: req.userClaims!.sub,
+        nudgeKey,
+        windowStartIso,
+        action,
+        snoozeHours: typeof req.body?.snoozeHours === 'number' ? req.body.snoozeHours : undefined,
+      });
+      return sendOk(res, req, { updated: true });
+    } catch (err) {
+      if (err instanceof SocialGraphError) return sendError(res, req, err.status, err.code, err.message);
+      return next(err);
+    }
+  }
+);
+
+platformSSRouter.patch(
+  '/v1/nudges/preferences',
+  requireUserAuth,
+  rateLimitPlatform('nudges_action', 30),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      await assertFeatureDisplayAllowed(req.platformId!, req.userClaims!.sub, 'feature.nudges', 'Reminders');
+      const enabled = req.body?.nudgesEnabled !== false;
+      const pref = await setUserNudgePreference(req.platformId!, req.userClaims!.sub, enabled);
+      return sendOk(res, req, pref);
+    } catch (err) {
+      if (err instanceof SocialGraphError) return sendError(res, req, err.status, err.code, err.message);
+      return next(err);
+    }
+  }
+);
+

@@ -25,6 +25,7 @@ import type {
 import FloatingSaveBar from '../FloatingSaveBar';
 import AdminProfileReportsPanel from './AdminProfileReportsPanel';
 import InfoHint from './InfoHint';
+import NumericInput from './NumericInput';
 
 interface ModerationPanelProps {
   selectedPlatform: string;
@@ -449,14 +450,15 @@ export default function ModerationPanel({
                     text="Minutes to warn online members and freeze new Arena/payout actions before locking the app completely. Set 0 to lock immediately."
                   />
                 </label>
-                <input
-                  type="number"
+                <NumericInput
                   min={0}
                   max={60}
+                  integer
+                  label="Grace Period (min)"
                   disabled={!canManageModeration || savingMaint || Boolean(maintenance?.enabled)}
                   value={maintGraceMinutes}
-                  onChange={(e) => setMaintGraceMinutes(Math.max(0, Math.min(60, Math.trunc(Number(e.target.value) || 0))))}
-                  className="w-full bg-black/50 border border-white/15 rounded-xl px-3 py-2 text-xs font-mono font-bold text-white outline-none disabled:opacity-60"
+                  onChangeValue={setMaintGraceMinutes}
+                  className="w-full bg-black/50 border border-white/15 rounded-xl px-3 py-2 text-xs font-mono font-bold text-white tabular-nums outline-none disabled:opacity-60"
                 />
                 <p className="text-[0.6rem] text-gray-500 mt-1">0 = instant active</p>
               </div>

@@ -725,6 +725,66 @@ export interface PublicProfile {
   isCurrentUser: boolean;
 }
 
+export interface SocialFriendsConfig {
+  enabled: boolean;
+  maxActiveFriends: number;
+  maxPendingOutgoing: number;
+  inviteLinkEnabled: boolean;
+  inviteLinkDefaultMaxUses: number;
+  inviteLinkExpiresHours: number;
+  declineCooldownHours: number;
+  maxRequestsPerDay: number;
+}
+
+export interface FriendStreakTierConfig {
+  minWeek: number;
+  bonusMultiplierPct: number;
+}
+
+export interface SocialFriendStreaksConfig {
+  enabled: boolean;
+  requireReferralLink: boolean;
+  minSurveysPerUserPerWeek: number;
+  bonusPerUserP: number;
+  bonusPerUserXp: number;
+  fundingPool: 'referrals' | 'perks' | 'reserve';
+  badgeKey: string | null;
+  autoSettle: boolean;
+  resetStreakOnSkip: boolean;
+  streakMultiplierTiers: FriendStreakTierConfig[];
+  replaceSignupBonus: boolean;
+}
+
+export interface SocialFriendVaultsConfig {
+  enabled: boolean;
+  minMembers: number;
+  maxMembers: number;
+  maxActiveVaultsPerOwner: number;
+  maxTotalVaultMemberships: number;
+  allowMultipleVaultsTogether: boolean;
+  maxSharedVaultsPerPair: number;
+  minSurveysPerMemberPerWeek: number;
+  baseVaultBonusP: number;
+  baseVaultBonusXp: number;
+  perExtraMemberBonusP: number;
+  boostPctReward: number;
+  boostDurationHours: number;
+  dropTableKey: string | null;
+  badgeKey: string | null;
+  fundingPool: 'perks' | 'referrals' | 'reserve';
+  requireAllMembersClean: boolean;
+  autoSettle: boolean;
+}
+
+export interface SocialNudgesConfig {
+  enabled: boolean;
+  maxVisiblePerSession: number;
+  snoozeHoursDefault: number;
+  showStreakNudge: boolean;
+  showVaultNudge: boolean;
+  nearUnlockSurveysRemaining: number;
+}
+
 export interface SocialEconomyConfig {
   cadences: SocialCadenceConfig;
   ceilings: SocialStackingCeilingsConfig;
@@ -735,6 +795,10 @@ export interface SocialEconomyConfig {
   leaderboard: SocialLeaderboardConfig;
   drops: SocialDropsConfig;
   groupDrops: SocialGroupDropConfig;
+  friends: SocialFriendsConfig;
+  friendStreaks: SocialFriendStreaksConfig;
+  friendVaults: SocialFriendVaultsConfig;
+  nudges: SocialNudgesConfig;
 }
 
 export interface SparseSocialEconomyConfig {
@@ -751,12 +815,145 @@ export interface SparseSocialEconomyConfig {
   };
   drops?: Partial<SocialDropsConfig>;
   groupDrops?: Partial<SocialGroupDropConfig>;
+  friends?: Partial<SocialFriendsConfig>;
+  friendStreaks?: Partial<SocialFriendStreaksConfig>;
+  friendVaults?: Partial<SocialFriendVaultsConfig>;
+  nudges?: Partial<SocialNudgesConfig>;
+}
+
+export interface FriendPeerSummary {
+  friendshipId: string;
+  userId: string;
+  username: string;
+  displayName: string;
+  level: number;
+  publicProfileEnabled: boolean;
+  featuredBadgeTitle: string | null;
+  status: 'pending' | 'accepted' | 'declined' | 'blocked';
+  direction: 'incoming' | 'outgoing' | 'mutual';
+  origin: 'username' | 'invite_link' | 'referral';
+  isReferralLinked: boolean;
+  pairStreakWeeks: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FriendInviteLink {
+  id: string;
+  code: string;
+  usesCount: number;
+  maxUses: number;
+  expiresAt: string | null;
+  isActive: boolean;
+  createdAt: string;
+}
+
+export interface FriendStreakItem {
+  friendshipId: string;
+  partnerUserId: string;
+  partnerUsername: string;
+  partnerPublicProfileEnabled: boolean;
+  isReferralLinked: boolean;
+  pairStreakWeeks: number;
+  nextWeekNumber: number;
+  mySurveys: number;
+  partnerSurveys: number;
+  targetSurveys: number;
+  projectedBonusPerUserP: number;
+  projectedBonusPerUserXp: number;
+  pairWeeklyUsedP: number;
+  pairWeeklyCapP: number;
+  eligibilityStatus: 'eligible' | 'paused_eligibility' | 'inactive_progress' | 'requires_referral';
+  statusLabel: string;
+  windowStartIso: string;
+  windowEndIso: string;
+}
+
+export interface FriendVaultMemberView {
+  userId: string;
+  username: string;
+  displayName: string;
+  level: number;
+  publicProfileEnabled: boolean;
+  role: 'owner' | 'member';
+  status: 'invited' | 'active' | 'left' | 'kicked';
+  surveysCompleted: number;
+  targetSurveys: number;
+  isClean: boolean;
+  joinedAt: string | null;
+}
+
+export interface FriendVaultView {
+  id: string;
+  name: string;
+  ownerUserId: string;
+  isOwner: boolean;
+  status: 'active' | 'archived';
+  currentStreakWeeks: number;
+  minMembers: number;
+  maxMembers: number;
+  targetSurveysPerMember: number;
+  activeCount: number;
+  completedMembersCount: number;
+  projectedBonusPerMemberP: number;
+  projectedBonusPerMemberXp: number;
+  boostPctReward: number;
+  boostDurationHours: number;
+  dropTableKey: string | null;
+  windowStartIso: string;
+  windowEndIso: string;
+  nextResetIso: string;
+  vaultStatus: 'ready' | 'in_progress' | 'needs_members' | 'paused_eligibility';
+  members: FriendVaultMemberView[];
+}
+
+export interface FriendVaultLimits {
+  minMembers?: number;
+  maxMembers?: number;
+  maxActiveVaultsPerOwner: number;
+  maxTotalVaultMemberships: number;
+  allowMultipleVaultsTogether: boolean;
+  maxSharedVaultsPerPair: number;
+  activeVaultsCount: number;
+  ownedVaultsCount: number;
+}
+
+export interface FriendVaultSettlementRecord {
+  id: string;
+  vaultId: string;
+  vaultName: string;
+  windowStartIso: string;
+  windowEndIso: string;
+  status: string;
+  targetSurveysPerMember: number;
+  eligibleMembersCount: number;
+  activeMembersCount: number;
+  streakWeekNum: number;
+  totalAwardedP: number;
+  totalAwardedXp: number;
+  skipReason: string | null;
+  settledBy: string;
+  settledAt: string;
+}
+
+export interface InAppNudge {
+  nudgeKey: string;
+  kind: 'friend_vault' | 'friend_streak';
+  title: string;
+  message: string;
+  actionLabel: string;
+  targetTab: 'friends';
+  remainingSurveys: number;
+  windowStartIso: string;
+  windowEndIso: string;
+  priority: number;
 }
 
 export interface LeaderboardPodiumAward {
   rank: number;
   userId: string;
   username: string;
+  publicProfileEnabled?: boolean;
   netEarningsP: number;
   netSurveysCompleted: number;
   awardedP: number;
@@ -1424,6 +1621,8 @@ export type FinanceEntryType =
   | 'level_reward_payout'
   | 'leaderboard_prize_payout'
   | 'drop_reward_payout'
+  | 'friend_streak_payout'
+  | 'friend_vault_payout'
   | 'community_survey_boost'
   | 'referral_payout'
   | 'arena_entry_hold'
@@ -1634,6 +1833,7 @@ export interface ArenaHallOfFameEntry {
   rank: number;
   userId: string;
   username: string;
+  publicProfileEnabled?: boolean;
   level: number;
   matchesPlayed: number;
   wins: number;
@@ -2250,6 +2450,7 @@ export interface ArenaLeaderboardRow {
   entryId: string;
   userId: string;
   username: string;
+  publicProfileEnabled?: boolean;
   attemptNumber: number;
   status: ArenaEntryStatus;
   score: number | null;

@@ -23,6 +23,8 @@ export type LedgerTxType =
   | 'arena_prize'
   | 'leaderboard_prize'
   | 'drop_reward'
+  | 'friend_streak_bonus'
+  | 'friend_vault_bonus'
   | 'community_survey_boost'
   | 'admin_adjust';
 

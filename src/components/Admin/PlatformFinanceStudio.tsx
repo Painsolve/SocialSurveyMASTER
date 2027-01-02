@@ -29,6 +29,7 @@ import type {
 } from '../../types';
 import FloatingSaveBar from '../FloatingSaveBar';
 import InfoHint from './InfoHint';
+import NumericInput from './NumericInput';
 
 interface PlatformFinanceStudioProps {
   selectedPlatform: string;
@@ -153,6 +154,8 @@ const ENTRY_TYPE_LABELS: Record<FinanceEntryType, string> = {
   level_reward_payout: 'Milestone Level Reward',
   leaderboard_prize_payout: 'Leaderboard Podium Prize',
   drop_reward_payout: 'Mystery Drop Reward',
+  friend_streak_payout: 'Friend Streak Bonus',
+  friend_vault_payout: 'Friend Vault Bonus',
   community_survey_boost: 'Community Survey Boost Fee',
   referral_payout: 'Referral Commission',
   arena_entry_hold: 'Arena Entry Fee Held',
@@ -1302,13 +1305,15 @@ export default function PlatformFinanceStudio({
                 <label className="text-[0.65rem] font-bold uppercase text-gray-400 block mb-1">
                   Transfer Amount ({sym})
                 </label>
-                <input
-                  type="number"
-                  step="1"
-                  min="0"
+                <NumericInput
+                  allowEmpty
+                  min={0}
+                  integer
+                  label="Transfer Amount"
                   disabled={!canManageTreasury}
-                  value={amountRaw}
-                  onChange={(e) => setAmountRaw(e.target.value)}
+                  value={amountRaw.trim() === '' ? null : Number(amountRaw)}
+                  onChangeValue={(v) => setAmountRaw(String(v))}
+                  onEmpty={() => setAmountRaw('')}
                   placeholder="e.g. 25000"
                   className="w-full bg-black/50 border border-white/15 rounded-xl px-3 py-2 text-sm font-mono tabular-nums text-white outline-none focus:border-[#00d4ff]"
                 />
@@ -1323,13 +1328,15 @@ export default function PlatformFinanceStudio({
                 <label className="text-[0.65rem] font-bold uppercase text-gray-400 block mb-1">
                   3P Partner Settlement ({sym})
                 </label>
-                <input
-                  type="number"
-                  step="1"
-                  min="0"
+                <NumericInput
+                  allowEmpty
+                  min={0}
+                  integer
+                  label="3P Partner Settlement"
                   disabled={!canManageTreasury}
-                  value={amountRaw}
-                  onChange={(e) => setAmountRaw(e.target.value)}
+                  value={amountRaw.trim() === '' ? null : Number(amountRaw)}
+                  onChangeValue={(v) => setAmountRaw(String(v))}
+                  onEmpty={() => setAmountRaw('')}
                   placeholder="e.g. 120000"
                   className="w-full bg-black/50 border border-white/15 rounded-xl px-3 py-2 text-sm font-mono tabular-nums text-white outline-none focus:border-[#eb008b]"
                 />
@@ -1369,13 +1376,15 @@ export default function PlatformFinanceStudio({
                       ? `Withdrawal (${sym})`
                       : `Deposit (${sym})`}
                 </label>
-                <input
-                  type="number"
-                  step="1"
-                  min="0"
+                <NumericInput
+                  allowEmpty
+                  min={0}
+                  integer
+                  label="Adjustment Amount"
                   disabled={!canManageTreasury}
-                  value={amountRaw}
-                  onChange={(e) => setAmountRaw(e.target.value)}
+                  value={amountRaw.trim() === '' ? null : Number(amountRaw)}
+                  onChangeValue={(v) => setAmountRaw(String(v))}
+                  onEmpty={() => setAmountRaw('')}
                   placeholder="e.g. 50000"
                   className="w-full bg-black/50 border border-white/15 rounded-xl px-3 py-2 text-sm font-mono tabular-nums text-white outline-none focus:border-[#00d4ff]"
                 />
@@ -1594,12 +1603,15 @@ export default function PlatformFinanceStudio({
                       Getting Low ({sym})
                     </label>
                   </div>
-                  <input
-                    type="number"
-                    min="0"
+                  <NumericInput
+                    allowEmpty
+                    min={0}
+                    integer
+                    label="Getting Low Threshold"
                     disabled={!canManageTreasury}
-                    value={draftGettingLowP}
-                    onChange={(e) => setDraftGettingLowP(e.target.value)}
+                    value={draftGettingLowP.trim() === '' ? null : Number(draftGettingLowP)}
+                    onChangeValue={(v) => setDraftGettingLowP(String(v))}
+                    onEmpty={() => setDraftGettingLowP('')}
                     className="w-full bg-black/50 border border-white/15 rounded-xl px-3 py-2 text-sm font-mono tabular-nums text-white outline-none focus:border-amber-400"
                   />
                 </div>
@@ -1610,12 +1622,15 @@ export default function PlatformFinanceStudio({
                       Low / Critical ({sym})
                     </label>
                   </div>
-                  <input
-                    type="number"
-                    min="0"
+                  <NumericInput
+                    allowEmpty
+                    min={0}
+                    integer
+                    label="Low / Critical Threshold"
                     disabled={!canManageTreasury}
-                    value={draftLowP}
-                    onChange={(e) => setDraftLowP(e.target.value)}
+                    value={draftLowP.trim() === '' ? null : Number(draftLowP)}
+                    onChangeValue={(v) => setDraftLowP(String(v))}
+                    onEmpty={() => setDraftLowP('')}
                     className="w-full bg-black/50 border border-white/15 rounded-xl px-3 py-2 text-sm font-mono tabular-nums text-white outline-none focus:border-orange-400"
                   />
                 </div>
@@ -1708,24 +1723,28 @@ export default function PlatformFinanceStudio({
                     })}
                   </select>
 
-                  <input
-                    type="number"
-                    step="1"
-                    min={newPoolKey === 'third_party' ? undefined : '0'}
+                  <NumericInput
+                    allowEmpty
+                    min={newPoolKey === 'third_party' ? undefined : 0}
+                    integer
+                    label="Pot Getting Low Threshold"
                     disabled={!canManageTreasury}
-                    value={newPoolGettingLowRaw}
-                    onChange={(e) => setNewPoolGettingLowRaw(e.target.value)}
+                    value={newPoolGettingLowRaw.trim() === '' ? null : Number(newPoolGettingLowRaw)}
+                    onChangeValue={(v) => setNewPoolGettingLowRaw(String(v))}
+                    onEmpty={() => setNewPoolGettingLowRaw('')}
                     placeholder={`Getting Low (${sym})`}
                     className="bg-black/60 border border-white/15 rounded-lg px-2.5 py-2 text-xs font-mono tabular-nums text-white outline-none focus:border-amber-400"
                   />
 
-                  <input
-                    type="number"
-                    step="1"
-                    min={newPoolKey === 'third_party' ? undefined : '0'}
+                  <NumericInput
+                    allowEmpty
+                    min={newPoolKey === 'third_party' ? undefined : 0}
+                    integer
+                    label="Pot Low Threshold"
                     disabled={!canManageTreasury}
-                    value={newPoolLowRaw}
-                    onChange={(e) => setNewPoolLowRaw(e.target.value)}
+                    value={newPoolLowRaw.trim() === '' ? null : Number(newPoolLowRaw)}
+                    onChangeValue={(v) => setNewPoolLowRaw(String(v))}
+                    onEmpty={() => setNewPoolLowRaw('')}
                     placeholder={`Low (${sym})`}
                     className="bg-black/60 border border-white/15 rounded-lg px-2.5 py-2 text-xs font-mono tabular-nums text-white outline-none focus:border-orange-400"
                   />
@@ -1818,15 +1837,23 @@ export default function PlatformFinanceStudio({
                             <label className="text-[0.6rem] uppercase font-bold text-amber-300 block mb-0.5">
                               Getting Low ({sym})
                             </label>
-                            <input
-                              type="number"
-                              min={rule.pool === 'third_party' ? undefined : '0'}
+                            <NumericInput
+                              allowEmpty
+                              min={rule.pool === 'third_party' ? undefined : 0}
+                              integer
+                              label="Getting Low"
                               disabled={!canManageTreasury || isBusy}
-                              value={edit.gettingLow}
-                              onChange={(e) =>
+                              value={edit.gettingLow.trim() === '' ? null : Number(edit.gettingLow)}
+                              onChangeValue={(v) =>
                                 setPotEdits((prev) => ({
                                   ...prev,
-                                  [rule.pool]: { ...edit, gettingLow: e.target.value },
+                                  [rule.pool]: { ...edit, gettingLow: String(v) },
+                                }))
+                              }
+                              onEmpty={() =>
+                                setPotEdits((prev) => ({
+                                  ...prev,
+                                  [rule.pool]: { ...edit, gettingLow: '' },
                                 }))
                               }
                               className="w-full bg-black/60 border border-white/15 rounded-lg px-2 py-1 text-xs font-mono tabular-nums text-white outline-none focus:border-amber-400"
@@ -1836,15 +1863,23 @@ export default function PlatformFinanceStudio({
                             <label className="text-[0.6rem] uppercase font-bold text-orange-300 block mb-0.5">
                               Low ({sym})
                             </label>
-                            <input
-                              type="number"
-                              min={rule.pool === 'third_party' ? undefined : '0'}
+                            <NumericInput
+                              allowEmpty
+                              min={rule.pool === 'third_party' ? undefined : 0}
+                              integer
+                              label="Low"
                               disabled={!canManageTreasury || isBusy}
-                              value={edit.low}
-                              onChange={(e) =>
+                              value={edit.low.trim() === '' ? null : Number(edit.low)}
+                              onChangeValue={(v) =>
                                 setPotEdits((prev) => ({
                                   ...prev,
-                                  [rule.pool]: { ...edit, low: e.target.value },
+                                  [rule.pool]: { ...edit, low: String(v) },
+                                }))
+                              }
+                              onEmpty={() =>
+                                setPotEdits((prev) => ({
+                                  ...prev,
+                                  [rule.pool]: { ...edit, low: '' },
                                 }))
                               }
                               className="w-full bg-black/60 border border-white/15 rounded-lg px-2 py-1 text-xs font-mono tabular-nums text-white outline-none focus:border-orange-400"
@@ -1914,14 +1949,16 @@ export default function PlatformFinanceStudio({
                   </label>
                   <span className="text-[0.6rem] font-bold uppercase text-[#00ff88]">Displayed</span>
                 </div>
-                <input
-                  type="number"
-                  min="0.01"
-                  max="1000000"
-                  step="any"
+                <NumericInput
+                  allowEmpty
+                  min={0.01}
+                  max={1000000}
+                  integer={false}
+                  label="Points per GBP"
                   disabled={!canManageTreasury}
-                  value={draftPPerGbp}
-                  onChange={(e) => setDraftPPerGbp(e.target.value)}
+                  value={draftPPerGbp.trim() === '' ? null : Number(draftPPerGbp)}
+                  onChangeValue={(v) => setDraftPPerGbp(String(v))}
+                  onEmpty={() => setDraftPPerGbp('')}
                   className="w-full bg-black/60 border border-white/15 rounded-xl px-3 py-2 text-sm font-mono tabular-nums text-white outline-none focus:border-[#00ff88]"
                 />
                 <span className="text-[0.65rem] font-mono tabular-nums text-gray-400 block">
@@ -1936,14 +1973,16 @@ export default function PlatformFinanceStudio({
                   </label>
                   <span className="text-[0.6rem] font-bold uppercase text-gray-500">Stored</span>
                 </div>
-                <input
-                  type="number"
-                  min="0.01"
-                  max="1000000"
-                  step="any"
+                <NumericInput
+                  allowEmpty
+                  min={0.01}
+                  max={1000000}
+                  integer={false}
+                  label="Points per EUR"
                   disabled={!canManageTreasury}
-                  value={draftPPerEur}
-                  onChange={(e) => setDraftPPerEur(e.target.value)}
+                  value={draftPPerEur.trim() === '' ? null : Number(draftPPerEur)}
+                  onChangeValue={(v) => setDraftPPerEur(String(v))}
+                  onEmpty={() => setDraftPPerEur('')}
                   className="w-full bg-black/60 border border-white/15 rounded-xl px-3 py-2 text-sm font-mono tabular-nums text-white outline-none focus:border-[#00d4ff]"
                 />
                 <span className="text-[0.65rem] font-mono tabular-nums text-gray-400 block">
@@ -1958,14 +1997,16 @@ export default function PlatformFinanceStudio({
                   </label>
                   <span className="text-[0.6rem] font-bold uppercase text-gray-500">Stored</span>
                 </div>
-                <input
-                  type="number"
-                  min="0.01"
-                  max="1000000"
-                  step="any"
+                <NumericInput
+                  allowEmpty
+                  min={0.01}
+                  max={1000000}
+                  integer={false}
+                  label="Points per USD"
                   disabled={!canManageTreasury}
-                  value={draftPPerUsd}
-                  onChange={(e) => setDraftPPerUsd(e.target.value)}
+                  value={draftPPerUsd.trim() === '' ? null : Number(draftPPerUsd)}
+                  onChangeValue={(v) => setDraftPPerUsd(String(v))}
+                  onEmpty={() => setDraftPPerUsd('')}
                   className="w-full bg-black/60 border border-white/15 rounded-xl px-3 py-2 text-sm font-mono tabular-nums text-white outline-none focus:border-[#eb008b]"
                 />
                 <span className="text-[0.65rem] font-mono tabular-nums text-gray-400 block">

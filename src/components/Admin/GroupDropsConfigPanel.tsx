@@ -8,6 +8,7 @@ import type {
   SocialGroupDropConfig,
 } from '../../types';
 import InfoHint from './InfoHint';
+import NumericInput from './NumericInput';
 
 interface GroupDropsConfigPanelProps {
   isGlobalScope: boolean;
@@ -17,12 +18,6 @@ interface GroupDropsConfigPanelProps {
   dropTables: DropTableDefinition[];
   onToggleOverride: () => void;
   onPatch: (patch: Partial<SocialGroupDropConfig>) => void;
-}
-
-function parseIntClamped(raw: string, fallback: number, min: number, max: number): number {
-  const n = Number(raw);
-  if (!Number.isFinite(n)) return fallback;
-  return Math.max(min, Math.min(max, Math.round(n)));
 }
 
 export default function GroupDropsConfigPanel({
@@ -142,14 +137,13 @@ export default function GroupDropsConfigPanel({
                   text="How many eligible clean surveys members must complete across the platform to unlock the global boost (1–100,000)."
                 />
               </span>
-              <input
-                type="number"
+              <NumericInput
                 min={1}
                 max={100000}
+                integer
+                label="Target Clean Surveys"
                 value={groupDrops.targetCleanSurveys}
-                onChange={(e) =>
-                  onPatch({ targetCleanSurveys: parseIntClamped(e.target.value, groupDrops.targetCleanSurveys, 1, 100000) })
-                }
+                onChangeValue={(targetCleanSurveys) => onPatch({ targetCleanSurveys })}
                 className="w-full bg-black/40 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white tabular-nums outline-none focus:border-[#00d4ff]/60"
               />
             </label>
@@ -159,17 +153,17 @@ export default function GroupDropsConfigPanel({
                 <span>Group Boost %</span>
                 <InfoHint
                   label="Group Boost Percentage"
-                  text="Additive survey payout boost (+1% to +100%) funded from the Booster pool while the Group Drop boost is live."
+                  text="Additive survey payout boost funded from the Booster pool while the Group Drop boost is live."
+                  rangeText="1–100%"
                 />
               </span>
-              <input
-                type="number"
+              <NumericInput
                 min={1}
                 max={100}
+                integer
+                label="Group Boost %"
                 value={groupDrops.boostPct}
-                onChange={(e) =>
-                  onPatch({ boostPct: parseIntClamped(e.target.value, groupDrops.boostPct, 1, 100) })
-                }
+                onChangeValue={(boostPct) => onPatch({ boostPct })}
                 className="w-full bg-black/40 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white tabular-nums outline-none focus:border-[#00d4ff]/60"
               />
             </label>
@@ -179,19 +173,18 @@ export default function GroupDropsConfigPanel({
                 <span>Boost Duration (Hours)</span>
                 <InfoHint
                   label="Boost Duration Hours"
-                  text="Duration (1–336 hours) that the unlocked Group Drop boost remains live before expiring (default 48h)."
+                  text="How long the unlocked Group Drop boost remains live before expiring."
+                  defaultText="48h"
+                  rangeText="1–336h"
                 />
               </span>
-              <input
-                type="number"
+              <NumericInput
                 min={1}
                 max={336}
+                integer
+                label="Boost Duration (Hours)"
                 value={groupDrops.boostDurationHours}
-                onChange={(e) =>
-                  onPatch({
-                    boostDurationHours: parseIntClamped(e.target.value, groupDrops.boostDurationHours, 1, 336),
-                  })
-                }
+                onChangeValue={(boostDurationHours) => onPatch({ boostDurationHours })}
                 className="w-full bg-black/40 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white tabular-nums outline-none focus:border-[#00d4ff]/60"
               />
             </label>
@@ -226,16 +219,13 @@ export default function GroupDropsConfigPanel({
                   text="Number of clean surveys (1–100) a member must complete in the cycle to qualify for boost & bonus chests."
                 />
               </span>
-              <input
-                type="number"
+              <NumericInput
                 min={1}
                 max={100}
+                integer
+                label="Min User Contributions"
                 value={groupDrops.minUserContributions}
-                onChange={(e) =>
-                  onPatch({
-                    minUserContributions: parseIntClamped(e.target.value, groupDrops.minUserContributions, 1, 100),
-                  })
-                }
+                onChangeValue={(minUserContributions) => onPatch({ minUserContributions })}
                 className="w-full bg-black/40 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white tabular-nums outline-none focus:border-[#00d4ff]/60"
               />
             </label>
@@ -245,24 +235,17 @@ export default function GroupDropsConfigPanel({
                 <span>Cooldown Hours After Boost</span>
                 <InfoHint
                   label="Cooldown Hours After Boost"
-                  text="Optional pause (0–720 hours) after a boost finishes before the next clean-survey goal cycle begins automatically."
+                  text="Optional pause after a boost finishes before the next goal cycle starts automatically."
+                  rangeText="0–720h"
                 />
               </span>
-              <input
-                type="number"
+              <NumericInput
                 min={0}
                 max={720}
+                integer
+                label="Cooldown Hours After Boost"
                 value={groupDrops.cooldownHoursAfterBoost}
-                onChange={(e) =>
-                  onPatch({
-                    cooldownHoursAfterBoost: parseIntClamped(
-                      e.target.value,
-                      groupDrops.cooldownHoursAfterBoost,
-                      0,
-                      720
-                    ),
-                  })
-                }
+                onChangeValue={(cooldownHoursAfterBoost) => onPatch({ cooldownHoursAfterBoost })}
                 className="w-full bg-black/40 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white tabular-nums outline-none focus:border-[#00d4ff]/60"
               />
             </label>
@@ -271,19 +254,20 @@ export default function GroupDropsConfigPanel({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <label className="block">
               <span className="text-[0.6rem] uppercase text-gray-400 inline-flex items-center gap-1 mb-1">
-                <span>Bonus Mystery Chests On Unlock (0–3)</span>
+                <span>Bonus Mystery Chests On Unlock</span>
                 <InfoHint
                   label="Bonus Mystery Chests"
-                  text="Optional number of sealed Mystery Chests (0–3) awarded to every qualifying contributor when a goal reaches 100%."
+                  text="Optional sealed Mystery Chests awarded to every qualifying contributor when a goal hits 100%."
+                  rangeText="0–3"
                 />
               </span>
-              <input
-                type="number"
+              <NumericInput
                 min={0}
                 max={3}
+                integer
+                label="Bonus Mystery Chests"
                 value={groupDrops.bonusChestCount}
-                onChange={(e) => {
-                  const nextQty = parseIntClamped(e.target.value, groupDrops.bonusChestCount, 0, 3);
+                onChangeValue={(nextQty) => {
                   onPatch({
                     bonusChestCount: nextQty,
                     bonusChestTableKey: nextQty > 0 ? groupDrops.bonusChestTableKey || 'default' : null,

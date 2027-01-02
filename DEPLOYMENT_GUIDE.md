@@ -1,6 +1,6 @@
 # Deployment Guide — 1 Repo, 2 Branches, 8 Targets
 
-> **App Version:** `v0.1.1.19` · **Last Audited:** `2027-01-01`
+> **App Version:** `v0.1.2.0` · **Last Audited:** `2027-01-02`
 
 One source of truth (edited in AI Studio, synced to GitHub) automatically powers **Test** and **Live**, each split into 4 independent deployments (**8 targets total**):
 
@@ -50,7 +50,7 @@ Set `min-instances = 0` and request-based billing in `europe-west1` (Tier 1 regi
 
 > **Important:** PostgreSQL is selected automatically whenever `DATABASE_URL` is set (schema in `server/schema.pg.sql` + safe startup migrations). Embedded SQLite (`.data/core_api.db`) is strictly a local/test fallback when `DATABASE_URL` is blank. In `APP_ENV=live`, both `assertProductionSecurityConfig()` (startup) and `getSqliteDb()` (runtime) fail fast if `DATABASE_URL` is missing, so live deployments can never silently fall back to SQLite.
 >
-> **Schema & Index Ordering Rule:** When adding new columns to existing tables, `server/db.ts` executes `CORE_SCHEMA_SQL` (`CREATE TABLE IF NOT EXISTS`) → `ensureColumn()` safe `ALTER TABLE ADD COLUMN` migrations → `CORE_INDEX_SQL` (`CREATE INDEX IF NOT EXISTS`). Place indexes referencing newly added columns in `CORE_INDEX_SQL` (and at the bottom of `server/schema.pg.sql` after `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`) so legacy databases never crash on startup. All 47 operational tables are synchronized via `MIRROR_TABLE_ORDER` in `server/mirror.ts` (excluding secrets/ephemeral `platform_api_keys`, `platform_external_keys`, `request_nonces`, and `user_sessions`).
+> **Schema & Index Ordering Rule:** When adding new columns to existing tables, `server/db.ts` executes `CORE_SCHEMA_SQL` (`CREATE TABLE IF NOT EXISTS`) → `ensureColumn()` safe `ALTER TABLE ADD COLUMN` migrations → `CORE_INDEX_SQL` (`CREATE INDEX IF NOT EXISTS`). Place indexes referencing newly added columns in `CORE_INDEX_SQL` (and at the bottom of `server/schema.pg.sql` after `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`) so legacy databases never crash on startup. All `61` operational tables (`65` total schema tables across SQLite and PostgreSQL, with `51` matching indexes) are synchronized via `MIRROR_TABLE_ORDER` in `server/mirror.ts` (excluding secrets/ephemeral `platform_api_keys`, `platform_external_keys`, `request_nonces`, and `user_sessions`).
 >
 > **Account Seeding & Security Headers:** Automatic `1000 P` starter balance grants on user registration are disabled across all environments (`local`, `test`, and `live`); `ALLOW_DEV_SEEDS` only governs dev treasury prefills in non-`live` environments. Express (`server.ts`) disables `X-Powered-By` and sends `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, and `Permissions-Policy: camera=(), microphone=(), geolocation=()` on every response.
 
@@ -89,6 +89,8 @@ Because Cloud Run pauses background `setInterval` timers while idle, create one 
 - **URL:** `https://<your-api-url>/v1/system/arena-sweep`
 - **Headers:** `Content-Type: application/json`, `X-Sweep-Secret: <ARENA_SWEEP_SECRET>`
 - **Body:** `{}` *(or `{"platformId":"ss"}` to target one platform)*
+
+> **Social Economy Auto-Settlement:** Friend Streaks and Friend Vaults settle idempotently on server startup (`+5s`), every `15` minutes while warm via `server.ts`, on 60s-throttled lazy checks when users fetch `GET /v1/friends/streaks` or `GET /v1/friend-vaults`, and manually via `POST /v1/admin/:platformId/friends/settle` (Leaderboards settle lazily on fetch after window close or manually via `POST /v1/admin/:platformId/leaderboards/settle`; Group Drops evaluate event-driven on clean survey completions).
 
 ---
 
