@@ -14,6 +14,18 @@ import { listLeaderboardSettlements, settleClosedLeaderboardWindow } from '../le
 import { getEffectiveSocialConfig } from '../socialGuardrails.ts';
 import { emitActivityFeedEvent } from '../activityFeed.ts';
 import { getAdminDropAuditSnapshot, grantDropChest } from '../drops.ts';
+import { adminResetGroupDropCycle, getAdminGroupDropsOverview } from '../groupDrops.ts';
+import {
+  adminUpdateUserPublicProfile,
+  createAdminBadgeDefinition,
+  deleteAdminBadgeDefinition,
+  getAdminUserPublicProfile,
+  listAdminBadgeDefinitions,
+  listAdminProfileReports,
+  PublicProfileError,
+  resolveAdminProfileReport,
+  updateAdminBadgeDefinition,
+} from '../publicProfiles.ts';
 import {
   CommunitySurveyError,
   listAdminCommunitySurveys,
@@ -1730,6 +1742,7 @@ coreAdminRouter.get(
         .all(platformId, userId);
 
       const riskSummary = await getUserRiskSummaryForAdmin(platformId, userId);
+      const publicProfile = await getAdminUserPublicProfile(platformId, userId);
 
       return sendOk(res, req, {
         user: {
@@ -1740,8 +1753,170 @@ coreAdminRouter.get(
         config: resolved,
         ledger,
         riskSummary,
+        publicProfile,
       });
     } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+coreAdminRouter.patch(
+  '/v1/admin/:platformId/users/:userId/public-profile',
+  requireStaffAuth(['super_admin', 'platform_admin', 'maintainer'], 'platformId'),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const { platformId, userId } = req.params;
+      const publicProfile = await adminUpdateUserPublicProfile({
+        platformId,
+        userId,
+        staffId: req.staffClaims!.sub,
+        publicProfileEnabled: req.body?.publicProfileEnabled,
+        bio: req.body?.bio,
+        featuredBadgeKey: req.body?.featuredBadgeKey,
+        revokeBadgeKeys: req.body?.revokeBadgeKeys,
+        suppressBadgeKeys: req.body?.suppressBadgeKeys,
+        unsuppressBadgeKeys: req.body?.unsuppressBadgeKeys,
+        grantBadgeKeys: req.body?.grantBadgeKeys,
+        reason: req.body?.reason,
+      });
+      return sendOk(res, req, { publicProfile });
+    } catch (err) {
+      if (err instanceof PublicProfileError) {
+        return sendError(res, req, err.status, err.code, err.message);
+      }
+      return next(err);
+    }
+  }
+);
+
+coreAdminRouter.get(
+  '/v1/admin/:platformId/profile-reports',
+  requireStaffAuth(undefined, 'platformId'),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const status = typeof req.query.status === 'string' ? req.query.status : undefined;
+      const reports = await listAdminProfileReports(req.params.platformId, status);
+      return sendOk(res, req, { reports });
+    } catch (err) {
+      if (err instanceof PublicProfileError) {
+        return sendError(res, req, err.status, err.code, err.message);
+      }
+      return next(err);
+    }
+  }
+);
+
+coreAdminRouter.post(
+  '/v1/admin/:platformId/profile-reports/:reportId/resolve',
+  requireStaffAuth(['super_admin', 'platform_admin', 'maintainer'], 'platformId'),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const result = await resolveAdminProfileReport({
+        platformId: req.params.platformId,
+        reportId: req.params.reportId,
+        staffId: req.staffClaims!.sub,
+        action: req.body?.action,
+        note: req.body?.note,
+      });
+      return sendOk(res, req, result);
+    } catch (err) {
+      if (err instanceof PublicProfileError) {
+        return sendError(res, req, err.status, err.code, err.message);
+      }
+      return next(err);
+    }
+  }
+);
+
+// Admin Badge Catalog Management (create, edit, enable/disable, delete custom badges)
+coreAdminRouter.get(
+  '/v1/admin/:platformId/badges',
+  requireStaffAuth(undefined, 'platformId'),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const badges = await listAdminBadgeDefinitions(req.params.platformId);
+      return sendOk(res, req, { badges });
+    } catch (err) {
+      if (err instanceof PublicProfileError) {
+        return sendError(res, req, err.status, err.code, err.message);
+      }
+      return next(err);
+    }
+  }
+);
+
+coreAdminRouter.post(
+  '/v1/admin/:platformId/badges',
+  requireStaffAuth(['super_admin', 'platform_admin', 'maintainer'], 'platformId'),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const badge = await createAdminBadgeDefinition({
+        platformId: req.params.platformId,
+        staffId: req.staffClaims!.sub,
+        badgeKey: req.body?.badgeKey,
+        title: req.body?.title,
+        description: req.body?.description,
+        tier: req.body?.tier,
+        sourceType: req.body?.sourceType,
+        target: req.body?.target,
+        rules: req.body?.rules,
+        isActive: req.body?.isActive,
+        sortOrder: req.body?.sortOrder,
+      });
+      return sendOk(res, req, { badge }, 201);
+    } catch (err) {
+      if (err instanceof PublicProfileError) {
+        return sendError(res, req, err.status, err.code, err.message);
+      }
+      return next(err);
+    }
+  }
+);
+
+coreAdminRouter.patch(
+  '/v1/admin/:platformId/badges/:badgeKey',
+  requireStaffAuth(['super_admin', 'platform_admin', 'maintainer'], 'platformId'),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const badge = await updateAdminBadgeDefinition({
+        platformId: req.params.platformId,
+        staffId: req.staffClaims!.sub,
+        badgeKey: req.params.badgeKey,
+        title: req.body?.title,
+        description: req.body?.description,
+        tier: req.body?.tier,
+        sourceType: req.body?.sourceType,
+        target: req.body?.target,
+        rules: req.body?.rules,
+        isActive: req.body?.isActive,
+        sortOrder: req.body?.sortOrder,
+      });
+      return sendOk(res, req, { badge });
+    } catch (err) {
+      if (err instanceof PublicProfileError) {
+        return sendError(res, req, err.status, err.code, err.message);
+      }
+      return next(err);
+    }
+  }
+);
+
+coreAdminRouter.delete(
+  '/v1/admin/:platformId/badges/:badgeKey',
+  requireStaffAuth(['super_admin', 'platform_admin'], 'platformId'),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const result = await deleteAdminBadgeDefinition({
+        platformId: req.params.platformId,
+        staffId: req.staffClaims!.sub,
+        badgeKey: req.params.badgeKey,
+      });
+      return sendOk(res, req, result);
+    } catch (err) {
+      if (err instanceof PublicProfileError) {
+        return sendError(res, req, err.status, err.code, err.message);
+      }
       return next(err);
     }
   }
@@ -2207,6 +2382,7 @@ coreAdminRouter.get(
             exp: Number(r.exp),
             dropTableKey: r.drop_table_key ? String(r.drop_table_key) : null,
             dropCount: Number(r.drop_count ?? 0),
+            badgeKey: r.badge_key ? String(r.badge_key) : null,
             isGlobalSlot: Boolean(r.is_global_slot),
             criteria: Array.isArray(parsedCriteria) ? parsedCriteria : [],
             loyaltyConfig: isLoyalty && !Array.isArray(parsedCriteria) ? parsedCriteria : undefined,
@@ -2249,10 +2425,10 @@ coreAdminRouter.post(
         await db.prepare(`
           INSERT INTO perk_definitions (
             id, platform_id, slug, type, title, description, icon_key, reward, exp,
-            drop_table_key, drop_count, is_global_slot, criteria, options, eligibility_rules,
+            drop_table_key, drop_count, badge_key, is_global_slot, criteria, options, eligibility_rules,
             starts_at, expires_at, is_active, created_at
           )
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `).run(
           id,
           platformId,
@@ -2265,6 +2441,7 @@ coreAdminRouter.post(
           d.exp,
           d.dropTableKey,
           d.dropCount,
+          d.badgeKey,
           d.isGlobalSlot ? 1 : 0,
           JSON.stringify(d.criteria),
           JSON.stringify(d.options),
@@ -2293,6 +2470,7 @@ coreAdminRouter.post(
           exp: d.exp,
           dropTableKey: d.dropTableKey,
           dropCount: d.dropCount,
+          badgeKey: d.badgeKey,
         },
       });
 
@@ -2327,7 +2505,7 @@ coreAdminRouter.patch(
       await db.prepare(`
         UPDATE perk_definitions
         SET type = ?, title = ?, description = ?, icon_key = ?, reward = ?, exp = ?,
-            drop_table_key = ?, drop_count = ?, is_global_slot = ?,
+            drop_table_key = ?, drop_count = ?, badge_key = ?, is_global_slot = ?,
             criteria = ?, options = ?, eligibility_rules = ?, starts_at = ?, expires_at = ?, is_active = ?
         WHERE platform_id = ? AND id = ?
       `).run(
@@ -2339,6 +2517,7 @@ coreAdminRouter.patch(
         d.exp,
         d.dropTableKey,
         d.dropCount,
+        d.badgeKey,
         d.isGlobalSlot ? 1 : 0,
         JSON.stringify(d.criteria),
         JSON.stringify(d.options),
@@ -4394,5 +4573,31 @@ coreAdminRouter.post(
   }
 );
 
+// Community Survey Goals (Group Drops Admin Overview & Reset)
+coreAdminRouter.get(
+  '/v1/admin/:platformId/group-drops',
+  requireStaffAuth(undefined, 'platformId'),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const overview = await getAdminGroupDropsOverview(req.params.platformId);
+      return sendOk(res, req, overview);
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
 
+coreAdminRouter.post(
+  '/v1/admin/:platformId/group-drops/reset',
+  requireStaffAuth(['super_admin', 'platform_admin'], 'platformId'),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const result = await adminResetGroupDropCycle(req.params.platformId, req.staffClaims!.sub);
+      const overview = await getAdminGroupDropsOverview(req.params.platformId);
+      return sendOk(res, req, { ...result, overview });
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
 

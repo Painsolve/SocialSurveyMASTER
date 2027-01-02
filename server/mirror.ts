@@ -52,6 +52,11 @@ export const MIRROR_TABLE_ORDER = [
   'drop_grants',
   'user_reward_inventory',
   'drop_audit_log',
+  'group_drop_cycles',
+  'group_drop_contributions',
+  'badge_definitions',
+  'user_badges',
+  'profile_reports',
 ] as const;
 
 export type MirrorTableName = (typeof MIRROR_TABLE_ORDER)[number];

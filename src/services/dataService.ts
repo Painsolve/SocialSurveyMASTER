@@ -546,6 +546,8 @@ class DataService {
     creditedExp: number;
     grantedDropsCount?: number;
     dropTableKey?: string | null;
+    awardedBadgeKey?: string | null;
+    awardedBadgeTitle?: string | null;
     balance: number;
     xp: number;
     level: number;
@@ -2092,7 +2094,271 @@ class DataService {
       this.staffToken
     );
   }
-}
 
+  // Group Drops (Batch A)
+  async getGroupDrops(): Promise<import('../types').UserGroupDropsSummary> {
+    return this.request(
+      this.apiBase,
+      '/v1/group-drops',
+      { method: 'GET' },
+      this.userToken,
+      'ss'
+    );
+  }
+
+  async getAdminGroupDrops(platformId: string): Promise<{
+    enabled: boolean;
+    boosterPoolP: number;
+    boosterFloorP: number;
+    pausedBelowFloor: boolean;
+    cooldownUntil: string | null;
+    uniqueContributorsInCurrent: number;
+    activeCycle: import('../types').GroupDropCycle | null;
+    recentCycles: import('../types').GroupDropCycle[];
+  }> {
+    return this.request(
+      this.adminApiBase,
+      `/v1/admin/${encodeURIComponent(platformId)}/group-drops`,
+      { method: 'GET' },
+      this.staffToken
+    );
+  }
+
+  async resetAdminGroupDropCycle(platformId: string): Promise<{
+    previousCycleNumber: number | null;
+    newCycle: import('../types').GroupDropCycle | null;
+    overview: {
+      enabled: boolean;
+      boosterPoolP: number;
+      boosterFloorP: number;
+      pausedBelowFloor: boolean;
+      cooldownUntil: string | null;
+      uniqueContributorsInCurrent: number;
+      activeCycle: import('../types').GroupDropCycle | null;
+      recentCycles: import('../types').GroupDropCycle[];
+    };
+  }> {
+    return this.request(
+      this.adminApiBase,
+      `/v1/admin/${encodeURIComponent(platformId)}/group-drops/reset`,
+      { method: 'POST', body: JSON.stringify({}) },
+      this.staffToken
+    );
+  }
+
+  // Public Profiles & Badges (Batch A)
+  async getPublicProfile(username: string): Promise<{ profile: import('../types').PublicProfile }> {
+    return this.request(
+      this.apiBase,
+      `/v1/profiles/${encodeURIComponent(username)}`,
+      { method: 'GET' },
+      this.userToken,
+      'ss'
+    );
+  }
+
+  async getMyBadges(): Promise<{
+    badges: import('../types').UserBadgeCatalogItem[];
+    cleanSurveysCompleted: number;
+    topPercentileLabel: string | null;
+    bio: string | null;
+    publicProfileEnabled: boolean;
+    featuredBadgeKey: string | null;
+  }> {
+    return this.request(
+      this.apiBase,
+      '/v1/me/badges',
+      { method: 'GET' },
+      this.userToken,
+      'ss'
+    );
+  }
+
+  async updateProfileSettings(input: {
+    publicProfileEnabled?: boolean;
+    bio?: string | null;
+    featuredBadgeKey?: string | null;
+  }): Promise<{
+    publicProfileEnabled: boolean;
+    bio: string | null;
+    featuredBadgeKey: string | null;
+    user: UserProfile | null;
+  }> {
+    return this.request(
+      this.apiBase,
+      '/v1/me/profile-settings',
+      { method: 'PATCH', body: JSON.stringify(input) },
+      this.userToken,
+      'ss'
+    );
+  }
+
+  async updateAdminUserPublicProfile(
+    platformId: string,
+    userId: string,
+    input: {
+      publicProfileEnabled?: boolean;
+      bio?: string | null;
+      featuredBadgeKey?: string | null;
+      revokeBadgeKeys?: string[];
+      suppressBadgeKeys?: string[];
+      unsuppressBadgeKeys?: string[];
+      grantBadgeKeys?: string[];
+      reason?: string;
+    }
+  ): Promise<{
+    publicProfile: {
+      username: string;
+      level: number;
+      rankTitle: string;
+      memberSince: string;
+      bio: string | null;
+      publicProfileEnabled: boolean;
+      featuredBadgeKey: string | null;
+      topPercentileLabel: string | null;
+      openReportsCount: number;
+      stats: {
+        surveysCompleted: number;
+        communitySurveysHosted: number;
+        podiumFinishes: number;
+      };
+      badges: Array<
+        import('../types').PublicBadge & {
+          isSuppressed: boolean;
+          suppressedReason: string | null;
+        }
+      >;
+    };
+  }> {
+    return this.request(
+      this.adminApiBase,
+      `/v1/admin/${encodeURIComponent(platformId)}/users/${encodeURIComponent(userId)}/public-profile`,
+      { method: 'PATCH', body: JSON.stringify(input) },
+      this.staffToken
+    );
+  }
+
+  async getAdminBadges(platformId: string): Promise<{ badges: import('../types').BadgeDefinition[] }> {
+    return this.request(
+      this.adminApiBase,
+      `/v1/admin/${encodeURIComponent(platformId)}/badges`,
+      { method: 'GET' },
+      this.staffToken
+    );
+  }
+
+  async createAdminBadge(
+    platformId: string,
+    input: {
+      badgeKey: string;
+      title: string;
+      description: string;
+      tier: import('../types').BadgeTier;
+      sourceType: import('../types').BadgeSourceType;
+      target: number;
+      rules?: import('../types').BadgeRules;
+      isActive?: boolean;
+      sortOrder?: number;
+    }
+  ): Promise<{ badge: import('../types').BadgeDefinition }> {
+    return this.request(
+      this.adminApiBase,
+      `/v1/admin/${encodeURIComponent(platformId)}/badges`,
+      { method: 'POST', body: JSON.stringify(input) },
+      this.staffToken
+    );
+  }
+
+  async updateAdminBadge(
+    platformId: string,
+    badgeKey: string,
+    input: Partial<{
+      title: string;
+      description: string;
+      tier: import('../types').BadgeTier;
+      sourceType: import('../types').BadgeSourceType;
+      target: number;
+      rules: import('../types').BadgeRules;
+      isActive: boolean;
+      sortOrder: number;
+    }>
+  ): Promise<{ badge: import('../types').BadgeDefinition }> {
+    return this.request(
+      this.adminApiBase,
+      `/v1/admin/${encodeURIComponent(platformId)}/badges/${encodeURIComponent(badgeKey)}`,
+      { method: 'PATCH', body: JSON.stringify(input) },
+      this.staffToken
+    );
+  }
+
+  async deleteAdminBadge(
+    platformId: string,
+    badgeKey: string
+  ): Promise<{ deleted: boolean; badgeKey: string }> {
+    return this.request(
+      this.adminApiBase,
+      `/v1/admin/${encodeURIComponent(platformId)}/badges/${encodeURIComponent(badgeKey)}`,
+      { method: 'DELETE' },
+      this.staffToken
+    );
+  }
+
+  async reportPublicProfile(
+    username: string,
+    reason: 'inappropriate_bio' | 'impersonation' | 'spam_scam' | 'harassment' | 'other',
+    details?: string
+  ): Promise<{ reportId: string; alreadyOpen: boolean }> {
+    return this.request(
+      this.apiBase,
+      `/v1/profiles/${encodeURIComponent(username)}/report`,
+      { method: 'POST', body: JSON.stringify({ reason, details: details ?? '' }) },
+      this.userToken,
+      'ss'
+    );
+  }
+
+  async getAdminProfileReports(
+    platformId: string,
+    status?: 'open' | 'dismissed' | 'actioned'
+  ): Promise<{
+    reports: Array<{
+      id: string;
+      reportedUserId: string;
+      reportedUsername: string;
+      reportedBio: string | null;
+      reportedPublicEnabled: boolean;
+      reporterUsername: string;
+      reason: 'inappropriate_bio' | 'impersonation' | 'spam_scam' | 'harassment' | 'other';
+      details: string;
+      status: 'open' | 'dismissed' | 'actioned';
+      resolutionNote: string | null;
+      resolvedBy: string | null;
+      resolvedAt: string | null;
+      createdAt: string;
+    }>;
+  }> {
+    const query = status ? `?status=${encodeURIComponent(status)}` : '';
+    return this.request(
+      this.adminApiBase,
+      `/v1/admin/${encodeURIComponent(platformId)}/profile-reports${query}`,
+      { method: 'GET' },
+      this.staffToken
+    );
+  }
+
+  async resolveAdminProfileReport(
+    platformId: string,
+    reportId: string,
+    action: 'dismiss' | 'clear_bio' | 'hide_profile' | 'hide_and_clear',
+    note?: string
+  ): Promise<{ id: string; status: 'dismissed' | 'actioned' }> {
+    return this.request(
+      this.adminApiBase,
+      `/v1/admin/${encodeURIComponent(platformId)}/profile-reports/${encodeURIComponent(reportId)}/resolve`,
+      { method: 'POST', body: JSON.stringify({ action, note: note ?? '' }) },
+      this.staffToken
+    );
+  }
+}
 
 export const dataService = new DataService();

@@ -539,7 +539,7 @@ export async function getNetCleanWindowMetrics(params: {
             CASE
               WHEN tx_type = 'survey_credit'
                 AND amount > 0
-                AND reference_type IN ('internal_survey', 'cpx_postback')
+                AND reference_type IN ('internal_survey', 'internal_survey_tool', 'cpx_postback')
               THEN 1
               ELSE 0
             END

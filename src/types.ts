@@ -97,6 +97,7 @@ export interface Perk {
   exp: number;
   dropTableKey?: string | null;
   dropCount?: number;
+  badgeKey?: string | null;
   icon?: LucideIcon;
   iconKey?: string;
   isClaimable?: boolean;
@@ -126,6 +127,7 @@ export interface AdminPerk {
   exp: number;
   dropTableKey?: string | null;
   dropCount?: number;
+  badgeKey?: string | null;
   isGlobalSlot: boolean;
   criteria: Array<{
     type: 'money' | 'time' | 'action' | 'count';
@@ -275,6 +277,7 @@ export interface CommunitySurveySummary {
   isBoosted: boolean;
   hostUsername: string;
   hostHandleMasked: string;
+  hostPublicProfileEnabled?: boolean;
   isMine: boolean;
   xpRewardPreview: number | null;
   questionCount: number;
@@ -597,6 +600,131 @@ export interface DropAuditLogEntry {
   createdAt: string;
 }
 
+export type GroupDropEligibleMode = 'contributors_only' | 'all_eligible';
+
+export interface SocialGroupDropConfig {
+  enabled: boolean;
+  targetCleanSurveys: number;
+  boostPct: number;
+  boostDurationHours: number;
+  eligibleMode: GroupDropEligibleMode;
+  minUserContributions: number;
+  bonusChestTableKey: string | null;
+  bonusChestCount: number;
+  cooldownHoursAfterBoost: number;
+}
+
+export interface GroupDropCycle {
+  id: string;
+  cycleNumber: number;
+  status: 'active' | 'boost_live' | 'completed';
+  targetCleanSurveys: number;
+  currentCleanSurveys: number;
+  progressPct: number;
+  boostPct: number;
+  boostDurationHours: number;
+  boostStartsAt: string | null;
+  boostEndsAt: string | null;
+  eligibleMode: GroupDropEligibleMode;
+  minUserContributions: number;
+  completedAt: string | null;
+  createdAt: string;
+}
+
+export interface UserGroupDropsSummary {
+  enabled: boolean;
+  activeCycle: GroupDropCycle | null;
+  cooldownUntil: string | null;
+  boostActiveForUser: boolean;
+  boostPctForUser: number;
+  boostEndsAt: string | null;
+  pausedBelowFloor: boolean;
+  userContributionsInCycle: number;
+  userQualified: boolean;
+  recentCycles: GroupDropCycle[];
+}
+
+export type BadgeTier = 'bronze' | 'silver' | 'gold' | 'mythic';
+export type BadgeSourceType =
+  | 'streak'
+  | 'percentile'
+  | 'podium'
+  | 'group_drop'
+  | 'level'
+  | 'perk'
+  | 'arena'
+  | 'custom';
+
+export type BadgeWindow = 'lifetime' | 'rolling_7d' | 'rolling_30d';
+export type BadgePercentileMetric = 'earnings' | 'surveys';
+export type BadgeCutoffRounding = 'ceil' | 'floor';
+
+export interface BadgeRules {
+  window?: BadgeWindow;
+  percentilePct?: number;
+  metric?: BadgePercentileMetric;
+  minPoolSize?: number;
+  minSurveys?: number;
+  rounding?: BadgeCutoffRounding;
+  matchAnyPodium?: boolean;
+}
+
+export interface BadgeDefinition {
+  id: string;
+  badgeKey: string;
+  tier: BadgeTier;
+  title: string;
+  description: string;
+  sourceType: BadgeSourceType;
+  target: number;
+  rules: BadgeRules;
+  isActive: boolean;
+  sortOrder: number;
+  earnedCount: number;
+  isBuiltIn: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PublicBadge {
+  badgeKey: string;
+  tier: BadgeTier;
+  title: string;
+  description: string;
+  sourceType: BadgeSourceType;
+  awardedAt: string;
+}
+
+export interface UserBadgeCatalogItem {
+  badgeKey: string;
+  tier: BadgeTier;
+  title: string;
+  description: string;
+  sourceType: BadgeSourceType;
+  earned: boolean;
+  awardedAt: string | null;
+  progressCurrent: number;
+  progressTarget: number;
+}
+
+export interface PublicProfile {
+  username: string;
+  level: number;
+  rankTitle: string;
+  memberSince: string;
+  bio: string | null;
+  publicProfileEnabled: boolean;
+  featuredBadgeKey: string | null;
+  topPercentileLabel: string | null;
+  stats: {
+    cleanSurveysCompleted: number;
+    communitySurveysHosted: number;
+    podiumFinishes: number;
+  };
+  badges: PublicBadge[];
+  isCurrentUser: boolean;
+}
+
 export interface SocialEconomyConfig {
   cadences: SocialCadenceConfig;
   ceilings: SocialStackingCeilingsConfig;
@@ -606,6 +734,7 @@ export interface SocialEconomyConfig {
   eligibility: SocialEligibilityConfig;
   leaderboard: SocialLeaderboardConfig;
   drops: SocialDropsConfig;
+  groupDrops: SocialGroupDropConfig;
 }
 
 export interface SparseSocialEconomyConfig {
@@ -621,6 +750,7 @@ export interface SparseSocialEconomyConfig {
     periods?: Partial<Record<SettleableLeaderboardPeriod, Partial<LeaderboardPeriodConfig>>>;
   };
   drops?: Partial<SocialDropsConfig>;
+  groupDrops?: Partial<SocialGroupDropConfig>;
 }
 
 export interface LeaderboardPodiumAward {
@@ -681,6 +811,7 @@ export interface TieredLeaderboardResponse {
     level?: number;
     xp?: number;
     isUser?: boolean;
+    publicProfileEnabled?: boolean;
     prizePreview?: {
       prizeP: number;
       prizeXp: number;
@@ -765,6 +896,9 @@ export interface UserProfile {
   onboardingCompleted?: boolean;
   onboardingSurveyId?: string | null;
   activityFeedOptOut?: boolean;
+  bio?: string | null;
+  publicProfileEnabled?: boolean;
+  featuredBadgeKey?: string | null;
 }
 
 export interface LeaderboardEntry {
@@ -777,6 +911,7 @@ export interface LeaderboardEntry {
   level?: number;
   xp?: number;
   isUser?: boolean;
+  publicProfileEnabled?: boolean;
 }
 
 export interface LeaderboardResponse {
@@ -992,6 +1127,7 @@ export interface ChatMessage {
   id: string | number;
   user: string;
   isSelf?: boolean;
+  publicProfileEnabled?: boolean;
   text: string;
   time: string;
 }
@@ -1007,7 +1143,7 @@ export interface StaffProfile {
 }
 
 export type LevelFeatureLockedMode = 'disabled' | 'hidden';
-export type LevelRewardType = 'currency' | 'xp' | 'perk' | 'drop';
+export type LevelRewardType = 'currency' | 'xp' | 'perk' | 'drop' | 'badge';
 export type LevelRewardGrantMode = 'auto_grant' | 'manual_claim';
 
 export interface LevelFeatureUnlockRule {
@@ -1022,6 +1158,7 @@ export interface LevelRewardDefinition {
   amount: number;
   perkId?: string;
   dropTableKey?: string;
+  badgeKey?: string;
   title: string;
   grantMode: LevelRewardGrantMode;
 }
@@ -1726,6 +1863,7 @@ export interface ArenaPayoutRank {
   rank: number;
   prizeP: number;
   prizeXp?: number;
+  badgeKey?: string;
 }
 
 export interface ArenaMilestoneTable {

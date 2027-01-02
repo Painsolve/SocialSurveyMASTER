@@ -13,6 +13,8 @@ import { checkAndEmitCleanSurveyMilestone } from '../activityFeed.ts';
 import { enforceActiveMaintenance } from '../maintenance.ts';
 import { checkTextAgainstBlocklist } from '../moderation.ts';
 import { grantDropChest } from '../drops.ts';
+import { recordGroupDropSurveyContribution, reverseGroupDropSurveyContribution } from '../groupDrops.ts';
+import { syncUserBadges } from '../publicProfiles.ts';
 import {
   rateLimitPlatform,
   requirePlatformClient,
@@ -257,7 +259,10 @@ platformSSRouter.post(
 
       const dropCount = Math.max(0, Math.min(5, Math.floor(Number(perk.drop_count ?? 0) || 0)));
       const dropTableKey = dropCount > 0 ? (perk.drop_table_key ? String(perk.drop_table_key) : 'default') : null;
+      const perkBadgeKey = perk.badge_key ? String(perk.badge_key).trim() : null;
       let grantedDropsCount = 0;
+      let awardedBadgeKey: string | null = null;
+      let awardedBadgeTitle: string | null = null;
 
       if (!tx.duplicate) {
         if (reward > 0) {
@@ -292,12 +297,26 @@ platformSSRouter.post(
             }
           }
         }
+        if (perkBadgeKey) {
+          const { awardUserBadge } = await import('../publicProfiles.ts');
+          const bRes = await awardUserBadge({
+            platformId,
+            userId,
+            badgeKey: perkBadgeKey,
+            sourceTypeFallback: 'perk',
+            metadata: { perkId, slug: perk.slug },
+          });
+          if (bRes.awarded) {
+            awardedBadgeKey = bRes.badgeKey;
+            awardedBadgeTitle = bRes.title;
+          }
+        }
         await recordSecurityEventAndEvaluateRisk({
           req,
           platformId,
           userId,
           eventType: 'perk_claim',
-          metadata: { perkId, slug: perk.slug, reward, grantedDropsCount, dropTableKey },
+          metadata: { perkId, slug: perk.slug, reward, grantedDropsCount, dropTableKey, awardedBadgeKey },
         });
       }
 
@@ -307,6 +326,8 @@ platformSSRouter.post(
         creditedExp: tx.duplicate ? 0 : exp,
         grantedDropsCount,
         dropTableKey: grantedDropsCount > 0 ? dropTableKey : null,
+        awardedBadgeKey,
+        awardedBadgeTitle,
         balance: tx.balanceAfter,
         xp: tx.xpAfter,
         level: tx.levelAfter,
@@ -339,17 +360,41 @@ platformSSRouter.get('/v1/chat', requirePlatformContext, requireSS, requireUserA
   try {
     const rows = (await db
       .prepare(`
-        SELECT id, user_id, sender_name, body, created_at
-        FROM chat_messages
-        WHERE platform_id = ? AND room = 'global' AND is_deleted = 0
-        ORDER BY created_at DESC LIMIT 50
+        SELECT
+          c.id, c.user_id, c.sender_name, c.body, c.created_at,
+          u.status AS user_status,
+          COALESCE(u.public_profile_enabled, 1) AS public_profile_enabled,
+          COALESCE(r.risk_status, 'clear') AS risk_status,
+          COALESCE(fc.review_status, 'none') AS review_status
+        FROM chat_messages c
+        LEFT JOIN platform_users u ON u.id = c.user_id AND u.platform_id = c.platform_id
+        LEFT JOIN user_risk_profiles r ON r.platform_id = c.platform_id AND r.user_id = c.user_id
+        LEFT JOIN fraud_cases fc ON fc.platform_id = c.platform_id AND fc.user_id = c.user_id
+        WHERE c.platform_id = ? AND c.room = 'global' AND c.is_deleted = 0
+        ORDER BY c.created_at DESC LIMIT 50
       `)
-      .all(req.platformId!)) as Array<{ id: string; user_id: string | null; sender_name: string; body: string; created_at: string }>;
+      .all(req.platformId!)) as Array<{
+      id: string;
+      user_id: string | null;
+      sender_name: string;
+      body: string;
+      created_at: string;
+      user_status: string | null;
+      public_profile_enabled: number;
+      risk_status: string;
+      review_status: string;
+    }>;
 
     const ordered = rows.reverse().map((m) => ({
       id: m.id,
       user: m.sender_name,
       isSelf: m.user_id === req.userClaims!.sub,
+      publicProfileEnabled:
+        Boolean(m.user_id) &&
+        m.user_status === 'active' &&
+        Boolean(m.public_profile_enabled ?? 1) &&
+        m.risk_status !== 'blocked' &&
+        m.review_status !== 'confirmed_blocked',
       text: m.body,
       time: new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     }));
@@ -653,6 +698,17 @@ platformSSRouter.get('/v1/callbacks/cpx', requirePlatformContext, requireSS, asy
         VALUES (?, ?, 'cpx', ?, ?, ?, 1, ?, ?)
       `).run(crypto.randomUUID(), platformId, dedupTxId, origTx.user_id, JSON.stringify(req.query), procStatus, now);
 
+      try {
+        await reverseGroupDropSurveyContribution(platformId, 'cpx', transId);
+      } catch (err) {
+        console.warn('[groupDrops] cpx reversal hook error:', err instanceof Error ? err.message : err);
+      }
+      try {
+        await syncUserBadges(platformId, origTx.user_id);
+      } catch (err) {
+        console.warn('[publicProfiles] cpx reversal badge sync error:', err instanceof Error ? err.message : err);
+      }
+
       return res.status(200).send('1');
     }
 
@@ -861,6 +917,23 @@ platformSSRouter.get('/v1/callbacks/cpx', requirePlatformContext, requireSS, asy
         userId: user.id,
         source: 'cpx_postback',
       });
+      try {
+        await recordGroupDropSurveyContribution({
+          platformId,
+          userId: user.id,
+          sourceType: 'cpx',
+          sourceRefId: transId,
+          outcome: 'completed',
+          isCommunity: false,
+        });
+      } catch (err) {
+        console.warn('[groupDrops] cpx completion hook error:', err instanceof Error ? err.message : err);
+      }
+      try {
+        await syncUserBadges(platformId, user.id);
+      } catch (err) {
+        console.warn('[publicProfiles] cpx completion badge sync error:', err instanceof Error ? err.message : err);
+      }
     }
 
     await creditReferralIfApplicable(platformId, user.id, boosted, `cpx_${transId}`);

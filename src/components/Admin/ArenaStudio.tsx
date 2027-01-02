@@ -37,6 +37,7 @@ import type {
   ArenaModeFormat,
   ArenaPayoutRank,
   ArenaUnderMinimumPolicy,
+  BadgeDefinition,
   TileBlitzControlMode,
 } from '../../types';
 import { DEFAULT_TILE_BLITZ_RULES, normalizeTileBlitzRules } from '../../../shared/tileBlitzEngine';
@@ -142,7 +143,8 @@ function computeClientTierUnderwrite(params: {
 function basePayoutsInvalid(basePayouts: ArenaPayoutRank[]): boolean {
   const totalP = basePayouts.reduce((s, r) => s + Math.max(0, Math.trunc(r.prizeP)), 0);
   const totalXp = basePayouts.reduce((s, r) => s + Math.max(0, Math.trunc(Number(r.prizeXp ?? 0))), 0);
-  return totalP <= 0 && totalXp <= 0;
+  const hasBadge = basePayouts.some((r) => Boolean(r.badgeKey));
+  return totalP <= 0 && totalXp <= 0 && !hasBadge;
 }
 
 export default function ArenaStudio({
@@ -152,6 +154,7 @@ export default function ArenaStudio({
   onTreasuryMutated,
 }: ArenaStudioProps) {
   const [snapshot, setSnapshot] = useState<AdminArenaStudioSnapshot | null>(null);
+  const [badgeOptions, setBadgeOptions] = useState<BadgeDefinition[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [subTab, setSubTab] = useState<StudioSubTab>('config');
@@ -306,6 +309,18 @@ export default function ArenaStudio({
 
   useEffect(() => {
     loadStudio();
+    let cancelled = false;
+    dataService
+      .getAdminBadges(selectedPlatform)
+      .then((res) => {
+        if (!cancelled) setBadgeOptions(res.badges);
+      })
+      .catch(() => {
+        if (!cancelled) setBadgeOptions([]);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [selectedPlatform]);
 
   const selectedGame: ArenaGame | null = useMemo(
@@ -2401,12 +2416,51 @@ export default function ArenaStudio({
                               const currentP = Math.max(0, Math.trunc(Number(prev.basePayouts[0]?.prizeP ?? 0)));
                               return {
                                 ...prev,
-                                basePayouts: [{ rank: 1, prizeP: currentP, prizeXp: xpVal }],
+                                basePayouts: [
+                                  {
+                                    rank: 1,
+                                    prizeP: currentP,
+                                    prizeXp: xpVal,
+                                    ...(prev.basePayouts[0]?.badgeKey ? { badgeKey: prev.basePayouts[0].badgeKey } : {}),
+                                  },
+                                ],
                               };
                             })
                           }
                           className="w-24 bg-black/40 border border-[#eb008b]/40 rounded-lg px-2.5 py-1 text-xs font-mono text-[#eb008b] outline-none"
                         />
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[0.6rem] text-amber-300 font-bold uppercase">Badge</span>
+                        <select
+                          value={tierDraft.basePayouts[0]?.badgeKey ?? ''}
+                          onChange={(e) => {
+                            const nextBadge = e.target.value;
+                            setTierDraft((prev) => {
+                              if (!prev) return prev;
+                              const cur = prev.basePayouts[0] ?? { rank: 1, prizeP: 0 };
+                              return {
+                                ...prev,
+                                basePayouts: [
+                                  {
+                                    rank: 1,
+                                    prizeP: cur.prizeP,
+                                    prizeXp: cur.prizeXp ?? 0,
+                                    ...(nextBadge ? { badgeKey: nextBadge } : {}),
+                                  },
+                                ],
+                              };
+                            });
+                          }}
+                          className="bg-black/50 border border-amber-400/30 rounded-lg px-2 py-1 text-[0.68rem] text-white outline-none max-w-[160px]"
+                        >
+                          <option value="">None</option>
+                          {badgeOptions.map((b) => (
+                            <option key={b.badgeKey} value={b.badgeKey}>
+                              {b.title} ({b.tier})
+                            </option>
+                          ))}
+                        </select>
                       </div>
                     </div>
                   </div>
@@ -2491,6 +2545,30 @@ export default function ArenaStudio({
                             }
                             className="w-20 bg-black/40 border border-[#eb008b]/30 rounded-lg px-2.5 py-1 text-xs font-mono text-[#eb008b] outline-none"
                           />
+                          <select
+                            value={row.badgeKey ?? ''}
+                            onChange={(e) => {
+                              const nextBadge = e.target.value;
+                              setTierDraft((prev) => {
+                                if (!prev) return prev;
+                                const next = [...prev.basePayouts];
+                                next[idx] = {
+                                  ...next[idx],
+                                  badgeKey: nextBadge || undefined,
+                                };
+                                return { ...prev, basePayouts: next };
+                              });
+                            }}
+                            title="Optional badge awarded to this rank"
+                            className="bg-black/50 border border-amber-400/30 rounded-lg px-2 py-1 text-[0.68rem] text-white outline-none max-w-[140px]"
+                          >
+                            <option value="">No badge</option>
+                            {badgeOptions.map((b) => (
+                              <option key={b.badgeKey} value={b.badgeKey}>
+                                {b.title}
+                              </option>
+                            ))}
+                          </select>
                           {tierDraft.basePayouts.length > 1 && idx === 1 && (
                             <button
                               onClick={() => {
@@ -2586,6 +2664,30 @@ export default function ArenaStudio({
                             }
                             className="w-20 bg-black/40 border border-[#eb008b]/30 rounded-lg px-2.5 py-1 text-xs font-mono text-[#eb008b] outline-none"
                           />
+                          <select
+                            value={row.badgeKey ?? ''}
+                            onChange={(e) => {
+                              const nextBadge = e.target.value;
+                              setTierDraft((prev) => {
+                                if (!prev) return prev;
+                                const next = [...prev.basePayouts];
+                                next[idx] = {
+                                  ...next[idx],
+                                  badgeKey: nextBadge || undefined,
+                                };
+                                return { ...prev, basePayouts: next };
+                              });
+                            }}
+                            title="Optional badge awarded to this rank"
+                            className="bg-black/50 border border-amber-400/30 rounded-lg px-2 py-1 text-[0.68rem] text-white outline-none max-w-[140px]"
+                          >
+                            <option value="">No badge</option>
+                            {badgeOptions.map((b) => (
+                              <option key={b.badgeKey} value={b.badgeKey}>
+                                {b.title}
+                              </option>
+                            ))}
+                          </select>
                           {tierDraft.basePayouts.length > 1 && (
                             <button
                               onClick={() => {

@@ -463,6 +463,9 @@ const CORE_SCHEMA_SQL = `
     profile_completeness_pct INTEGER NOT NULL DEFAULT 0,
     onboarding_completed INTEGER NOT NULL DEFAULT 1,
     activity_feed_opt_out INTEGER NOT NULL DEFAULT 0,
+    bio TEXT,
+    public_profile_enabled INTEGER NOT NULL DEFAULT 1,
+    featured_badge_key TEXT,
     balance BIGINT NOT NULL DEFAULT 0 CHECK (balance >= 0),
     xp BIGINT NOT NULL DEFAULT 0 CHECK (xp >= 0),
     level INTEGER NOT NULL DEFAULT 1,
@@ -568,6 +571,7 @@ const CORE_SCHEMA_SQL = `
     exp INTEGER NOT NULL DEFAULT 0,
     drop_table_key TEXT,
     drop_count INTEGER NOT NULL DEFAULT 0,
+    badge_key TEXT,
     is_global_slot INTEGER NOT NULL DEFAULT 0,
     criteria TEXT NOT NULL DEFAULT '[]',
     options TEXT NOT NULL DEFAULT '[]',
@@ -1185,6 +1189,82 @@ const CORE_SCHEMA_SQL = `
     rng_ticket INTEGER,
     created_at TEXT NOT NULL
   );
+
+  CREATE TABLE IF NOT EXISTS group_drop_cycles (
+    id TEXT PRIMARY KEY,
+    platform_id TEXT NOT NULL REFERENCES platforms(id) ON DELETE CASCADE,
+    cycle_number INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'boost_live', 'completed')),
+    target_clean_surveys INTEGER NOT NULL,
+    current_clean_surveys INTEGER NOT NULL DEFAULT 0,
+    boost_pct INTEGER NOT NULL DEFAULT 15,
+    boost_duration_hours INTEGER NOT NULL DEFAULT 48,
+    boost_starts_at TEXT,
+    boost_ends_at TEXT,
+    eligible_mode TEXT NOT NULL DEFAULT 'contributors_only' CHECK (eligible_mode IN ('contributors_only', 'all_eligible')),
+    min_user_contributions INTEGER NOT NULL DEFAULT 1,
+    completed_at TEXT,
+    created_at TEXT NOT NULL,
+    UNIQUE (platform_id, cycle_number)
+  );
+
+  CREATE TABLE IF NOT EXISTS group_drop_contributions (
+    id TEXT PRIMARY KEY,
+    platform_id TEXT NOT NULL REFERENCES platforms(id) ON DELETE CASCADE,
+    cycle_id TEXT NOT NULL REFERENCES group_drop_cycles(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
+    source_type TEXT NOT NULL CHECK (source_type IN ('internal', 'cpx')),
+    source_ref_id TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE (platform_id, source_type, source_ref_id)
+  );
+
+  CREATE TABLE IF NOT EXISTS user_badges (
+    id TEXT PRIMARY KEY,
+    platform_id TEXT NOT NULL REFERENCES platforms(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
+    badge_key TEXT NOT NULL,
+    tier TEXT NOT NULL DEFAULT 'bronze',
+    title TEXT NOT NULL,
+    description TEXT NOT NULL,
+    source_type TEXT NOT NULL,
+    metadata_json TEXT NOT NULL DEFAULT '{}',
+    is_suppressed INTEGER NOT NULL DEFAULT 0,
+    suppressed_reason TEXT,
+    awarded_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE (platform_id, user_id, badge_key)
+  );
+
+  CREATE TABLE IF NOT EXISTS profile_reports (
+    id TEXT PRIMARY KEY,
+    platform_id TEXT NOT NULL REFERENCES platforms(id) ON DELETE CASCADE,
+    reported_user_id TEXT NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
+    reporter_user_id TEXT NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
+    reason TEXT NOT NULL CHECK (reason IN ('inappropriate_bio', 'impersonation', 'spam_scam', 'harassment', 'other')),
+    details TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'dismissed', 'actioned')),
+    resolution_note TEXT,
+    resolved_by TEXT,
+    resolved_at TEXT,
+    created_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS badge_definitions (
+    id TEXT PRIMARY KEY,
+    platform_id TEXT NOT NULL REFERENCES platforms(id) ON DELETE CASCADE,
+    badge_key TEXT NOT NULL,
+    tier TEXT NOT NULL DEFAULT 'bronze' CHECK (tier IN ('bronze', 'silver', 'gold', 'mythic')),
+    title TEXT NOT NULL,
+    description TEXT NOT NULL,
+    source_type TEXT NOT NULL DEFAULT 'custom' CHECK (source_type IN ('streak', 'percentile', 'group_drop', 'podium', 'level', 'perk', 'arena', 'custom')),
+    target INTEGER NOT NULL DEFAULT 1,
+    rules_json TEXT NOT NULL DEFAULT '{}',
+    is_active INTEGER NOT NULL DEFAULT 1,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE (platform_id, badge_key)
+  );
 `;
 
 const CORE_INDEX_SQL = `
@@ -1223,6 +1303,12 @@ const CORE_INDEX_SQL = `
   CREATE INDEX IF NOT EXISTS idx_internal_surveys_community_mod ON internal_surveys (platform_id, is_community, moderation_status, is_active, created_at);
   CREATE INDEX IF NOT EXISTS idx_internal_surveys_host_created ON internal_surveys (platform_id, is_community, created_by, created_at);
   CREATE INDEX IF NOT EXISTS idx_comm_flags_plat_status ON community_survey_flags (platform_id, status, created_at);
+  CREATE INDEX IF NOT EXISTS idx_group_drop_cycles_plat_status ON group_drop_cycles (platform_id, status, cycle_number DESC);
+  CREATE INDEX IF NOT EXISTS idx_group_drop_contrib_cycle_user ON group_drop_contributions (platform_id, cycle_id, user_id);
+  CREATE INDEX IF NOT EXISTS idx_user_badges_user ON user_badges (platform_id, user_id, awarded_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_profile_reports_plat_status ON profile_reports (platform_id, status, created_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_profile_reports_target ON profile_reports (platform_id, reported_user_id, status);
+  CREATE INDEX IF NOT EXISTS idx_badge_defs_plat_active ON badge_definitions (platform_id, is_active, sort_order, badge_key);
 `;
 
 async function ensureColumn(tableName: string, columnName: string, alterSql: string): Promise<void> {
@@ -1260,6 +1346,8 @@ export const DEFAULT_GLOBAL_CONFIG: ConfigValues = {
     'feature.leaderboard': { type: 'display' },
     'feature.activity_feed': { type: 'display' },
     'feature.drops': { type: 'display' },
+    'feature.group_drops': { type: 'display' },
+    'feature.public_profiles': { type: 'display' },
     'feature.community_surveys': { type: 'display' },
     'feature.referral': { type: 'display' },
     'feature.arena_tile_blitz': { type: 'display' },
@@ -1550,6 +1638,17 @@ export const DEFAULT_GLOBAL_CONFIG: ConfigValues = {
           ],
         },
       ],
+    },
+    groupDrops: {
+      enabled: true,
+      targetCleanSurveys: 100,
+      boostPct: 15,
+      boostDurationHours: 48,
+      eligibleMode: 'contributors_only',
+      minUserContributions: 1,
+      bonusChestTableKey: null,
+      bonusChestCount: 0,
+      cooldownHoursAfterBoost: 0,
     },
   },
 };
@@ -1984,6 +2083,13 @@ export async function initDatabase(): Promise<void> {
     await ensureColumn('perk_definitions', 'drop_count', `drop_count INTEGER NOT NULL DEFAULT 0`);
     await ensureColumn('leaderboard_podium_awards', 'drop_table_key', `drop_table_key TEXT`);
     await ensureColumn('leaderboard_podium_awards', 'awarded_drop_count', `awarded_drop_count INTEGER NOT NULL DEFAULT 0`);
+    await ensureColumn('platform_users', 'bio', `bio TEXT`);
+    await ensureColumn('platform_users', 'public_profile_enabled', `public_profile_enabled INTEGER NOT NULL DEFAULT 1`);
+    await ensureColumn('platform_users', 'featured_badge_key', `featured_badge_key TEXT`);
+    await ensureColumn('user_badges', 'is_suppressed', `is_suppressed INTEGER NOT NULL DEFAULT 0`);
+    await ensureColumn('user_badges', 'suppressed_reason', `suppressed_reason TEXT`);
+    await ensureColumn('perk_definitions', 'badge_key', `badge_key TEXT`);
+    await ensureColumn('badge_definitions', 'rules_json', `rules_json TEXT NOT NULL DEFAULT '{}'`);
 
     await db.exec(CORE_INDEX_SQL);
     try {

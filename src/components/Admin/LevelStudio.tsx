@@ -3,6 +3,7 @@ import { Award, ChevronDown, ChevronUp, Gift, Lock, Plus, Sliders, Trash2, Trend
 import { dataService } from '../../services/dataService';
 import type {
   AdminLevelsSnapshot,
+  BadgeDefinition,
   LevelDefinition,
   LevelFeatureLockedMode,
   LevelRewardGrantMode,
@@ -42,6 +43,7 @@ interface EditableLevel {
     amount: number;
     perkId?: string;
     dropTableKey?: string;
+    badgeKey?: string;
     title: string;
     grantMode: LevelRewardGrantMode;
   }>;
@@ -175,6 +177,7 @@ export default function LevelStudio({ selectedPlatform, onNotify }: LevelStudioP
   const [availableDropTables, setAvailableDropTables] = useState<
     Array<{ key: string; label: string; enabled: boolean }>
   >([{ key: 'default', label: 'Mystery Chest', enabled: true }]);
+  const [availableBadges, setAvailableBadges] = useState<BadgeDefinition[]>([]);
 
   const [savedConfig, setSavedConfig] = useState({
     isEnabled: true,
@@ -224,8 +227,12 @@ export default function LevelStudio({ selectedPlatform, onNotify }: LevelStudioP
     setLoading(true);
     setSelectedLevelId(null);
     try {
-      const snap = await dataService.getAdminLevels(selectedPlatform);
+      const [snap, badgeRes] = await Promise.all([
+        dataService.getAdminLevels(selectedPlatform),
+        dataService.getAdminBadges(selectedPlatform).catch(() => ({ badges: [] })),
+      ]);
       applySnapshot(snap);
+      setAvailableBadges(badgeRes.badges);
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Could not load Level Studio config.', 'error');
     } finally {
@@ -1255,6 +1262,11 @@ export default function LevelStudio({ selectedPlatform, onNotify }: LevelStudioP
                                         rType === 'drop'
                                           ? item.dropTableKey ?? availableDropTables[0]?.key ?? 'default'
                                           : undefined,
+                                      badgeKey:
+                                        rType === 'badge'
+                                          ? item.badgeKey ?? availableBadges.find((b) => b.isActive)?.badgeKey
+                                          : undefined,
+                                      amount: rType === 'badge' ? 1 : item.amount,
                                     }
                                   : item
                               ),
@@ -1266,6 +1278,7 @@ export default function LevelStudio({ selectedPlatform, onNotify }: LevelStudioP
                           <option value="xp">Bonus XP</option>
                           <option value="perk">Linked Perk</option>
                           <option value="drop">Mystery Chest (Drop)</option>
+                          <option value="badge">Profile Badge</option>
                         </select>
 
                         {rw.type === 'perk' ? (
@@ -1294,6 +1307,35 @@ export default function LevelStudio({ selectedPlatform, onNotify }: LevelStudioP
                               <option key={p.id} value={p.id}>
                                 {p.title} ({formatPerkType(p.type)}) — P{p.reward}
                                 {p.exp > 0 ? ` · ${p.exp} XP` : ''}
+                              </option>
+                            ))}
+                          </select>
+                        ) : rw.type === 'badge' ? (
+                          <select
+                            value={rw.badgeKey ?? ''}
+                            onChange={(e) => {
+                              const nextKey = e.target.value;
+                              const found = availableBadges.find((b) => b.badgeKey === nextKey);
+                              updateLevel(selectedLevel.id, (prev) => ({
+                                ...prev,
+                                rewards: prev.rewards.map((item, idx) =>
+                                  idx === rIdx
+                                    ? {
+                                        ...item,
+                                        badgeKey: nextKey || undefined,
+                                        amount: 1,
+                                        title: found ? found.title : item.title,
+                                      }
+                                    : item
+                                ),
+                              }));
+                            }}
+                            className="bg-black/70 border border-[#eb008b]/40 rounded px-2 py-1 text-[0.65rem] text-white outline-none"
+                          >
+                            <option value="">Select Badge...</option>
+                            {availableBadges.map((b) => (
+                              <option key={b.badgeKey} value={b.badgeKey}>
+                                {b.title} ({b.tier}){!b.isActive ? ' — Off' : ''}
                               </option>
                             ))}
                           </select>
@@ -1330,6 +1372,15 @@ export default function LevelStudio({ selectedPlatform, onNotify }: LevelStudioP
                         )}
                       </div>
 
+                      {rw.type === 'badge' && (
+                        <p className="text-[0.6rem] text-gray-400 inline-flex items-center gap-1">
+                          <span>Manage badges in Social &amp; Guardrails → Badge Catalog Manager.</span>
+                          <InfoHint
+                            label="Level Profile Badge info"
+                            text="Awards the selected badge directly to the member's public profile when this level reward is granted or claimed. Suppressed badges remain hidden."
+                          />
+                        </p>
+                      )}
                       {rw.type === 'perk' && (
                         <p className="text-[0.6rem] text-gray-400">
                           Linked perks come from Perks &amp; Missions and credit that perk&apos;s P &amp; XP payout.

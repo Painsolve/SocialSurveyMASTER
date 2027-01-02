@@ -61,6 +61,7 @@ import ModerationPanel from './ModerationPanel';
 import AlphaFeedbackPanel from './AlphaFeedbackPanel';
 import ArenaStudio from './ArenaStudio';
 import FraudInvestigationsPanel from './FraudInvestigationsPanel';
+import AdminUserPublicProfilePanel from './AdminUserPublicProfilePanel';
 
 function formatRiskLabel(status?: string): string {
   switch (status) {
@@ -2326,6 +2327,25 @@ export default function AdminConsole({ onExit, onNotify, onUserBlocked }: AdminC
                       </div>
                     );
                   })()}
+
+                  {selectedUserDetail.publicProfile && (
+                    <AdminUserPublicProfilePanel
+                      platformId={selectedPlatform}
+                      userId={selectedUserDetail.user.id}
+                      profile={selectedUserDetail.publicProfile}
+                      canEdit={
+                        staff.role === 'super_admin' ||
+                        staff.role === 'platform_admin' ||
+                        staff.role === 'maintainer'
+                      }
+                      onUpdated={(nextProfile) =>
+                        setSelectedUserDetail((prev: any) =>
+                          prev ? { ...prev, publicProfile: nextProfile } : prev
+                        )
+                      }
+                      onNotify={onNotify}
+                    />
+                  )}
 
                   {/* Boost Override (Platform Sync by Default) */}
                   <div className="glass-card p-4 rounded-xl space-y-3">

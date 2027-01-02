@@ -3,20 +3,33 @@ import { motion, useReducedMotion } from 'motion/react';
 import {
   Award,
   Check,
+  CheckCircle2,
   Copy,
+  Eye,
   Gift,
+  Globe,
   Lock,
+  Save,
   Sparkles,
   TrendingUp,
+  Trophy,
   Unlock,
   Users,
   Zap,
 } from 'lucide-react';
 import { ApiError, dataService } from '../../services/dataService';
 import { RESPONSES } from '../../constants';
-import type { MilestonePassNode, MilestonePassResponse, MilestonePassReward, UserProfile } from '../../types';
+import type {
+  BadgeTier,
+  MilestonePassNode,
+  MilestonePassResponse,
+  MilestonePassReward,
+  UserBadgeCatalogItem,
+  UserProfile,
+} from '../../types';
 import DisplayWrapper from '../DisplayWrapper';
 import MysteryDropsPanel from '../MysteryDropsPanel';
+import PublicProfileModal from '../PublicProfileModal';
 
 interface ProfileViewProps {
   user: UserProfile;
@@ -47,8 +60,18 @@ function formatRewardAmount(rw: MilestonePassReward): string {
   if (rw.type === 'drop') {
     return rw.amount > 1 ? `${rw.amount} Mystery Chests` : 'Mystery Chest';
   }
+  if (rw.type === 'badge') {
+    return rw.title ? `Badge: ${rw.title}` : 'Profile Badge';
+  }
   return `+P${rw.amount.toLocaleString()}`;
 }
+
+const BADGE_TIER_STYLE: Record<BadgeTier, { border: string; pill: string; label: string }> = {
+  bronze: { border: 'border-amber-600/40', pill: 'bg-amber-900/25 text-amber-200', label: 'Bronze' },
+  silver: { border: 'border-slate-300/35', pill: 'bg-slate-400/15 text-slate-100', label: 'Silver' },
+  gold: { border: 'border-yellow-400/45', pill: 'bg-yellow-500/15 text-yellow-200', label: 'Gold' },
+  mythic: { border: 'border-[#eb008b]/50', pill: 'bg-[#eb008b]/20 text-[#ff9ad7]', label: 'Mythic' },
+};
 
 export default function ProfileView({ user, onUserUpdated, onNotify, previewMilestonePass }: ProfileViewProps) {
   const prefersReducedMotion = useReducedMotion();
@@ -57,6 +80,15 @@ export default function ProfileView({ user, onUserUpdated, onNotify, previewMile
   const [claimingKey, setClaimingKey] = useState<string | null>(null);
   const [selectedLevel, setSelectedLevel] = useState<number>(user.level || 1);
   const [dropsRefreshTick, setDropsRefreshTick] = useState(0);
+  const [badgeCatalog, setBadgeCatalog] = useState<UserBadgeCatalogItem[]>([]);
+  const [badgesLoading, setBadgesLoading] = useState(!previewMilestonePass);
+  const [cleanSurveysCompleted, setCleanSurveysCompleted] = useState(0);
+  const [topPercentileLabel, setTopPercentileLabel] = useState<string | null>(null);
+  const [publicProfileEnabled, setPublicProfileEnabled] = useState<boolean>(user.publicProfileEnabled ?? true);
+  const [bio, setBio] = useState<string>(user.bio ?? '');
+  const [featuredBadgeKey, setFeaturedBadgeKey] = useState<string | null>(user.featuredBadgeKey ?? null);
+  const [savingProfileSettings, setSavingProfileSettings] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
 
   const loadMilestonePass = async () => {
     try {
@@ -77,13 +109,40 @@ export default function ProfileView({ user, onUserUpdated, onNotify, previewMile
   };
 
   useEffect(() => {
+    setPublicProfileEnabled(user.publicProfileEnabled ?? true);
+    setBio(user.bio ?? '');
+    setFeaturedBadgeKey(user.featuredBadgeKey ?? null);
+  }, [user.id, user.publicProfileEnabled, user.bio, user.featuredBadgeKey]);
+
+  useEffect(() => {
     if (previewMilestonePass) {
       setMilestonePass(previewMilestonePass);
       setSelectedLevel(previewMilestonePass.levelProgress.level || user.level || 1);
       setLoading(false);
+      setBadgesLoading(false);
       return;
     }
     loadMilestonePass();
+    let cancelled = false;
+    setBadgesLoading(true);
+    dataService
+      .getMyBadges()
+      .then((res) => {
+        if (cancelled) return;
+        setBadgeCatalog(res.badges);
+        setCleanSurveysCompleted(res.cleanSurveysCompleted);
+        setTopPercentileLabel(res.topPercentileLabel);
+        setPublicProfileEnabled(res.publicProfileEnabled);
+        setBio(res.bio ?? '');
+        setFeaturedBadgeKey(res.featuredBadgeKey);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setBadgesLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [user.id, user.xp, user.level, previewMilestonePass]);
 
   const progress = milestonePass?.levelProgress ?? user.levelProgress ?? {
@@ -156,6 +215,55 @@ export default function ProfileView({ user, onUserUpdated, onNotify, previewMile
   const copyReferral = () => {
     navigator.clipboard.writeText(user.referralCode);
     onNotify(RESPONSES.REFERRAL_COPIED, 'success');
+  };
+
+  const handleSaveProfileSettings = async () => {
+    setSavingProfileSettings(true);
+    try {
+      const res = await dataService.updateProfileSettings({
+        publicProfileEnabled,
+        bio: bio.trim() ? bio.trim() : null,
+        featuredBadgeKey,
+      });
+      setPublicProfileEnabled(res.publicProfileEnabled);
+      setBio(res.bio ?? '');
+      setFeaturedBadgeKey(res.featuredBadgeKey);
+      if (res.user) onUserUpdated(res.user);
+      onNotify('Public profile settings saved.', 'success');
+    } catch (err) {
+      if (
+        err instanceof ApiError &&
+        (err.code === 'ACCOUNT_INACTIVE' || err.code === 'INVALID_TOKEN' || err.status === 401)
+      ) {
+        return;
+      }
+      onNotify(err instanceof Error ? err.message : 'Unable to save public profile settings.', 'error');
+    } finally {
+      setSavingProfileSettings(false);
+    }
+  };
+
+  const handleToggleFeaturedBadge = async (badgeKey: string) => {
+    const nextFeatured = featuredBadgeKey === badgeKey ? null : badgeKey;
+    setSavingProfileSettings(true);
+    try {
+      const res = await dataService.updateProfileSettings({
+        featuredBadgeKey: nextFeatured,
+      });
+      setFeaturedBadgeKey(res.featuredBadgeKey);
+      if (res.user) onUserUpdated(res.user);
+      onNotify(nextFeatured ? 'Featured badge updated on your public profile.' : 'Featured badge cleared.', 'success');
+    } catch (err) {
+      if (
+        err instanceof ApiError &&
+        (err.code === 'ACCOUNT_INACTIVE' || err.code === 'INVALID_TOKEN' || err.status === 401)
+      ) {
+        return;
+      }
+      onNotify(err instanceof Error ? err.message : 'Unable to update featured badge.', 'error');
+    } finally {
+      setSavingProfileSettings(false);
+    }
   };
 
   return (
@@ -545,12 +653,194 @@ export default function ProfileView({ user, onUserUpdated, onNotify, previewMile
         </section>
       </DisplayWrapper>
 
+      {/* Public Profile Settings & Earned Badges (Batch A #6) */}
+      <DisplayWrapper settings={user.displaySettings?.['feature.public_profiles']}>
+        <section className="glass-card-purple rounded-2xl sm:rounded-[20px] p-3 sm:p-6 space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h3 className="text-base sm:text-lg font-extrabold uppercase tracking-wider text-white flex items-center gap-2">
+                <Globe size={18} className="text-[#00d4ff]" />
+                Public Profile &amp; Badges
+              </h3>
+              <p className="text-xs text-gray-400 mt-0.5">
+                Control how your profile card appears across Leaderboards, Chat, and Community Surveys.
+              </p>
+              <div className="flex flex-wrap items-center gap-2 mt-2 text-[0.65rem]">
+                <span className="px-2 py-0.5 rounded-md bg-white/5 border border-white/10 text-gray-300 font-bold tabular-nums">
+                  {cleanSurveysCompleted.toLocaleString()} Surveys
+                </span>
+                {topPercentileLabel && (
+                  <span className="px-2 py-0.5 rounded-md bg-[#00ff88]/15 border border-[#00ff88]/30 text-[#00ff88] font-extrabold uppercase">
+                    {topPercentileLabel}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setPreviewOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 min-h-[44px] rounded-xl bg-white/5 hover:bg-white/10 border border-white/15 text-xs font-extrabold uppercase tracking-wider text-white transition-colors shrink-0"
+            >
+              <Eye size={14} className="text-[#00d4ff]" />
+              Preview Card
+            </button>
+          </div>
+
+          {/* Privacy & Bio Editor */}
+          <div className="bg-black/40 border border-white/10 rounded-xl sm:rounded-2xl p-3.5 sm:p-4 space-y-3">
+            <label className="flex items-center justify-between gap-3 cursor-pointer select-none">
+              <div className="min-w-0">
+                <span className="text-xs font-bold text-white block">Allow Public Profile Viewing</span>
+                <span className="text-[0.68rem] text-gray-400">
+                  When off, your username is never clickable in Leaderboards, Chat, or Community Surveys.
+                </span>
+              </div>
+              <input
+                type="checkbox"
+                checked={publicProfileEnabled}
+                onChange={(e) => setPublicProfileEnabled(e.target.checked)}
+                className="w-4 h-4 accent-[#00d4ff] shrink-0"
+              />
+            </label>
+
+            <div className="space-y-1.5 pt-2 border-t border-white/10">
+              <div className="flex items-center justify-between text-[0.68rem]">
+                <label htmlFor="profile-bio-input" className="font-bold text-gray-300 uppercase tracking-wider">
+                  Public Bio (Optional)
+                </label>
+                <span className="tabular-nums text-gray-400">{bio.length} / 160</span>
+              </div>
+              <textarea
+                id="profile-bio-input"
+                rows={2}
+                maxLength={160}
+                value={bio}
+                onChange={(e) => setBio(e.target.value)}
+                placeholder="Share what kind of surveys or topics you enjoy..."
+                className="w-full bg-black/50 border border-white/10 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-[#00d4ff]/50 resize-none"
+              />
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <span className="text-[0.64rem] text-gray-500">
+                  Plain text only — external links and restricted terms are blocked.
+                </span>
+                <button
+                  type="button"
+                  disabled={savingProfileSettings}
+                  onClick={() => void handleSaveProfileSettings()}
+                  className="inline-flex items-center gap-1.5 px-4 min-h-[44px] rounded-xl bg-[#00d4ff] hover:bg-[#5ce1ff] text-black text-xs font-extrabold uppercase tracking-wider transition-colors disabled:opacity-50"
+                >
+                  <Save size={14} />
+                  {savingProfileSettings ? 'Saving...' : 'Save Settings'}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Badge Catalog */}
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between">
+              <h4 className="text-xs font-extrabold uppercase tracking-wider text-white flex items-center gap-1.5">
+                <Trophy size={14} className="text-amber-300" />
+                Badges ({badgeCatalog.filter((b) => b.earned).length} / {badgeCatalog.length})
+              </h4>
+              {featuredBadgeKey && (
+                <span className="text-[0.64rem] text-[#00ff88] font-bold">
+                  1 badge featured on your profile card
+                </span>
+              )}
+            </div>
+
+            {badgesLoading ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                {[1, 2, 3].map((i) => (
+                  <div key={i} className="h-24 rounded-xl bg-white/5 animate-pulse border border-white/10" />
+                ))}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                {badgeCatalog.map((badge) => {
+                  const st = BADGE_TIER_STYLE[badge.tier] ?? BADGE_TIER_STYLE.bronze;
+                  const isFeatured = featuredBadgeKey === badge.badgeKey;
+                  const pct =
+                    badge.progressTarget > 0
+                      ? Math.min(100, Math.round((badge.progressCurrent / badge.progressTarget) * 100))
+                      : 0;
+                  return (
+                    <div
+                      key={badge.badgeKey}
+                      className={`rounded-xl border p-3 flex flex-col justify-between gap-2.5 ${
+                        badge.earned
+                          ? `${st.border} bg-black/45`
+                          : 'border-white/10 bg-black/25 opacity-80'
+                      }`}
+                    >
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-extrabold text-white flex items-center gap-1.5 truncate">
+                            {badge.earned ? (
+                              <CheckCircle2 size={13} className="text-[#00ff88] shrink-0" />
+                            ) : (
+                              <Lock size={12} className="text-gray-500 shrink-0" />
+                            )}
+                            {badge.title}
+                          </span>
+                          <span className={`text-[0.55rem] font-extrabold uppercase px-1.5 py-0.5 rounded shrink-0 ${st.pill}`}>
+                            {st.label}
+                          </span>
+                        </div>
+                        <p className="text-[0.68rem] text-gray-400 leading-snug">{badge.description}</p>
+                      </div>
+
+                      {badge.earned ? (
+                        <button
+                          type="button"
+                          disabled={savingProfileSettings}
+                          onClick={() => void handleToggleFeaturedBadge(badge.badgeKey)}
+                          className={`w-full min-h-[38px] rounded-lg text-[0.64rem] font-extrabold uppercase tracking-wider border transition-colors ${
+                            isFeatured
+                              ? 'bg-[#00ff88]/15 border-[#00ff88]/45 text-[#00ff88]'
+                              : 'bg-white/5 hover:bg-white/10 border-white/10 text-gray-300'
+                          }`}
+                        >
+                          {isFeatured ? 'Featured on Card' : 'Feature on Card'}
+                        </button>
+                      ) : (
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between text-[0.62rem] text-gray-400 tabular-nums">
+                            <span>Progress</span>
+                            <span>
+                              {badge.progressCurrent.toLocaleString()} / {badge.progressTarget.toLocaleString()}
+                            </span>
+                          </div>
+                          <div className="w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
+                            <div
+                              className="h-full rounded-full bg-[#00d4ff]"
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </section>
+      </DisplayWrapper>
+
       {/* Mystery Chests & Reward Inventory (Phase 1.5, Tier 1 #3) */}
       <MysteryDropsPanel
         user={user}
         onUserUpdated={onUserUpdated}
         onNotify={onNotify}
         refreshTick={dropsRefreshTick}
+      />
+
+      <PublicProfileModal
+        username={previewOpen ? user.username : null}
+        onClose={() => setPreviewOpen(false)}
       />
     </div>
   );

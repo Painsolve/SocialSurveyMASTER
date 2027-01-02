@@ -23,6 +23,7 @@ import type {
   ModerationWordCategory,
 } from '../../types';
 import FloatingSaveBar from '../FloatingSaveBar';
+import AdminProfileReportsPanel from './AdminProfileReportsPanel';
 import InfoHint from './InfoHint';
 
 interface ModerationPanelProps {
@@ -1079,6 +1080,12 @@ export default function ModerationPanel({
           )}
         </div>
       </div>
+
+      <AdminProfileReportsPanel
+        selectedPlatform={selectedPlatform}
+        canManageModeration={canManageModeration}
+        onNotify={onNotify}
+      />
 
       <FloatingSaveBar
         visible={hasUnsavedAccessChanges}

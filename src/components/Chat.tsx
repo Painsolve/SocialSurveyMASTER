@@ -9,9 +9,18 @@ interface ChatProps {
   settings?: FeatureSettings;
   paused?: boolean;
   onNotify?: (message: string, type?: 'success' | 'info' | 'error') => void;
+  onOpenProfile?: (username: string) => void;
+  publicProfilesEnabled?: boolean;
 }
 
-export default function Chat({ isAuthenticated, settings, paused = false, onNotify }: ChatProps) {
+export default function Chat({
+  isAuthenticated,
+  settings,
+  paused = false,
+  onNotify,
+  onOpenProfile,
+  publicProfilesEnabled = true,
+}: ChatProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [inputValue, setInputValue] = useState('');
@@ -127,9 +136,19 @@ export default function Chat({ isAuthenticated, settings, paused = false, onNoti
                     }`}
                   >
                     <div className="flex justify-between gap-4 mb-1">
-                      <span className={`font-bold ${msg.user === 'System' ? 'text-[#00d4ff]' : 'text-[#eb008b]'}`}>
-                        {msg.user}
-                      </span>
+                      {msg.user !== 'System' && msg.publicProfileEnabled && publicProfilesEnabled && onOpenProfile ? (
+                        <button
+                          type="button"
+                          onClick={() => onOpenProfile(msg.user)}
+                          className="font-bold text-[#eb008b] hover:text-[#00d4ff] hover:underline transition-colors cursor-pointer text-left"
+                        >
+                          {msg.user}
+                        </button>
+                      ) : (
+                        <span className={`font-bold ${msg.user === 'System' ? 'text-[#00d4ff]' : 'text-[#eb008b]'}`}>
+                          {msg.user}
+                        </span>
+                      )}
                       <span className="text-[0.6rem] opacity-40">{msg.time}</span>
                     </div>
                     <p className="text-gray-200 leading-relaxed">{msg.text}</p>

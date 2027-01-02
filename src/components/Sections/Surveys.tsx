@@ -3,6 +3,7 @@ import { motion } from 'motion/react';
 import { Star, Clock, Zap, Sparkles, ArrowRight, ShieldCheck, Users } from 'lucide-react';
 import { BoostInfo, DisplaySettings, FeatureSettings, InternalSurveySummary, Survey, UserProfile } from '../../types';
 import DisplayWrapper from '../DisplayWrapper';
+import GroupDropsCard from '../GroupDropsCard';
 import LiveWinsTicker from '../LiveWinsTicker';
 import CommunitySurveysView from './CommunitySurveysView';
 
@@ -21,6 +22,8 @@ interface SurveysProps {
   onboardingSurveyId?: string | null;
   userBalanceP?: number;
   onUserUpdated?: (user: UserProfile) => void;
+  onOpenProfile?: (username: string) => void;
+  publicProfilesEnabled?: boolean;
 }
 
 const FUTURE_3P_PROVIDERS: Array<{
@@ -48,6 +51,8 @@ export default function Surveys({
   onboardingSurveyId = null,
   userBalanceP = 0,
   onUserUpdated,
+  onOpenProfile,
+  publicProfilesEnabled = true,
 }: SurveysProps) {
   const [surveyTab, setSurveyTab] = useState<'official' | 'community'>('official');
   const communityFeature = displaySettings?.['feature.community_surveys'];
@@ -187,9 +192,17 @@ export default function Surveys({
         </div>
       )}
       {activeTab === 'community' ? (
-        <CommunitySurveysView userBalanceP={userBalanceP} onUserUpdated={onUserUpdated} />
+        <CommunitySurveysView
+          userBalanceP={userBalanceP}
+          onUserUpdated={onUserUpdated}
+          onOpenProfile={onOpenProfile}
+          publicProfilesEnabled={publicProfilesEnabled}
+        />
       ) : (
         <>
+      {isAuthenticated && !onboardingRequired && (
+        <GroupDropsCard displaySettings={displaySettings} />
+      )}
       {onboardingRequired && (
         <div className="glass-card-purple rounded-xl sm:rounded-2xl p-3.5 sm:p-5 border border-[#00ff88]/35 flex flex-wrap items-center justify-between gap-3 sm:gap-4">
           <div className="flex items-start gap-3">

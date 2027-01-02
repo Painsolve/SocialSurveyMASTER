@@ -96,6 +96,19 @@ export async function processAutoGrantedLevelRewards(platformId: string, userId:
         continue;
       }
 
+      if (item.reward.type === 'badge' && item.reward.badgeKey) {
+        const { awardUserBadge } = await import('./publicProfiles.ts');
+        await awardUserBadge({
+          platformId,
+          userId,
+          badgeKey: item.reward.badgeKey,
+          sourceTypeFallback: 'level',
+          metadata: { levelNumber: item.levelNumber, rewardId: item.reward.id },
+        });
+        grantedCount += 1;
+        continue;
+      }
+
       if (item.creditAmount > 0 || item.creditXp > 0) {
         const res = await executeAtomicLedgerMutation({
           platformId,

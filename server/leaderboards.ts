@@ -12,6 +12,7 @@ import {
 } from './socialGuardrails.ts';
 import { emitActivityFeedEvent } from './activityFeed.ts';
 import { grantDropChest } from './drops.ts';
+import { syncUserBadges } from './publicProfiles.ts';
 import type {
   LeaderboardEntryDto,
   LeaderboardPeriod,
@@ -66,8 +67,8 @@ async function getEligibilityMap(
   platformId: string,
   userIds: string[],
   config: SocialEconomyConfig
-): Promise<Map<string, { eligible: boolean; reasons: string[]; level: number; xp: number; balance: number }>> {
-  const map = new Map<string, { eligible: boolean; reasons: string[]; level: number; xp: number; balance: number }>();
+): Promise<Map<string, { eligible: boolean; reasons: string[]; level: number; xp: number; balance: number; publicProfileEnabled: boolean }>> {
+  const map = new Map<string, { eligible: boolean; reasons: string[]; level: number; xp: number; balance: number; publicProfileEnabled: boolean }>();
   if (userIds.length === 0) return map;
 
   const placeholders = userIds.map(() => '?').join(', ');
@@ -79,6 +80,7 @@ async function getEligibilityMap(
         u.level,
         u.xp,
         u.balance,
+        COALESCE(u.public_profile_enabled, 1) AS public_profile_enabled,
         COALESCE(r.risk_status, 'clear') AS risk_status,
         COALESCE(r.payout_hold, 0) AS payout_hold,
         COALESCE(fc.review_status, 'none') AS review_status
@@ -93,6 +95,7 @@ async function getEligibilityMap(
     level: number;
     xp: number;
     balance: number;
+    public_profile_enabled: number;
     risk_status: string;
     payout_hold: number;
     review_status: string;
@@ -120,6 +123,11 @@ async function getEligibilityMap(
       level: Number(row.level ?? 1),
       xp: Number(row.xp ?? 0),
       balance: Number(row.balance ?? 0),
+      publicProfileEnabled:
+        row.user_status === 'active' &&
+        Boolean(row.public_profile_enabled ?? 1) &&
+        row.risk_status !== 'blocked' &&
+        row.review_status !== 'confirmed_blocked',
     });
   }
 
@@ -472,6 +480,34 @@ export async function settleClosedLeaderboardWindow(params: {
             settledAt
           );
 
+        if (bracket.badgeKey) {
+          const prettyTitle = bracket.badgeKey
+            .replace(/[_-]+/g, ' ')
+            .replace(/\b\w/g, (c) => c.toUpperCase());
+          const badgeTier = rank === 1 ? (period === 'monthly' ? 'mythic' : period === 'weekly' ? 'gold' : 'bronze') : 'silver';
+          await db
+            .prepare(`
+              INSERT INTO user_badges (
+                id, platform_id, user_id, badge_key, tier, title, description, source_type, metadata_json, awarded_at, updated_at
+              )
+              VALUES (?, ?, ?, ?, ?, ?, ?, 'podium', ?, ?, ?)
+              ON CONFLICT (platform_id, user_id, badge_key) DO NOTHING
+            `)
+            .run(
+              crypto.randomUUID(),
+              platformId,
+              candidate.userId,
+              bracket.badgeKey,
+              badgeTier,
+              prettyTitle,
+              `Placed #${rank} on a ${period} net-clean leaderboard.`,
+              JSON.stringify({ period, rank, windowStartIso }),
+              settledAt,
+              settledAt
+            );
+          await syncUserBadges(platformId, candidate.userId).catch(() => {});
+        }
+
         if (rank <= 3) {
           await emitActivityFeedEvent({
             platformId,
@@ -640,6 +676,7 @@ export async function getLeaderboardSnapshot(params: {
       level: info?.level ?? 1,
       xp: info?.xp ?? 0,
       isUser: m.userId === currentUserId,
+      publicProfileEnabled: info?.publicProfileEnabled ?? true,
       ...(bracket
         ? {
             prizePreview: {

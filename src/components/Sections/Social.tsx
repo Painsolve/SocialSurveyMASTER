@@ -10,6 +10,7 @@ import type {
   TieredLeaderboardResponse,
 } from '../../types';
 import DisplayWrapper from '../DisplayWrapper';
+import GroupDropsCard from '../GroupDropsCard';
 
 interface PreviewLeaderboardPayload {
   period?: LeaderboardPeriod;
@@ -29,6 +30,8 @@ interface SocialProps {
   previewLeaderboard?: PreviewLeaderboardPayload;
   previewArenaLeaderboard?: ArenaHallOfFameResponse;
   initialTab?: 'earned' | 'battles';
+  onOpenProfile?: (username: string) => void;
+  publicProfilesEnabled?: boolean;
 }
 
 const PERIOD_LABELS: Record<LeaderboardPeriod, string> = {
@@ -107,7 +110,13 @@ export default function Social({
   previewLeaderboard,
   previewArenaLeaderboard,
   initialTab = 'earned',
+  onOpenProfile,
+  publicProfilesEnabled,
 }: SocialProps) {
+  const profileGate = user?.displaySettings?.['feature.public_profiles'];
+  const canOpenProfiles = Boolean(
+    onOpenProfile && (publicProfilesEnabled ?? (!profileGate || profileGate.type === 'display'))
+  );
   const leaderboardSetting = user?.displaySettings?.['feature.leaderboard'];
   const isEarnedHidden = leaderboardSetting?.type === 'hidden';
   const isEarnedDisabled = leaderboardSetting?.type === 'disabled';
@@ -405,6 +414,10 @@ export default function Social({
               </div>
             )}
 
+            {user && !previewLeaderboard && (
+              <GroupDropsCard displaySettings={user.displaySettings} compact />
+            )}
+
             {/* Podium Prize Brackets & Min Qualifier Preview */}
             {!isAllTime && topWinnerPrizes.length > 0 && (
               <div className="glass-card rounded-2xl p-3 sm:p-4 border border-[#00d4ff]/20 space-y-2.5">
@@ -591,7 +604,17 @@ export default function Social({
                               </td>
                               <td className="py-3 px-2 font-semibold">
                                 <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-                                  <span>{entry.username}</span>
+                                  {entry.publicProfileEnabled !== false && canOpenProfiles && onOpenProfile ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => onOpenProfile(entry.username)}
+                                      className="text-white hover:text-[#00d4ff] hover:underline transition-colors cursor-pointer text-left"
+                                    >
+                                      {entry.username}
+                                    </button>
+                                  ) : (
+                                    <span>{entry.username}</span>
+                                  )}
                                   {entry.level !== undefined && (
                                     <span className="text-[0.65rem] tabular-nums text-gray-400">
                                       L{entry.level}

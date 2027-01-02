@@ -27,6 +27,8 @@ import type {
 interface CommunitySurveysViewProps {
   userBalanceP?: number;
   onUserUpdated?: (user: UserProfile) => void;
+  onOpenProfile?: (username: string) => void;
+  publicProfilesEnabled?: boolean;
 }
 
 type InnerTab = 'browse' | 'mine';
@@ -48,6 +50,8 @@ const EMPTY_QUESTION = (): CommunitySurveyQuestionInput => ({
 export default function CommunitySurveysView({
   userBalanceP = 0,
   onUserUpdated,
+  onOpenProfile,
+  publicProfilesEnabled = true,
 }: CommunitySurveysViewProps) {
   const [tab, setTab] = useState<InnerTab>('browse');
   const [surveys, setSurveys] = useState<CommunitySurveySummary[]>([]);
@@ -393,7 +397,17 @@ export default function CommunitySurveysView({
 
                 <div className="space-y-2.5 pt-2 border-t border-white/10">
                   <div className="flex items-center justify-between text-[0.66rem] text-gray-400">
-                    <span>By {item.hostUsername}</span>
+                    {item.hostPublicProfileEnabled && publicProfilesEnabled && onOpenProfile ? (
+                      <button
+                        type="button"
+                        onClick={() => onOpenProfile(item.hostUsername)}
+                        className="text-[#00d4ff] hover:underline font-semibold cursor-pointer text-left"
+                      >
+                        By {item.hostUsername}
+                      </button>
+                    ) : (
+                      <span>By {item.hostUsername}</span>
+                    )}
                     <span className="inline-flex items-center gap-1">
                       <Clock size={11} /> {item.questionCount}Q · ~{item.estimatedMinutes}m
                     </span>
@@ -830,7 +844,17 @@ export default function CommunitySurveysView({
                     <p className="text-xs text-gray-300">{activeDetail.description}</p>
                   )}
                   <div className="flex items-center gap-2 text-[0.68rem] text-gray-400">
-                    <span>Hosted by {activeDetail.hostUsername}</span>
+                    {activeDetail.hostPublicProfileEnabled && publicProfilesEnabled && onOpenProfile ? (
+                      <button
+                        type="button"
+                        onClick={() => onOpenProfile(activeDetail.hostUsername)}
+                        className="text-[#00d4ff] hover:underline font-semibold cursor-pointer"
+                      >
+                        Hosted by {activeDetail.hostUsername}
+                      </button>
+                    ) : (
+                      <span>Hosted by {activeDetail.hostUsername}</span>
+                    )}
                     {activeDetail.xpRewardPreview != null && activeDetail.xpRewardPreview > 0 && (
                       <span className="px-2 py-0.5 rounded bg-[#00ff88]/15 text-[#00ff88] font-bold">
                         +{activeDetail.xpRewardPreview} XP

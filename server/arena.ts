@@ -551,8 +551,18 @@ export function normalizeBasePayouts(raw: unknown): ArenaPayoutRank[] {
     const rawPrizeXp = Number(rec.prizeXp ?? 0);
     const prizeP = Number.isFinite(rawPrizeP) ? Math.max(0, Math.trunc(rawPrizeP)) : 0;
     const prizeXp = Number.isFinite(rawPrizeXp) ? Math.max(0, Math.trunc(rawPrizeXp)) : 0;
-    if (Number.isFinite(rank) && rank >= 1 && (prizeP > 0 || prizeXp > 0)) {
-      clean.push(prizeXp > 0 ? { rank, prizeP, prizeXp } : { rank, prizeP });
+    const rawBadge =
+      typeof rec.badgeKey === 'string'
+        ? rec.badgeKey.trim().toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 48)
+        : '';
+    const badgeKey = rawBadge.length >= 2 ? rawBadge : undefined;
+    if (Number.isFinite(rank) && rank >= 1 && (prizeP > 0 || prizeXp > 0 || Boolean(badgeKey))) {
+      clean.push({
+        rank,
+        prizeP,
+        ...(prizeXp > 0 ? { prizeXp } : {}),
+        ...(badgeKey ? { badgeKey } : {}),
+      });
     }
   }
   return clean.sort((a, b) => a.rank - b.rank);
@@ -2671,19 +2681,21 @@ function computeRankedPayoutAllocation(
   sortedEntries: Array<Record<string, unknown>>,
   payoutTable: ArenaPayoutRank[],
   engineType: ArenaEngineType
-): Array<{ entry: Record<string, unknown>; rank: number; prizeP: number; prizeXp: number }> {
+): Array<{ entry: Record<string, unknown>; rank: number; prizeP: number; prizeXp: number; badgeKey?: string }> {
   const prizeBySlot = new Map<number, number>();
   const xpBySlot = new Map<number, number>();
+  const badgeBySlot = new Map<number, string>();
   for (const rule of payoutTable) {
     if (rule.rank >= 1) {
       const pVal = Math.max(0, Math.trunc(Number(rule.prizeP ?? 0)));
       const xpVal = Math.max(0, Math.trunc(Number(rule.prizeXp ?? 0)));
       if (pVal > 0) prizeBySlot.set(rule.rank, pVal);
       if (xpVal > 0) xpBySlot.set(rule.rank, xpVal);
+      if (rule.badgeKey) badgeBySlot.set(rule.rank, rule.badgeKey);
     }
   }
 
-  const results: Array<{ entry: Record<string, unknown>; rank: number; prizeP: number; prizeXp: number }> = [];
+  const results: Array<{ entry: Record<string, unknown>; rank: number; prizeP: number; prizeXp: number; badgeKey?: string }> = [];
   let i = 0;
   while (i < sortedEntries.length) {
     let j = i + 1;
@@ -2698,6 +2710,7 @@ function computeRankedPayoutAllocation(
       combinedPrize += prizeBySlot.get(slot) ?? 0;
       combinedXp += xpBySlot.get(slot) ?? 0;
     }
+    const slotBadge = badgeBySlot.get(startRank);
 
     const baseShare = groupSize > 0 ? Math.floor(combinedPrize / groupSize) : 0;
     const remainder = groupSize > 0 ? combinedPrize % groupSize : 0;
@@ -2714,6 +2727,7 @@ function computeRankedPayoutAllocation(
         rank: startRank,
         prizeP,
         prizeXp,
+        ...(played && slotBadge ? { badgeKey: slotBadge } : {}),
       });
     }
     i = j;
@@ -2877,6 +2891,30 @@ export async function settleArenaTournamentCore(params: {
       prizeXp: w.amountXp,
       ledgerId: prizeTx.id,
     });
+  }
+
+  // Award Arena rank badges for qualifying settled entrants
+  const badgeAwards = rankedAllocations.filter((alloc) => {
+    if (!alloc.badgeKey) return false;
+    return (
+      modeFormat !== 'solo_pve_ladder' ||
+      soloTargetScore <= 0 ||
+      (alloc.entry.server_score !== null &&
+        alloc.entry.server_score !== undefined &&
+        Number(alloc.entry.server_score) >= soloTargetScore)
+    );
+  });
+  if (badgeAwards.length > 0) {
+    const { awardUserBadge } = await import('./publicProfiles.ts');
+    for (const alloc of badgeAwards) {
+      await awardUserBadge({
+        platformId,
+        userId: String(alloc.entry.user_id),
+        badgeKey: alloc.badgeKey!,
+        sourceTypeFallback: 'arena',
+        metadata: { tournamentId, rank: alloc.rank },
+      });
+    }
   }
 
   const now = new Date().toISOString();

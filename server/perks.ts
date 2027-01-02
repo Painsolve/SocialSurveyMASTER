@@ -123,6 +123,7 @@ export interface NormalizedPerkPayload {
   exp: number;
   dropTableKey: string | null;
   dropCount: number;
+  badgeKey: string | null;
   isGlobalSlot: boolean;
   criteria: PerkCriterionDefinition[] | LoyaltyConfig;
   options: PerkOptionDefinition[];
@@ -179,6 +180,15 @@ export function validateAndNormalizePerkInput(
         ? String(existing.drop_table_key).trim().toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 48)
         : '';
   const dropTableKey = dropCount > 0 ? rawTableKey || 'default' : null;
+  const rawBadgeKey =
+    rawBody.badgeKey !== undefined
+      ? rawBody.badgeKey
+        ? String(rawBody.badgeKey).trim().toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 48)
+        : ''
+      : existing?.badge_key
+        ? String(existing.badge_key).trim().toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 48)
+        : '';
+  const badgeKey = rawBadgeKey.length >= 2 ? rawBadgeKey : null;
 
   const isGlobalSlot =
     rawBody.isGlobalSlot !== undefined ? Boolean(rawBody.isGlobalSlot) : Boolean(existing?.is_global_slot);
@@ -381,6 +391,7 @@ export function validateAndNormalizePerkInput(
       exp,
       dropTableKey,
       dropCount,
+      badgeKey,
       isGlobalSlot,
       criteria,
       options,
@@ -760,6 +771,7 @@ export interface EvaluatedPerk {
   exp: number;
   dropTableKey: string | null;
   dropCount: number;
+  badgeKey: string | null;
   isGlobal: boolean;
   isClaimable: boolean;
   meetsEligibility: boolean;
@@ -788,6 +800,7 @@ export async function evaluatePerkForUser(
   const expiresAt = p.expires_at ? String(p.expires_at) : undefined;
   const dropCount = Math.max(0, Math.min(5, Math.floor(Number(p.drop_count ?? 0) || 0)));
   const dropTableKey = dropCount > 0 ? (p.drop_table_key ? String(p.drop_table_key) : 'default') : null;
+  const badgeKey = p.badge_key ? String(p.badge_key) : null;
 
   const minLevel = Number(eligibilityRules?.minLevel ?? 1);
   const meetsEligibility = user.level >= minLevel;
@@ -847,6 +860,7 @@ export async function evaluatePerkForUser(
       exp: Number(p.exp),
       dropTableKey,
       dropCount,
+      badgeKey,
       isGlobal: Boolean(p.is_global_slot),
       isClaimable,
       meetsEligibility,
@@ -915,6 +929,7 @@ export async function evaluatePerkForUser(
       exp: Number(p.exp),
       dropTableKey,
       dropCount,
+      badgeKey,
       isGlobal: Boolean(p.is_global_slot),
       isClaimable,
       meetsEligibility,
@@ -942,6 +957,7 @@ export async function evaluatePerkForUser(
     exp: Number(p.exp),
     dropTableKey,
     dropCount,
+    badgeKey,
     isGlobal: Boolean(p.is_global_slot),
     isClaimable,
     meetsEligibility,

@@ -92,6 +92,14 @@ import {
   getUserAlphaFeedbackStatus,
   submitAlphaFeedback,
 } from '../alphaFeedback.ts';
+import { getUserGroupDropsSummary } from '../groupDrops.ts';
+import {
+  createProfileReport,
+  getPublicProfileByUsername,
+  getUserBadgeCatalog,
+  PublicProfileError,
+  updateUserProfileSettings,
+} from '../publicProfiles.ts';
 
 export const platformCoreRouter = Router();
 
@@ -198,6 +206,9 @@ async function buildUserResponse(platformId: string, userRow: Record<string, unk
     onboardingCompleted,
     onboardingSurveyId,
     activityFeedOptOut: Boolean(userRow.activity_feed_opt_out ?? 0),
+    bio: userRow.bio ? String(userRow.bio) : null,
+    publicProfileEnabled: Boolean(userRow.public_profile_enabled ?? 1),
+    featuredBadgeKey: userRow.featured_badge_key ? String(userRow.featured_badge_key) : null,
   };
 }
 
@@ -886,6 +897,23 @@ platformCoreRouter.post(
           claimedRewards.push({
             id: rw.id,
             title: chestCount > 1 ? `${resolvedVal.resolvedTitle} (x${chestCount})` : resolvedVal.resolvedTitle,
+            amount: 0,
+            exp: 0,
+          });
+          continue;
+        }
+        if (rw.type === 'badge' && rw.badgeKey) {
+          const { awardUserBadge } = await import('../publicProfiles.ts');
+          const bRes = await awardUserBadge({
+            platformId,
+            userId,
+            badgeKey: rw.badgeKey,
+            sourceTypeFallback: 'level',
+            metadata: { levelNumber: targetLevel, rewardId: rw.id },
+          });
+          claimedRewards.push({
+            id: rw.id,
+            title: bRes.title || resolvedVal.resolvedTitle,
             amount: 0,
             exp: 0,
           });
@@ -1836,5 +1864,127 @@ platformCoreRouter.delete(
   }
 );
 
+// Community Survey Goals (Group Drops)
+platformCoreRouter.get(
+  '/v1/group-drops',
+  requireUserAuth,
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const userRow = (await db
+        .prepare(`SELECT level FROM platform_users WHERE platform_id = ? AND id = ? LIMIT 1`)
+        .get(req.platformId!, req.userClaims!.sub)) as { level?: number } | undefined;
+      const resolved = await resolveConfigForUser(req.platformId!, req.userClaims!.sub, Number(userRow?.level ?? 1));
+      const gate = resolved.effective.displaySettings['feature.group_drops'];
+      if (gate && gate.type !== 'display') {
+        return sendError(
+          res,
+          req,
+          403,
+          'FEATURE_DISABLED',
+          gate.unlockRequirement || 'Group Drops are currently disabled.'
+        );
+      }
+      const summary = await getUserGroupDropsSummary(req.platformId!, req.userClaims!.sub);
+      return sendOk(res, req, summary);
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
 
+// Public Profiles & Core Badges
+platformCoreRouter.get(
+  '/v1/profiles/:username',
+  requireUserAuth,
+  rateLimitPlatform('public_profile_view', 60),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const profile = await getPublicProfileByUsername(
+        req.platformId!,
+        req.params.username,
+        req.userClaims!.sub
+      );
+      if (!profile) {
+        return sendError(
+          res,
+          req,
+          404,
+          'PROFILE_NOT_FOUND',
+          "We couldn't find a public profile for that username — it may be set to private or unavailable."
+        );
+      }
+      return sendOk(res, req, { profile });
+    } catch (err) {
+      if (err instanceof PublicProfileError) {
+        return sendError(res, req, err.status, err.code, err.message);
+      }
+      return next(err);
+    }
+  }
+);
 
+platformCoreRouter.post(
+  '/v1/profiles/:username/report',
+  requireUserAuth,
+  rateLimitPlatform('public_profile_report', 10),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const result = await createProfileReport({
+        platformId: req.platformId!,
+        targetUsername: req.params.username,
+        reporterUserId: req.userClaims!.sub,
+        reason: req.body?.reason,
+        details: req.body?.details,
+      });
+      return sendOk(res, req, result);
+    } catch (err) {
+      if (err instanceof PublicProfileError) {
+        return sendError(res, req, err.status, err.code, err.message);
+      }
+      return next(err);
+    }
+  }
+);
+
+platformCoreRouter.get(
+  '/v1/me/badges',
+  requireUserAuth,
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const data = await getUserBadgeCatalog(req.platformId!, req.userClaims!.sub);
+      return sendOk(res, req, data);
+    } catch (err) {
+      if (err instanceof PublicProfileError) {
+        return sendError(res, req, err.status, err.code, err.message);
+      }
+      return next(err);
+    }
+  }
+);
+
+platformCoreRouter.patch(
+  '/v1/me/profile-settings',
+  requireUserAuth,
+  rateLimitPlatform('profile_settings_update', 20),
+  async (req: RequestWithContext, res, next) => {
+    try {
+      const settings = await updateUserProfileSettings(req.platformId!, req.userClaims!.sub, {
+        publicProfileEnabled: req.body?.publicProfileEnabled,
+        bio: req.body?.bio,
+        featuredBadgeKey: req.body?.featuredBadgeKey,
+      });
+      const updatedUserRow = (await db
+        .prepare(`SELECT * FROM platform_users WHERE id = ? AND platform_id = ?`)
+        .get(req.userClaims!.sub, req.platformId!)) as Record<string, unknown> | undefined;
+      const user = updatedUserRow
+        ? await buildUserResponse(req.platformId!, updatedUserRow, req.platform?.cpx_app_id ?? null)
+        : null;
+      return sendOk(res, req, { ...settings, user });
+    } catch (err) {
+      if (err instanceof PublicProfileError) {
+        return sendError(res, req, err.status, err.code, err.message);
+      }
+      return next(err);
+    }
+  }
+);

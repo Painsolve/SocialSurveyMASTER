@@ -3,6 +3,8 @@ import { ChevronDown, ChevronRight, Plus, ShieldCheck, Trash2 } from 'lucide-rea
 import type { SocialEconomyConfig, SparseSocialEconomyConfig } from '../../types';
 import InfoHint from './InfoHint';
 import DropsConfigPanel from './DropsConfigPanel';
+import GroupDropsConfigPanel from './GroupDropsConfigPanel';
+import BadgeManagerPanel from './BadgeManagerPanel';
 import CommunitySurveysModeration from './CommunitySurveysModeration';
 
 const DAY_OPTIONS = [
@@ -293,6 +295,17 @@ export const DEFAULT_SOCIAL_ECONOMY_CONFIG: SocialEconomyConfig = {
       },
     ],
   },
+  groupDrops: {
+    enabled: true,
+    targetCleanSurveys: 100,
+    boostPct: 15,
+    boostDurationHours: 48,
+    eligibleMode: 'contributors_only',
+    minUserContributions: 1,
+    bonusChestTableKey: null,
+    bonusChestCount: 0,
+    cooldownHoursAfterBoost: 0,
+  },
 };
 
 function cloneObj<T>(value: T): T {
@@ -337,17 +350,18 @@ export default function SocialConfigSection({
     } else {
       onChangePlatformSocial({
         ...platformSocialOverrides,
-        [key]: cloneObj(globalSocial[key]),
+        [key]: cloneObj(globalSocial[key] ?? DEFAULT_SOCIAL_ECONOMY_CONFIG[key]),
       });
     }
   };
 
   const getSection = <K extends SocialSectionKey>(key: K): SocialEconomyConfig[K] => {
-    if (isGlobalScope) return globalSocial[key];
+    const baseGlobal = (globalSocial[key] ?? DEFAULT_SOCIAL_ECONOMY_CONFIG[key]) as SocialEconomyConfig[K];
+    if (isGlobalScope) return baseGlobal;
     const over = platformSocialOverrides[key];
-    if (!over) return globalSocial[key];
+    if (!over) return baseGlobal;
     if (key === 'ceilings') {
-      const gCeil = globalSocial.ceilings;
+      const gCeil = (globalSocial.ceilings ?? DEFAULT_SOCIAL_ECONOMY_CONFIG.ceilings);
       const oCeil = over as SparseSocialEconomyConfig['ceilings'];
       return {
         ...gCeil,
@@ -359,7 +373,7 @@ export default function SocialConfigSection({
       } as SocialEconomyConfig[K];
     }
     if (key === 'leaderboard') {
-      const gLb = globalSocial.leaderboard;
+      const gLb = (globalSocial.leaderboard ?? DEFAULT_SOCIAL_ECONOMY_CONFIG.leaderboard);
       const oLb = over as SparseSocialEconomyConfig['leaderboard'];
       return {
         ...gLb,
@@ -372,17 +386,18 @@ export default function SocialConfigSection({
       } as SocialEconomyConfig[K];
     }
     return {
-      ...globalSocial[key],
+      ...baseGlobal,
       ...over,
     } as SocialEconomyConfig[K];
   };
 
   const patchSection = <K extends SocialSectionKey>(key: K, patch: Record<string, unknown>) => {
     if (isGlobalScope) {
+      const baseGlobal = (globalSocial[key] ?? DEFAULT_SOCIAL_ECONOMY_CONFIG[key]) as unknown as Record<string, unknown>;
       onChangeGlobalSocial({
         ...globalSocial,
         [key]: {
-          ...globalSocial[key],
+          ...baseGlobal,
           ...patch,
         },
       });
@@ -477,6 +492,7 @@ export default function SocialConfigSection({
   const eligibility = getSection('eligibility');
   const leaderboard = getSection('leaderboard');
   const drops = getSection('drops');
+  const groupDrops = getSection('groupDrops');
 
   const patchLeaderboardPeriod = (
     periodKey: 'daily' | 'weekly' | 'monthly',
@@ -524,7 +540,7 @@ export default function SocialConfigSection({
               )}
             </div>
             <p className="text-xs text-gray-400 truncate">
-              Reset cadences ({cadences.timezone}), additive ceilings, pool floors, clean-survey rules, Community XP caps &amp; feed filters
+              Reset cadences ({cadences.timezone}), additive ceilings, pool floors, clean-survey rules, Group Drops &amp; feed filters
             </p>
           </div>
         </div>
@@ -967,6 +983,12 @@ export default function SocialConfigSection({
 
           {/* 3b. Community Surveys Moderation Queue (temp home under Social & Guardrails) */}
           <CommunitySurveysModeration
+            isGlobalScope={isGlobalScope}
+            selectedPlatform={selectedPlatform}
+          />
+
+          {/* 3c. Badge Catalog Manager (profiles, levels, perks, arena, podiums) */}
+          <BadgeManagerPanel
             isGlobalScope={isGlobalScope}
             selectedPlatform={selectedPlatform}
           />
@@ -1565,6 +1587,17 @@ export default function SocialConfigSection({
             drops={drops}
             onToggleOverride={() => toggleOverride('drops')}
             onPatch={(patch) => patchSection('drops', patch)}
+          />
+
+          {/* 9. Community Survey Goals (Group Drops) */}
+          <GroupDropsConfigPanel
+            isGlobalScope={isGlobalScope}
+            selectedPlatform={selectedPlatform}
+            overridden={hasOverride('groupDrops')}
+            groupDrops={groupDrops}
+            dropTables={drops.tables ?? []}
+            onToggleOverride={() => toggleOverride('groupDrops')}
+            onPatch={(patch) => patchSection('groupDrops', patch)}
           />
         </div>
       )}

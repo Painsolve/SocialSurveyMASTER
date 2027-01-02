@@ -4,6 +4,7 @@ import { dataService } from '../../services/dataService';
 import {
   isArenaPerkMetric,
   type AdminPerk,
+  type BadgeDefinition,
   type LoyaltyConfig,
   type PerkCriterionMetric,
   type PerkCriterionScope,
@@ -179,6 +180,8 @@ export default function PerkStudio({
   const [exp, setExp] = useState<number>(100);
   const [dropCount, setDropCount] = useState<number>(0);
   const [dropTableKey, setDropTableKey] = useState<string>('default');
+  const [badgeKey, setBadgeKey] = useState<string>('');
+  const [badgeOptions, setBadgeOptions] = useState<BadgeDefinition[]>([]);
   const [isGlobalSlot, setIsGlobalSlot] = useState(false);
   const [minLevel, setMinLevel] = useState<number>(1);
   const [expiresAtLocal, setExpiresAtLocal] = useState<string>('');
@@ -203,6 +206,7 @@ export default function PerkStudio({
     exp: number;
     dropCount: number;
     dropTableKey: string;
+    badgeKey: string;
     isGlobalSlot: boolean;
     minLevel: number;
     expiresAtLocal: string;
@@ -221,6 +225,7 @@ export default function PerkStudio({
     exp,
     dropCount,
     dropTableKey,
+    badgeKey,
     isGlobalSlot,
     minLevel,
     expiresAtLocal,
@@ -261,6 +266,7 @@ export default function PerkStudio({
         exp: 100,
         dropCount: 0,
         dropTableKey: 'default',
+        badgeKey: '',
         isGlobalSlot: false,
         minLevel: 1,
         expiresAtLocal: '',
@@ -276,7 +282,20 @@ export default function PerkStudio({
     setPendingToggles({});
     setEditorOpen(false);
     setConfirmDeleteId(null);
+    setBadgeKey('');
     resetForm('gift');
+    let cancelled = false;
+    dataService
+      .getAdminBadges(selectedPlatform)
+      .then((res) => {
+        if (!cancelled) setBadgeOptions(res.badges);
+      })
+      .catch(() => {
+        if (!cancelled) setBadgeOptions([]);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [selectedPlatform]);
 
   const scrollToEditor = () => {
@@ -311,6 +330,7 @@ export default function PerkStudio({
 
     const nextDropCount = Math.max(0, Math.min(5, perk.dropCount ?? 0));
     const nextDropTableKey = perk.dropTableKey || 'default';
+    const nextBadgeKey = perk.badgeKey || '';
     setEditingPerkId(perk.id);
     setType(perk.type);
     setTitle(perk.title);
@@ -321,6 +341,7 @@ export default function PerkStudio({
     setExp(perk.exp);
     setDropCount(nextDropCount);
     setDropTableKey(nextDropTableKey);
+    setBadgeKey(nextBadgeKey);
     setIsGlobalSlot(perk.isGlobalSlot);
     setMinLevel(nextMinLevel);
     setExpiresAtLocal(nextExpires);
@@ -338,6 +359,7 @@ export default function PerkStudio({
         exp: perk.exp,
         dropCount: nextDropCount,
         dropTableKey: nextDropTableKey,
+        badgeKey: nextBadgeKey,
         isGlobalSlot: perk.isGlobalSlot,
         minLevel: nextMinLevel,
         expiresAtLocal: nextExpires,
@@ -499,6 +521,7 @@ export default function PerkStudio({
           exp: Number(exp),
           dropCount: Number(dropCount),
           dropTableKey: Number(dropCount) > 0 ? dropTableKey : null,
+          badgeKey: badgeKey || null,
           isGlobalSlot,
           eligibilityRules: minLevel > 1 ? { minLevel: Number(minLevel) } : {},
           expiresAt: expiresAtLocal ? new Date(expiresAtLocal).toISOString() : null,
@@ -821,8 +844,8 @@ export default function PerkStudio({
             </div>
           </div>
 
-          {/* Optional Mystery Chest Reward */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-xl bg-black/25 border border-white/10">
+          {/* Optional Mystery Chest & Badge Rewards */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3 rounded-xl bg-black/25 border border-white/10">
             <div>
               <label className="text-[0.6rem] uppercase font-bold text-[#eb008b] flex items-center gap-1 mb-1">
                 Mystery Chests Granted (0–5)
@@ -859,6 +882,28 @@ export default function PerkStudio({
                 {dropTableOptions.map((t) => (
                   <option key={t.key} value={t.key}>
                     {t.label} ({t.key})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="text-[0.6rem] uppercase font-bold text-[#00d4ff] flex items-center gap-1 mb-1">
+                Profile Badge (Optional)
+                <InfoHint
+                  label="Perk Profile Badge"
+                  text="Optional badge awarded to the member's public profile when they claim this perk. Create or edit badges in Social & Guardrails → Badge Catalog Manager."
+                />
+              </label>
+              <select
+                value={badgeKey}
+                onChange={(e) => setBadgeKey(e.target.value)}
+                className="w-full bg-black/50 border border-white/15 rounded-xl px-3 py-2 text-xs font-bold outline-none"
+              >
+                <option value="">None</option>
+                {badgeOptions.map((b) => (
+                  <option key={b.badgeKey} value={b.badgeKey}>
+                    {b.title} ({b.tier}){!b.isActive ? ' — Off' : ''}
                   </option>
                 ))}
               </select>
@@ -1263,6 +1308,11 @@ export default function PerkStudio({
                 {(perk.dropCount ?? 0) > 0 && (
                   <span className="text-[0.6rem] px-2 py-0.5 rounded bg-[#eb008b]/15 text-[#ff70c0] font-bold">
                     +{perk.dropCount}x Chest ({perk.dropTableKey || 'default'})
+                  </span>
+                )}
+                {perk.badgeKey && (
+                  <span className="text-[0.6rem] px-2 py-0.5 rounded bg-[#00d4ff]/15 text-[#00d4ff] font-bold">
+                    Badge: {badgeOptions.find((b) => b.badgeKey === perk.badgeKey)?.title ?? perk.badgeKey}
                   </span>
                 )}
                 <span className="text-[0.6rem] px-2 py-0.5 rounded bg-white/5 text-gray-300 font-bold">

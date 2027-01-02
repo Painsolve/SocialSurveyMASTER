@@ -29,6 +29,7 @@ import DisplayWrapper from './components/DisplayWrapper';
 import AuthModal from './components/AuthModal';
 import LandingPage from './components/LandingPage';
 import MaintenanceScreen from './components/MaintenanceScreen';
+import PublicProfileModal from './components/PublicProfileModal';
 
 const AdminConsole = lazy(() => import('./components/Admin/AdminConsole'));
 
@@ -126,6 +127,7 @@ export default function App() {
   });
   const [activeInternalSurveyId, setActiveInternalSurveyId] = useState<string | null>(null);
   const [isPayoutModalOpen, setIsPayoutModalOpen] = useState(false);
+  const [viewingProfileUsername, setViewingProfileUsername] = useState<string | null>(null);
   const [globalPopup, setGlobalPopup] = useState<{ isOpen: boolean; type: 'survey' | 'perk'; data: any }>({
     isOpen: false,
     type: 'survey',
@@ -172,6 +174,7 @@ export default function App() {
       setSurveyModal({ isOpen: false, url: '', activeSurveyId: null });
       setActiveInternalSurveyId(null);
       setIsPayoutModalOpen(false);
+      setViewingProfileUsername(null);
       setGlobalPopup({ isOpen: false, type: 'survey', data: null });
       setActiveSection('surveys');
       if (!isRestoringSessionRef.current || code === 'ACCOUNT_INACTIVE' || code === 'SESSION_REVOKED' || code === 'LOGIN_DISABLED') {
@@ -411,6 +414,7 @@ export default function App() {
     setInternalSurveys([]);
     setPerks([]);
     setActiveInternalSurveyId(null);
+    setViewingProfileUsername(null);
     setActiveSection('surveys');
     setHasMountedSurveys(true);
     showNotification('Signed out of SocialSurveys.', 'info');
@@ -418,6 +422,8 @@ export default function App() {
 
   const isOnboardingLocked = Boolean(user?.onboardingRequired && !user?.onboardingCompleted);
   const payoutsGate = user?.displaySettings?.['feature.payouts'];
+  const publicProfilesGate = user?.displaySettings?.['feature.public_profiles'];
+  const isPublicProfilesClickable = !publicProfilesGate || publicProfilesGate.type === 'display';
   const isPayoutsHidden = isOnboardingLocked || payoutsGate?.type === 'hidden';
   const isPayoutsDisabled = !isPayoutsHidden && payoutsGate?.type === 'disabled';
   const visibleSections = isOnboardingLocked
@@ -812,6 +818,8 @@ export default function App() {
                         onboardingSurveyId={user?.onboardingSurveyId ?? null}
                         userBalanceP={user?.balance ?? 0}
                         onUserUpdated={(updated) => setUser(updated)}
+                        onOpenProfile={setViewingProfileUsername}
+                        publicProfilesEnabled={isPublicProfilesClickable}
                       />
                     </DisplayWrapper>
                   </motion.div>
@@ -846,7 +854,11 @@ export default function App() {
 
                     {activeSection === 'social' && effectiveSections.includes('social') && (
                       <DisplayWrapper settings={user?.displaySettings?.['section.social']}>
-                        <Social user={user} />
+                        <Social
+                          user={user}
+                          onOpenProfile={setViewingProfileUsername}
+                          publicProfilesEnabled={isPublicProfilesClickable}
+                        />
                       </DisplayWrapper>
                     )}
 
@@ -882,6 +894,8 @@ export default function App() {
                 settings={user?.displaySettings?.['feature.chat']}
                 paused={isMaintBlockingUser}
                 onNotify={showNotification}
+                onOpenProfile={setViewingProfileUsername}
+                publicProfilesEnabled={isPublicProfilesClickable}
               />
             )}
 
@@ -989,6 +1003,11 @@ export default function App() {
           maintenance={effectiveMaintenance}
           onClose={() => setAuthModal({ ...authModal, isOpen: false })}
           onSuccess={handleAuthSuccess}
+        />
+
+        <PublicProfileModal
+          username={viewingProfileUsername}
+          onClose={() => setViewingProfileUsername(null)}
         />
 
         <GlobalPopup

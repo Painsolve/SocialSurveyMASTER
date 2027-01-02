@@ -6,6 +6,8 @@ import { checkReferralOverlap, recordSecurityEventAndEvaluateRisk } from './frau
 import { executeAtomicLedgerMutation } from './ledger.ts';
 import { recordPlatformFinanceEvent } from './finance.ts';
 import { checkAndEmitCleanSurveyMilestone } from './activityFeed.ts';
+import { recordGroupDropSurveyContribution } from './groupDrops.ts';
+import { syncUserBadges } from './publicProfiles.ts';
 import { computeProfileCompleteness, parseDemographics, validateAndMergeDemographics } from './profiling.ts';
 import type {
   AdminInternalSurvey,
@@ -2078,6 +2080,26 @@ export async function submitInternalSurveyResponse(params: {
         userId,
         source: 'internal_survey',
       });
+    }
+    if (!isOnboarding) {
+      const isComm = String(surveyRow.scope) === 'user' || Boolean(surveyRow.is_community);
+      try {
+        await recordGroupDropSurveyContribution({
+          platformId,
+          userId,
+          sourceType: 'internal',
+          sourceRefId: completionId,
+          outcome: 'completed',
+          isCommunity: isComm,
+        });
+      } catch (err) {
+        console.warn('[groupDrops] internal survey contribution error:', err instanceof Error ? err.message : err);
+      }
+      try {
+        await syncUserBadges(platformId, userId);
+      } catch (err) {
+        console.warn('[publicProfiles] badge sync error:', err instanceof Error ? err.message : err);
+      }
     }
   }
 

@@ -237,6 +237,14 @@ function mapSummaryRow(
       : baseXp;
 
   const questionCount = Number(row.question_count ?? 0);
+  const hostPublicProfileEnabled =
+    handleDisplayMode === 'public_username' &&
+    typeof row.host_username === 'string' &&
+    Boolean(row.host_username.trim()) &&
+    String(row.host_status ?? 'active') === 'active' &&
+    Boolean(row.host_public_profile_enabled ?? 1) &&
+    String(row.host_risk_status ?? 'clear') !== 'blocked' &&
+    String(row.host_review_status ?? 'none') !== 'confirmed_blocked';
 
   return {
     id: String(row.id),
@@ -245,6 +253,7 @@ function mapSummaryRow(
     isBoosted,
     hostUsername: handleDisplayMode === 'public_username' ? hostUsernameRaw : hostHandleMasked,
     hostHandleMasked,
+    hostPublicProfileEnabled,
     isMine: Boolean(row.created_by && String(row.created_by) === userId),
     xpRewardPreview,
     questionCount,
@@ -285,6 +294,10 @@ export async function listCommunitySurveysForUser(
       SELECT
         s.*,
         u.username AS host_username,
+        u.status AS host_status,
+        COALESCE(u.public_profile_enabled, 1) AS host_public_profile_enabled,
+        COALESCE(hr.risk_status, 'clear') AS host_risk_status,
+        COALESCE(hfc.review_status, 'none') AS host_review_status,
         (SELECT COUNT(*) FROM internal_survey_questions q WHERE q.survey_id = s.id) AS question_count,
         CASE WHEN EXISTS (
           SELECT 1 FROM internal_survey_completions c WHERE c.survey_id = s.id AND c.user_id = ?
@@ -294,6 +307,8 @@ export async function listCommunitySurveysForUser(
         ) THEN 1 ELSE 0 END AS has_flagged
       FROM internal_surveys s
       LEFT JOIN platform_users u ON u.id = s.created_by
+      LEFT JOIN user_risk_profiles hr ON hr.platform_id = s.platform_id AND hr.user_id = u.id
+      LEFT JOIN fraud_cases hfc ON hfc.platform_id = s.platform_id AND hfc.user_id = u.id
       WHERE s.platform_id = ?
         AND COALESCE(s.is_community, 0) = 1
         AND s.is_active = 1
@@ -327,11 +342,17 @@ export async function listMyHostedCommunitySurveys(
       SELECT
         s.*,
         u.username AS host_username,
+        u.status AS host_status,
+        COALESCE(u.public_profile_enabled, 1) AS host_public_profile_enabled,
+        COALESCE(hr.risk_status, 'clear') AS host_risk_status,
+        COALESCE(hfc.review_status, 'none') AS host_review_status,
         (SELECT COUNT(*) FROM internal_survey_questions q WHERE q.survey_id = s.id) AS question_count,
         0 AS has_completed,
         0 AS has_flagged
       FROM internal_surveys s
       LEFT JOIN platform_users u ON u.id = s.created_by
+      LEFT JOIN user_risk_profiles hr ON hr.platform_id = s.platform_id AND hr.user_id = u.id
+      LEFT JOIN fraud_cases hfc ON hfc.platform_id = s.platform_id AND hfc.user_id = u.id
       WHERE s.platform_id = ?
         AND COALESCE(s.is_community, 0) = 1
         AND s.created_by = ?
@@ -422,6 +443,10 @@ export async function getCommunitySurveyDetail(
       SELECT
         s.*,
         u.username AS host_username,
+        u.status AS host_status,
+        COALESCE(u.public_profile_enabled, 1) AS host_public_profile_enabled,
+        COALESCE(hr.risk_status, 'clear') AS host_risk_status,
+        COALESCE(hfc.review_status, 'none') AS host_review_status,
         (SELECT COUNT(*) FROM internal_survey_questions q WHERE q.survey_id = s.id) AS question_count,
         CASE WHEN EXISTS (
           SELECT 1 FROM internal_survey_completions c WHERE c.survey_id = s.id AND c.user_id = ?
@@ -431,6 +456,8 @@ export async function getCommunitySurveyDetail(
         ) THEN 1 ELSE 0 END AS has_flagged
       FROM internal_surveys s
       LEFT JOIN platform_users u ON u.id = s.created_by
+      LEFT JOIN user_risk_profiles hr ON hr.platform_id = s.platform_id AND hr.user_id = u.id
+      LEFT JOIN fraud_cases hfc ON hfc.platform_id = s.platform_id AND hfc.user_id = u.id
       WHERE s.id = ?
         AND s.platform_id = ?
         AND COALESCE(s.is_community, 0) = 1

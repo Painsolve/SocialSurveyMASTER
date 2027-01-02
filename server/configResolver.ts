@@ -243,6 +243,56 @@ export function normalizeSocialConfig(
     },
     leaderboard: normalizeLeaderboardConfig(raw?.leaderboard, base.leaderboard),
     drops: normalizeDropsConfig(raw?.drops, base.drops),
+    groupDrops: {
+      enabled: asBool(raw?.groupDrops?.enabled, base.groupDrops.enabled),
+      targetCleanSurveys: clampInt(
+        raw?.groupDrops?.targetCleanSurveys,
+        base.groupDrops.targetCleanSurveys,
+        5,
+        10_000
+      ),
+      boostPct: clampInt(raw?.groupDrops?.boostPct, base.groupDrops.boostPct, 0, 100),
+      boostDurationHours: clampInt(
+        raw?.groupDrops?.boostDurationHours,
+        base.groupDrops.boostDurationHours,
+        1,
+        168
+      ),
+      eligibleMode:
+        raw?.groupDrops?.eligibleMode === 'all_eligible' ||
+        raw?.groupDrops?.eligibleMode === 'contributors_only'
+          ? raw.groupDrops.eligibleMode
+          : base.groupDrops.eligibleMode,
+      minUserContributions: clampInt(
+        raw?.groupDrops?.minUserContributions,
+        base.groupDrops.minUserContributions,
+        1,
+        50
+      ),
+      bonusChestTableKey:
+        typeof raw?.groupDrops?.bonusChestTableKey === 'string' &&
+        raw.groupDrops.bonusChestTableKey.trim()
+          ? raw.groupDrops.bonusChestTableKey
+              .trim()
+              .toLowerCase()
+              .replace(/[^a-z0-9_-]/g, '')
+              .slice(0, 48)
+          : raw?.groupDrops?.bonusChestTableKey === null
+            ? null
+            : base.groupDrops.bonusChestTableKey,
+      bonusChestCount: clampInt(
+        raw?.groupDrops?.bonusChestCount,
+        base.groupDrops.bonusChestCount,
+        0,
+        3
+      ),
+      cooldownHoursAfterBoost: clampInt(
+        raw?.groupDrops?.cooldownHoursAfterBoost,
+        base.groupDrops.cooldownHoursAfterBoost,
+        0,
+        168
+      ),
+    },
   };
 }
 
@@ -646,6 +696,7 @@ export async function getAdminPlatformConfigSnapshot(platformId: string) {
     eligibility: sparse.social.eligibility !== undefined ? 'platform' : 'global',
     leaderboard: sparse.social.leaderboard !== undefined ? 'platform' : 'global',
     drops: sparse.social.drops !== undefined ? 'platform' : 'global',
+    groupDrops: sparse.social.groupDrops !== undefined ? 'platform' : 'global',
   } as const;
 
   return {
@@ -771,6 +822,88 @@ export async function resolveConfigForUser(platformId: string, userId: string | 
     }
   }
 
+  let activeGroupDropBoostPct = 0;
+  if (
+    userId &&
+    effectivePlatform.social.groupDrops?.enabled &&
+    (effectivePlatform.features['feature.group_drops']?.type ?? 'display') === 'display'
+  ) {
+    try {
+      const nowIso = new Date().toISOString();
+      const gdRow = (await db
+        .prepare(`
+          SELECT id, boost_pct, eligible_mode, min_user_contributions
+          FROM group_drop_cycles
+          WHERE platform_id = ? AND status = 'boost_live' AND boost_ends_at IS NOT NULL AND boost_ends_at > ?
+          ORDER BY cycle_number DESC
+          LIMIT 1
+        `)
+        .get(platformId, nowIso)) as
+        | { id: string; boost_pct: number; eligible_mode: string; min_user_contributions: number }
+        | undefined;
+
+      if (gdRow && Number(gdRow.boost_pct) > 0) {
+        const boosterFloor = Math.max(
+          0,
+          Number(effectivePlatform.social.ceilings?.minPoolFloorsP?.booster ?? 0)
+        );
+        const treasuryRow = (await db
+          .prepare(`SELECT booster_pool_p FROM platform_treasury WHERE platform_id = ? LIMIT 1`)
+          .get(platformId)) as { booster_pool_p?: number } | undefined;
+        const boosterBalance = Number(treasuryRow?.booster_pool_p ?? 0);
+
+        if (boosterBalance >= boosterFloor) {
+          const userRiskRow = (await db
+            .prepare(`
+              SELECT
+                u.status AS user_status,
+                COALESCE(r.risk_status, 'clear') AS risk_status,
+                COALESCE(r.payout_hold, 0) AS payout_hold,
+                COALESCE(fc.review_status, 'none') AS review_status
+              FROM platform_users u
+              LEFT JOIN user_risk_profiles r ON r.platform_id = u.platform_id AND r.user_id = u.id
+              LEFT JOIN fraud_cases fc ON fc.platform_id = u.platform_id AND fc.user_id = u.id
+              WHERE u.platform_id = ? AND u.id = ?
+              LIMIT 1
+            `)
+            .get(platformId, userId)) as
+            | { user_status: string; risk_status: string; payout_hold: number; review_status: string }
+            | undefined;
+
+          const eligCfg = effectivePlatform.social.eligibility;
+          const userEligible =
+            Boolean(userRiskRow) &&
+            userRiskRow!.user_status === 'active' &&
+            (!eligCfg.disqualifyBlocked ||
+              (userRiskRow!.risk_status !== 'blocked' && userRiskRow!.review_status !== 'confirmed_blocked')) &&
+            (!eligCfg.disqualifyPendingReview || userRiskRow!.review_status !== 'pending_review') &&
+            (!eligCfg.disqualifyWatchlist || userRiskRow!.risk_status !== 'watchlist') &&
+            (!eligCfg.disqualifyApprovedHold ||
+              (userRiskRow!.review_status !== 'approved_hold' && !Boolean(userRiskRow!.payout_hold)));
+
+          if (userEligible) {
+            if (gdRow.eligible_mode === 'all_eligible') {
+              activeGroupDropBoostPct = Math.max(0, Math.floor(Number(gdRow.boost_pct)));
+            } else {
+              const contribRow = (await db
+                .prepare(`
+                  SELECT COUNT(*) AS cnt
+                  FROM group_drop_contributions
+                  WHERE platform_id = ? AND cycle_id = ? AND user_id = ?
+                `)
+                .get(platformId, gdRow.id, userId)) as { cnt: number } | undefined;
+              if (Number(contribRow?.cnt ?? 0) >= Math.max(1, Number(gdRow.min_user_contributions ?? 1))) {
+                activeGroupDropBoostPct = Math.max(0, Math.floor(Number(gdRow.boost_pct)));
+              }
+            }
+          }
+        }
+      }
+    } catch (err) {
+      console.warn('[configResolver] group drop boost lookup failed:', err instanceof Error ? err.message : err);
+    }
+  }
+
   const maxTotalBoostPct = Math.max(
     0,
     Number(effectivePlatform.social.ceilings?.maxTotalBoostPct ?? 100)
@@ -778,12 +911,14 @@ export async function resolveConfigForUser(platformId: string, userId: string | 
   const rawStackedPct =
     Math.max(0, platformBoost.pct) +
     Math.max(0, levelBonuses.boostPctBonus) +
-    activeTimedBoostPct;
+    activeTimedBoostPct +
+    activeGroupDropBoostPct;
   const stackedPct = Math.min(rawStackedPct, maxTotalBoostPct);
   const labelParts: string[] = [];
   if (platformBoost.pct > 0) labelParts.push(platformBoost.label);
   if (levelBonuses.boostPctBonus > 0) labelParts.push(`+${levelBonuses.boostPctBonus}% LVL ${userLevel}`);
   if (activeTimedBoostPct > 0) labelParts.push(`+${activeTimedBoostPct}% 24H`);
+  if (activeGroupDropBoostPct > 0) labelParts.push(`+${activeGroupDropBoostPct}% GROUP`);
   const levelAdjustedLabel =
     labelParts.length > 0
       ? `${labelParts.join(' · ')}${rawStackedPct > maxTotalBoostPct ? ` (CAP ${maxTotalBoostPct}%)` : ''}`
@@ -792,7 +927,12 @@ export async function resolveConfigForUser(platformId: string, userId: string | 
   let resolvedBoost: ResolvedBoost = {
     pct: stackedPct,
     label: levelAdjustedLabel,
-    source: activeTimedBoostPct > 0 && platformBoost.pct === 0 && levelBonuses.boostPctBonus === 0 ? 'platform' : platformBoost.source,
+    source:
+      (activeTimedBoostPct > 0 || activeGroupDropBoostPct > 0) &&
+      platformBoost.pct === 0 &&
+      levelBonuses.boostPctBonus === 0
+        ? 'platform'
+        : platformBoost.source,
     globalDefaultPct: globalBoost.pct,
     platformDefaultPct: platformBoost.pct,
   };
